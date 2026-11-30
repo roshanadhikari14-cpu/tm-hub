@@ -3107,9 +3107,11 @@ async function ptm() {
     const byTm = inRange.filter((m) => !ptmView.tm || m.tm === ptmView.tm);
     const shown = byTm.filter((m) => !ptmView.status || ptmState(m) === ptmView.status || (ptmView.status === 'upcoming' && ptmState(m) === 'live'));
     const st = stat(byTm);
+    // "done" counts a student once per day; this is how many different students that is (what Vantage counts)
+    const doneStudents = new Set(ptmUniq(byTm).filter((m) => ptmState(m) === 'completed').map((m) => String(m.studentId || m.student || '').toLowerCase().trim())).size;
     const label = ptmView.preset && presets[ptmView.preset] ? presets[ptmView.preset][0] : from === to ? dayFmt(from) : `${dayFmt(from)} – ${dayFmt(to)}`;
     $('#ptmSum').innerHTML = `<b>${esc(label)}${ptmView.tm ? ` · ${esc(ptmView.tm)}` : ''}:</b>
-      <span class="ptag blue">${st.booked} booked</span><span class="ptag ok">${st.done} done</span><span class="ptag red">${st.noshow} parent no-show</span>
+      <span class="ptag blue">${st.booked} booked</span><span class="ptag ok" title="Done counts a student once per day. Different students counts each student once, as Vantage does.">${st.done} done · ${doneStudents} different student${doneStudents === 1 ? '' : 's'}</span><span class="ptag red">${st.noshow} parent no-show</span>
       <span class="ptag amber">${st.unmarked} not marked</span><span class="ptag grey" style="text-decoration:none">${st.cancelled} cancelled</span>
       <span class="ptag">${dur(byTm.reduce((a, m) => a + (m.parentMinutes || 0), 0))} parent time</span>`;
     // Newest first for past dates; soonest first when looking ahead.
