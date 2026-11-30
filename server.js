@@ -1811,11 +1811,13 @@ function syncAutoTasks() {
   }
 }
 
-// Hourly pending-task mails (10 AM to 8 PM, Monday to Saturday). Called by hourly Vercel crons and by the laptop ping; the hub decides who is due.
+// Pending-task mails (3 PM and 7 PM, Monday to Saturday). Called by hourly Vercel crons and other pings; the hub decides
+// who is due. The calls in between only close the Lighthouse tasks that are finished.
 async function runTaskReminders() {
   const st = TaskRem.load();
-  if (!st.enabled) return { skipped: 'Hourly task mails are switched off.' };
-  if (!TaskRem.inWindow(istNow())) return { skipped: 'Outside 10 AM to 8 PM, Monday to Saturday.' };
+  if (!st.enabled) return { skipped: 'Task reminder mails are switched off.' };
+  const slot = TaskRem.slotNow(istNow());
+  if (!slot && !TaskRem.inWindow(istNow())) return { skipped: 'Outside 10 AM to 8 PM, Monday to Saturday.' };
   // finished work should not be chased: look at fresh Lighthouse lists first
   if (TeamTasks.load().some((t) => t.auto && t.status === 'open')) {
     const A = loadLatest();
@@ -1823,10 +1825,11 @@ async function runTaskReminders() {
     syncAutoTasks();
     await mailAutoDone();
   }
-  const list = TaskRem.due(TeamTasks.load(), st.last, Date.now());
+  if (!slot) return { sent: 0, skipped: 'Reminders go at 3 PM and 7 PM.' };
+  const list = TaskRem.due(TeamTasks.load(), st.last, slot);
   if (!list.length) return { sent: 0 };
-  // note the time first, so a second trigger arriving meanwhile does not mail the same person again
-  for (const e of list) st.last[e.name] = Date.now();
+  // note the slot first, so a second trigger arriving meanwhile does not mail the same person again
+  for (const e of list) st.last[e.name] = slot;
   TaskRem.save(st);
   const errors = [];
   let sent = 0;
