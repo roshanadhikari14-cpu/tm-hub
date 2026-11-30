@@ -2954,7 +2954,7 @@ const ptmTime = (m) => new Date(m.start).toLocaleTimeString('en-IN', { timeZone:
 const ptmDay = (m) => new Date(m.start).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short' });
 const ptmParent = (m) => (m.parentMinutes == null ? (m.parentJoined ? 'Joined' : '—') : m.parentMinutes ? dur(m.parentMinutes) : 'Did not join');
 const ptmStudent = (m) => lhLink(m.studentId ? `${CRM}/students/view/${m.studentId}` : '', esc(m.student));
-const ptmView = { tm: '', status: '', preset: '', from: '', to: '' };
+const ptmView = { tm: '', status: '', preset: '', from: '', to: '', q: '' };
 // Remarks the TM writes after the PTM (saved on the hub, shown to the owner and the TM)
 const rmCan = (m) => !S.status || !S.status.role || S.status.role === 'owner' || (S.status.role === 'tm' && S.status.myTm === m.tm);
 function remarkHtml(m) {
@@ -3093,7 +3093,9 @@ async function ptm() {
       }
       if (ptmView.from !== from || ptmView.to !== to) return;
     }
-    const inRange = list.filter((m) => m.date >= from && m.date <= to);
+    // the student search narrows everything below: the TM counts, the summary and the list
+    const q = (ptmView.q || '').trim().toLowerCase();
+    const inRange = list.filter((m) => m.date >= from && m.date <= to && (!q || `${m.student || ''} ${m.studentId || ''}`.toLowerCase().includes(q)));
     // Counts per TM for the chosen dates, shown on the TM buttons.
     $$('#ptmTabs button').forEach((b) => {
       const mine = inRange.filter((m) => !b.dataset.tm || m.tm === b.dataset.tm);
@@ -3112,7 +3114,7 @@ async function ptm() {
       <span class="ptag">${dur(byTm.reduce((a, m) => a + (m.parentMinutes || 0), 0))} parent time</span>`;
     // Newest first for past dates; soonest first when looking ahead.
     const ordered = from >= j.today ? shown : shown.slice().reverse();
-    box.innerHTML = ordered.length ? ptmRows(ordered, from !== to) : `<div class="empty">No PTMs ${ptmView.status ? 'with this status ' : ''}for these dates.</div>`;
+    box.innerHTML = ordered.length ? ptmRows(ordered, from !== to) : `<div class="empty">No PTMs ${ptmView.status ? 'with this status ' : ''}${q ? `for “${esc(ptmView.q.trim())}” ` : ''}for these dates.${q ? ' Try a longer date range, such as Last 30 days.' : ''}</div>`;
     $$('#ptmPresets button').forEach((b) => b.classList.toggle('on', b.dataset.preset === ptmView.preset));
     $('#ptmFrom').value = from;
     $('#ptmTo').value = to;
@@ -3137,6 +3139,7 @@ async function ptm() {
     <div class="card rise ptm-filter">
       <div class="tabs" id="ptmPresets">${Object.entries(presets).map(([k, p]) => `<button data-preset="${k}">${esc(p[0])}</button>`).join('')}</div>
       <div class="ptm-dates">
+        <label>Student <input type="search" id="ptmQ" placeholder="Name or ID" autocomplete="off"></label>
         <label>From <input type="date" id="ptmFrom" min="${minDay}" max="${maxDay}"></label>
         <label>To <input type="date" id="ptmTo" min="${minDay}" max="${maxDay}"></label>
         <label>Status <select id="ptmStatus"><option value="">All</option><option value="completed">Done</option><option value="no_show">Parent no-show</option><option value="unmarked">Not marked</option><option value="cancelled">Cancelled</option><option value="upcoming">Upcoming</option></select></label>
@@ -3150,6 +3153,13 @@ async function ptm() {
   rpAll = false;
   rpSaved();
   $('#ptmStatus').value = ptmView.status || '';
+  $('#ptmQ').value = ptmView.q || '';
+  let qTimer;
+  $('#ptmQ').oninput = (e) => {
+    ptmView.q = e.target.value;
+    clearTimeout(qTimer);
+    qTimer = setTimeout(paintHistory, 200);
+  };
   paintHistory();
   view.querySelectorAll('#ptmTabs button').forEach((b) => (b.onclick = () => ((ptmView.tm = b.dataset.tm), paintHistory())));
   view.querySelectorAll('#ptmPresets button').forEach(
