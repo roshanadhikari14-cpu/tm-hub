@@ -402,7 +402,7 @@ function rnPaintMarks() {
 function rnPaintSoon() {
   if (rnPaintDue) return;
   rnPaintDue = true;
-  setTimeout(rnPaintMarks, 0);
+  queueMicrotask(rnPaintMarks);
 }
 new MutationObserver(rnPaintSoon).observe(document.body, { childList: true, subtree: true });
 // asked again every few minutes, since the list itself is refreshed hourly
@@ -1637,9 +1637,6 @@ async function route(keepScroll) {
   }
   if (token !== navToken) return;
   view.classList.remove('out');
-  view.style.animation = 'none';
-  void view.offsetWidth;
-  view.style.animation = '';
   if (!keepScroll) window.scrollTo({ top: 0 });
   animate();
 }

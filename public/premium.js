@@ -100,6 +100,7 @@
     document.querySelectorAll(REVEAL).forEach((el) => {
       if (el.dataset.rv) return;
       el.dataset.rv = '1';
+      if (el.getBoundingClientRect().top < innerHeight) return; // already seen: hiding it now would flicker
       el.classList.add('rv');
       io.observe(el);
     });
@@ -208,6 +209,14 @@
     for (const sel of ['#view', '#modalCard', '#toasts']) { const el = document.querySelector(sel); if (el) swap(el); }
     busy = false;
   };
-  new MutationObserver(() => { clearTimeout(window.__icT); window.__icT = setTimeout(run, 30); }).observe(document.body, { childList: true, subtree: true });
+  let due = false;
+  const soon = () => {
+    if (due) return;
+    due = true;
+    const go = () => { if (!due) return; due = false; run(); };
+    requestAnimationFrame(go);
+    setTimeout(go, 100); // background tabs get no animation frames
+  };
+  new MutationObserver(soon).observe(document.body, { childList: true, subtree: true });
   run();
 })();

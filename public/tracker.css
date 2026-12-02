@@ -278,3 +278,6 @@ a.btn, a.btn:hover { text-decoration: none; }
 .tk-hours[hidden], #tkRemPick[hidden] { display: none; }
 .form .tk-hours label.fchip { display: inline-flex; flex-direction: row; width: auto; margin: 0; cursor: pointer; }
 .form .tk-hours input { width: auto; margin: 0; }
+
+/* No flicker between tabs: page content does not start invisible and fade in on every draw */
+#view .rise, #view .tk-lane { opacity: 1; animation: none; }
