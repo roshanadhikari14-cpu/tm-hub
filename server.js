@@ -750,7 +750,7 @@ app.get('/api/tracker', async (req, res) => {
     const b = loadLatest() && board('progress');
     for (const row of (b && b.rows) || []) if (req.role === 'owner' || row.name === me.name) counts[row.name] = Object.fromEntries(AutoTasks.CATEGORIES.map((c) => [c.key, AutoTasks.snapshot(row, c.key).length]));
   } catch {}
-  res.json({ mailsDue: TeamTasks.load().some((t) => t.needsDoneMail), now: clock().now, students: trackerStudents(req), categories: AutoTasks.CATEGORIES.map(({ key, label }) => ({ key, label })), counts, reminders: { enabled: rem.enabled, lastRun: rem.lastRun || null }, today: istDate(), me: me.name, myEmail: me.email, role: req.role, people: trackerPeople().map((p) => ({ name: p.name, photo: p.photo })), tasks: TeamTasks.load().filter((t) => trackerSees(req, t)) });
+  res.json({ mailsDue: TeamTasks.load().some((t) => t.needsDoneMail), now: clock().now, students: trackerStudents(req), categories: AutoTasks.CATEGORIES.map(({ key, label }) => ({ key, label })), counts, reminders: { enabled: rem.enabled, mode: rem.mode || 'twice', times: rem.times || [], lastRun: rem.lastRun || null }, today: istDate(), me: me.name, myEmail: me.email, role: req.role, people: trackerPeople().map((p) => ({ name: p.name, photo: p.photo })), tasks: TeamTasks.load().filter((t) => trackerSees(req, t)) });
 });
 app.post('/api/tracker', async (req, res) => {
   if (req.role !== 'owner' && req.role !== 'tm') return res.status(403).json({ error: 'Not allowed.' });
@@ -825,7 +825,21 @@ app.post('/api/tracker', async (req, res) => {
       TeamTasks.remark(t.id, b.text, me.name);
     } else if (b.action === 'edit') {
       if (!mine) return res.status(403).json({ error: 'Only the person who assigned it can change it.' });
+      // checked before anything is saved; no plan means the task follows the team setting
+      const plan = b.remind && b.remind.mode !== 'default' ? TaskRem.cleanPlan(b.remind, true) : null;
       TeamTasks.edit(t.id, b);
+      if (b.remind) TeamTasks.update(t.id, (x) => (x.remind = plan));
+    } else if (b.action === 'nudge') {
+      if (!mine) return res.status(403).json({ error: 'Only the person who assigned it can do this.' });
+      if (t.status !== 'open') return res.status(400).json({ error: 'This task is already completed.' });
+      if (!t.assigneeEmail) return res.status(400).json({ error: 'No mail address is known for ' + t.assignee + '.' });
+      const m = TaskRem.buildMail({ name: t.assignee, tasks: [t] }, istDate(), sender(), baseUrl(req), clock().now);
+      try {
+        await mailTo(t.assigneeEmail, m.subject, m.html);
+      } catch (e) {
+        return res.json({ ok: true, mail: 'The reminder could not be sent: ' + mailErr(e) });
+      }
+      return res.json({ ok: true, mail: 'sent' });
     } else if (b.action === 'reopen' || b.action === 'delete' || b.action === 'remind') {
       if (!mine) return res.status(403).json({ error: 'Only the person who assigned it can do this.' });
       if (b.action === 'reopen') TeamTasks.reopen(t.id);
@@ -1817,13 +1831,13 @@ function syncAutoTasks() {
   }
 }
 
-// Pending-task mails (3 PM and 7 PM, Monday to Saturday). Called by hourly Vercel crons and other pings; the hub decides
+// Pending-task mails (at the chosen times, Monday to Saturday). Called by hourly Vercel crons and other pings; the hub decides
 // who is due. The calls in between only close the Lighthouse tasks that are finished.
 async function runTaskReminders() {
   const st = TaskRem.load();
   if (!st.enabled) return { skipped: 'Task reminder mails are switched off.' };
-  const slot = TaskRem.slotNow(istNow());
-  if (!slot && !TaskRem.inWindow(istNow())) return { skipped: 'Outside 10 AM to 8 PM, Monday to Saturday.' };
+  const waiting = () => TaskRem.due(TeamTasks.load(), st.last, istNow(), { mode: st.mode, times: st.times });
+  if (!waiting().length && !TaskRem.inWindow(istNow())) return { skipped: 'Outside 10 AM to 8 PM, Monday to Saturday.' };
   // finished work should not be chased: look at fresh Lighthouse lists first
   if (TeamTasks.load().some((t) => t.auto && t.status === 'open')) {
     const A = loadLatest();
@@ -1831,11 +1845,10 @@ async function runTaskReminders() {
     syncAutoTasks();
   }
   await mailAutoDone();
-  if (!slot) return { sent: 0, skipped: 'Reminders go at 3 PM and 7 PM.' };
-  const list = TaskRem.due(TeamTasks.load(), st.last, slot);
+  const list = waiting();
   if (!list.length) return { sent: 0 };
   // note the slot first, so a second trigger arriving meanwhile does not mail the same person again
-  for (const e of list) st.last[e.name] = slot;
+  for (const e of list) st.last[e.name] = e.slot;
   TaskRem.save(st);
   const errors = [];
   let sent = 0;
@@ -1866,9 +1879,15 @@ app.get('/api/cron/task-reminders', async (req, res) => {
 app.post('/api/tracker/reminders', (req, res) => {
   if (req.role !== 'owner') return res.status(403).json({ error: 'Only the owner can change this.' });
   const st = TaskRem.load();
-  st.enabled = Boolean(req.body && req.body.enabled);
+  const b = req.body || {};
+  try {
+    if (b.mode !== undefined) Object.assign(st, TaskRem.cleanPlan(b));
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
+  if (b.enabled !== undefined) st.enabled = Boolean(b.enabled);
   TaskRem.save(st);
-  res.json({ enabled: st.enabled });
+  res.json({ enabled: st.enabled, mode: st.mode || 'twice', times: st.times || [] });
 });
 
 app.get('/api/cron/:slot', async (req, res) => {

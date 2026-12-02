@@ -929,6 +929,16 @@ function tkCount(el) {
   };
   requestAnimationFrame(step);
 }
+// reminder times offered (the same hours as lib/taskReminders.js)
+const TK_HOURS = Array.from({ length: 11 }, (_, i) => `${10 + i}:00`);
+const tkHourName = (t) => tkClock(t).replace(':00', '');
+const tkPlanText = (p) => {
+  const mode = (p && p.mode) || 'twice';
+  if (mode === 'custom') return (p.times || []).map(tkHourName).join(', ');
+  return { twice: '3 PM and 7 PM', '1h': 'every 1 hour', '2h': 'every 2 hours', off: 'no reminders' }[mode];
+};
+const tkHourPicks = (times) => `<div class="tk-hours">${TK_HOURS.map((h) => `<label class="fchip"><input type="checkbox" name="tkHour" value="${h}" ${(times || []).includes(h) ? 'checked' : ''}> ${tkHourName(h)}</label>`).join('')}</div>`;
+const tkPicked = () => $$('input[name=tkHour]:checked').map((x) => x.value);
 // The board opens from the copy saved on this device and is redrawn only if the hub's answer differs.
 let tkSeq = 0; // a newer draw makes older answers still on the way count for nothing
 let tkMails = Promise.resolve();
@@ -1025,6 +1035,7 @@ function tkDraw(j) {
       <div class="tk-who">${tkAvatar(person(t.assignee), t.assignee)}<div><b>${esc(t.assignee)}</b><small>by ${esc(t.createdBy)}</small></div></div>
       <div class="tk-meta">${dueLine(t)}${mine(t) ? `<button class="tk-ico" data-tk="edit" title="Edit the task">✎</button>` : ''}</div>
       ${t.mail === 'sending' || t.mail === 'queued' ? '<p class="tk-small">✉ Sending the mail…</p>' : t.mail && t.mail !== 'sent' ? `<p class="tk-red tk-small" title="${esc(t.mail)}">Mail was not sent</p>` : ''}
+      ${t.remind && t.lane !== 'done' && mine(t) ? `<p class="tk-small">⏰ Reminder: ${esc(tkPlanText(t.remind))}</p>` : ''}
       ${t.auto ? autoBlock(t) : ''}
       ${locked(t) ? `<p class="tk-small">${LOCK_NOTE}</p>` : ''}
       ${t.comment && t.lane === 'done' ? `<div class="tk-result"><b>What was done</b>${esc(t.comment)}<small>${esc(t.doneBy)}</small></div>` : ''}
@@ -1057,7 +1068,9 @@ function tkDraw(j) {
           <button class="tk-person ${tkState.who ? '' : 'on'}" data-who=""><span class="tk-av tk-ini">All</span><small>Everyone</small></button>
           ${people.map((p) => `<button class="tk-person ${tkState.who === p.name ? 'on' : ''}" data-who="${esc(p.name)}" title="${esc(p.name)}: ${p.open} open${p.late ? ', ' + p.late + ' past due' : ''}">${tkAvatar(p, p.name)}${p.open ? `<em class="${p.late ? 'late' : ''}">${p.open}</em>` : ''}<small>${esc(p.name.split(' ')[0])}</small></button>`).join('')}
         </div>
-        ${j.role === 'owner' ? `<label class="fchip" style="cursor:pointer" title="One mail to everyone with a pending task at 3 PM and at 7 PM, Monday to Saturday"><input type="checkbox" id="tkHourly" ${j.reminders && j.reminders.enabled ? 'checked' : ''}> Reminder mails (3 PM, 7 PM)</label>` : ''}
+        ${j.role === 'owner' ? `<div class="tk-rem"><label class="fchip" style="cursor:pointer" title="One mail to everyone with a pending task, Monday to Saturday"><input type="checkbox" id="tkHourly" ${j.reminders && j.reminders.enabled ? 'checked' : ''}> Reminder mails</label>
+          <select id="tkRemMode" aria-label="When reminder mails are sent">${[['twice', '3 PM and 7 PM'], ['1h', 'Every 1 hour'], ['2h', 'Every 2 hours'], ['custom', j.reminders && j.reminders.mode === 'custom' ? 'Custom: ' + tkPlanText(j.reminders) : 'Custom times…']].map(([v, n]) => `<option value="${v}" ${((j.reminders && j.reminders.mode) || 'twice') === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+          ${j.reminders && j.reminders.mode === 'custom' ? '<button type="button" class="tk-btn" id="tkRemTimes">Change times</button>' : ''}</div>` : ''}
         <button type="button" class="btn btn-primary tk-new" id="tkNew">＋ Assign task</button>
       </div>
       <div class="tk-board">${TK_LANES.map(([key, name, tone]) => {
@@ -1431,11 +1444,35 @@ function tkDraw(j) {
         try {
           const r = await api('/api/tracker/reminders', { body: { enabled: e.target.checked } });
           j.reminders.enabled = r.enabled;
-          toast(r.enabled ? 'Reminder mails are on (3 PM and 7 PM)' : 'Reminder mails are off', 'ok');
+          toast(r.enabled ? 'Reminder mails are on (' + tkPlanText(r) + ')' : 'Reminder mails are off', 'ok');
         } catch (err) {
           toast(err.message, 'err');
         }
       };
+    const savePlan = async (plan) => {
+      try {
+        const r = await api('/api/tracker/reminders', { body: plan });
+        $('#modal').hidden = true;
+        toast('Reminder mails: ' + tkPlanText(r), 'ok');
+        await tracker({ fresh: true });
+      } catch (err) {
+        toast(err.message, 'err');
+      }
+    };
+    const pickTimes = () =>
+      modal('⏰ Reminder times', '<p class="tk-small">A mail goes at each time you tick, Monday to Saturday.</p>' + tkHourPicks(j.reminders.times), 'Save', () => {
+        const times = tkPicked();
+        if (!times.length) return toast('Pick at least one time.', 'err');
+        return savePlan({ mode: 'custom', times });
+      });
+    if ($('#tkRemMode'))
+      $('#tkRemMode').onchange = (e) => {
+        const mode = e.target.value;
+        if (mode !== 'custom') return savePlan({ mode });
+        e.target.value = j.reminders.mode || 'twice'; // stays as it was until the times are saved
+        pickTimes();
+      };
+    if ($('#tkRemTimes')) $('#tkRemTimes').onclick = pickTimes;
     $$('.tk-person').forEach((b) => (b.onclick = () => {
       tkState.who = b.dataset.who;
       tkState.seen.clear(); // cards fly in again for the person picked
@@ -1466,13 +1503,23 @@ function tkDraw(j) {
       else if (what === 'reopen') send({ action: 'reopen', id: t.id }, 'Reopened.');
       else if (what === 'remind') window.confirm('Send the task mail to ' + t.assignee + '?') && send({ action: 'remind', id: t.id }, 'Done.');
       else if (what === 'delete') window.confirm('Delete this task?') && send({ action: 'delete', id: t.id }, 'Deleted.');
-      else if (what === 'edit')
+      else if (what === 'edit') {
+        const own = t.remind || { mode: 'default', times: [] };
+        const team = j.reminders || { enabled: true };
+        const options = [['default', 'Same as the team (' + tkPlanText(team) + ')'], ['twice', '3 PM and 7 PM'], ['1h', 'Every 1 hour'], ['2h', 'Every 2 hours'], ['custom', 'Custom times'], ['off', 'No reminders for this task']];
         modal(
           '✎ Edit task',
-          `<label>Task<input id="tkTitle" maxlength="200" value="${esc(t.title)}"></label><label>Details<textarea id="tkDetails" rows="3" maxlength="2000">${esc(t.details)}</textarea></label><label>Due date<input id="tkDue" type="date" value="${t.due}"></label><label>Time<input id="tkTime" type="time" value="${t.dueTime || ''}"></label>${priorityField(t.priority)}`,
+          `<label>Task<input id="tkTitle" maxlength="200" value="${esc(t.title)}"></label><label>Details<textarea id="tkDetails" rows="3" maxlength="2000">${esc(t.details)}</textarea></label><label>Due date<input id="tkDue" type="date" value="${t.due}"></label><label>Time<input id="tkTime" type="time" value="${t.dueTime || ''}"></label>${priorityField(t.priority)}<label>Send reminder<select id="tkRem">${options.map(([v, n]) => `<option value="${v}" ${own.mode === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label><div id="tkRemPick" ${own.mode === 'custom' ? '' : 'hidden'}>${tkHourPicks(own.times)}</div>${team.enabled ? '' : '<p class="tk-small">Reminder mails are switched off for the team, so none go on a timing.</p>'}${t.lane !== 'done' ? '<button type="button" class="tk-btn" id="tkNudge">✉ Send a reminder now</button>' : ''}`,
           'Save',
-          () => send({ action: 'edit', id: t.id, title: $('#tkTitle').value, details: $('#tkDetails').value, due: $('#tkDue').value, dueTime: $('#tkTime').value, priority: $('#tkPri').value }, 'Saved.')
+          () => {
+            const remind = { mode: $('#tkRem').value, times: tkPicked() };
+            if (remind.mode === 'custom' && !remind.times.length) return toast('Pick at least one reminder time.', 'err');
+            return send({ action: 'edit', id: t.id, title: $('#tkTitle').value, details: $('#tkDetails').value, due: $('#tkDue').value, dueTime: $('#tkTime').value, priority: $('#tkPri').value, remind }, 'Saved.');
+          }
         );
+        $('#tkRem').onchange = (ev) => ($('#tkRemPick').hidden = ev.target.value !== 'custom');
+        if ($('#tkNudge')) $('#tkNudge').onclick = () => window.confirm('Send a reminder mail to ' + t.assignee + ' now?') && send({ action: 'nudge', id: t.id }, 'Done.');
+      }
     };
     board.ondragstart = (e) => {
       const el = e.target.closest('.tk-card');
