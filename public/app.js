@@ -929,16 +929,59 @@ function tkCount(el) {
   };
   requestAnimationFrame(step);
 }
-async function tracker() {
-  title('Task tracker', 'Assign work, follow it lane by lane, and note what was done');
-  if (!$('.tk-board')) view.innerHTML = loader({ text: 'Loading tasks' });
-  let j;
+// The board opens from the copy saved on this device and is redrawn only if the hub's answer differs.
+let tkSeq = 0; // a newer draw makes older answers still on the way count for nothing
+let tkMails = Promise.resolve();
+function tkKeep(j) {
+  const s = JSON.stringify(j);
+  const key = swrKey('/api/tracker');
+  swrMem.set(key, s);
   try {
-    j = await api('/api/tracker');
-  } catch (err) {
-    view.innerHTML = '<div class="card"><h3>Could not load tasks</h3><p class="note">' + esc(err.message) + '</p></div>';
-    return;
-  }
+    localStorage.setItem(key, s);
+  } catch {}
+}
+const tkSame = (a, b) => JSON.stringify({ ...a, now: '' }) === JSON.stringify({ ...b, now: '' });
+const tkTyping = () => Boolean(document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) && view.contains(document.activeElement));
+// completion mails go out behind the board, so nobody waits for the mail server
+function tkDoneMails() {
+  tkMails = tkMails.then(async () => {
+    try {
+      const r = await api('/api/tracker', { body: { action: 'donemail' } });
+      if (r.failed.length) toast(r.failed.join(' '), 'err');
+      else if (r.sent) toast('Completion mail sent', 'ok');
+    } catch {} // still marked as due: the hub sends it later
+  });
+}
+// opt.show draws what is given without asking the hub; opt.fresh skips the saved copy (after a change)
+async function tracker(opt) {
+  title('Task tracker', 'Assign work, follow it lane by lane, and note what was done');
+  const seq = ++tkSeq;
+  if (opt && opt.show) return tkDraw(opt.show);
+  const saved = opt && opt.fresh ? null : swrPeek('/api/tracker');
+  if (saved) tkDraw(saved);
+  else if (!$('.tk-board')) view.innerHTML = loader({ text: 'Loading tasks' });
+  const refresh = async () => {
+    let j;
+    try {
+      j = await api('/api/tracker');
+    } catch (err) {
+      if (seq !== tkSeq || !location.hash.startsWith('#/tracker')) return;
+      if (saved) return toast('Showing the last saved tasks. Could not refresh: ' + err.message, 'err');
+      view.innerHTML = '<div class="card"><h3>Could not load tasks</h3><p class="note">' + esc(err.message) + '</p></div>';
+      return;
+    }
+    if (seq !== tkSeq) return;
+    tkKeep(j);
+    if (!location.hash.startsWith('#/tracker')) return;
+    if (j.mailsDue) tkDoneMails();
+    if (saved && (tkSame(saved, j) || tkTyping())) return;
+    tkDraw(j);
+  };
+  // with a saved board on screen the page counts as open; the answer is applied when it arrives
+  if (saved) refresh();
+  else await refresh();
+}
+function tkDraw(j) {
   const person = (n) => j.people.find((p) => p.name === n);
   const all = j.tasks.map((t) => ({ ...t, lane: tkLane(t, j.today, j.now), remarks: t.remarks || [], students: t.students || [], priority: t.priority || 'Medium' }));
   const byId = (id) => all.find((t) => t.id === id);
@@ -1038,9 +1081,8 @@ async function tracker() {
       }
       $('#modal').hidden = true;
       if (r.skipped && r.skipped.length) toast('Assigned. Nothing pending for ' + r.skipped.join(', ') + ', so they got no task.', 'ok');
-      if (r.doneMail) toast(r.doneMail === 'sent' ? 'Marked complete. Mail sent to you and the TM.' : 'Marked complete. ' + r.doneMail, r.doneMail === 'sent' ? 'ok' : 'err');
-      else if (r.mail && r.mail !== 'sent') toast('Saved. ' + r.mail, 'err');
-      else if (done && !r.doneMail) toast(r.mail === 'sent' ? done + ' Mail sent.' : done, 'ok');
+      if (r.mail && r.mail !== 'sent') toast('Saved. ' + r.mail, 'err');
+      else if (done) toast(r.mail === 'sent' ? done + ' Mail sent.' : done, 'ok');
       if (after) after();
       // mails go out behind the board, so assigning to everyone does not keep you waiting
       if (r.toMail && r.toMail.length)
@@ -1048,10 +1090,10 @@ async function tracker() {
           .then((m) => {
             if (m.failed.length) toast('Task saved. ' + m.failed.join(' '), 'err');
             else if (m.mailed) toast(m.mailed + ' task mail' + (m.mailed === 1 ? '' : 's') + ' sent', 'ok');
-            if (location.hash.startsWith('#/tracker') && $('#modal').hidden && !document.activeElement.closest('input, textarea, select')) tracker();
+            if (location.hash.startsWith('#/tracker') && $('#modal').hidden && !document.activeElement.closest('input, textarea, select')) tracker({ fresh: true });
           })
           .catch((err) => toast('Task saved, but the mail failed: ' + err.message, 'err'));
-      await tracker();
+      await tracker({ fresh: true });
     } catch (err) {
       toast(err.message, 'err');
     }
@@ -1145,9 +1187,24 @@ async function tracker() {
   const finish = (t) => {
     const el = $(`.tk-card[data-id="${t.id}"]`);
     const box = el ? el.getBoundingClientRect() : { left: innerWidth / 2, top: innerHeight / 2, width: 0, height: 0 };
-    modal('✓ Complete: ' + esc(t.title), '<label>Remarks (what was done)<textarea id="tkComment" rows="4" maxlength="2000"></textarea></label>', 'Mark complete', () =>
-      send({ action: 'done', id: t.id, comment: $('#tkComment').value }, 'Marked complete.', () => tkConfetti(box.left + box.width / 2, box.top + box.height / 2))
-    );
+    modal('✓ Complete: ' + esc(t.title), '<label>Remarks (what was done)<textarea id="tkComment" rows="4" maxlength="2000"></textarea></label>', 'Mark complete', () => {
+      const comment = $('#tkComment').value.trim();
+      if (comment.length < 3) return toast('Write a remark about what was done.', 'err');
+      // the card moves at once; the hub saves behind it and the card comes back if that fails
+      const next = { ...j, tasks: j.tasks.map((x) => (x.id === t.id ? { ...x, status: 'done', doneAt: new Date().toISOString(), doneBy: j.me, comment } : x)) };
+      $('#modal').hidden = true;
+      tkKeep(next);
+      tracker({ show: next });
+      tkConfetti(box.left + box.width / 2, box.top + box.height / 2);
+      toast('Marked complete.', 'ok');
+      api('/api/tracker', { body: { action: 'done', id: t.id, comment } })
+        .then(tkDoneMails)
+        .catch((err) => {
+          toast('Not saved, the task is still open: ' + err.message, 'err');
+          tkKeep(j);
+          if (location.hash.startsWith('#/tracker')) tracker({ show: j });
+        });
+    });
   };
   // one button ticks every TM (not the person assigning); a second press clears
   const wireAll = () => {

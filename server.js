@@ -738,7 +738,8 @@ app.get('/api/tracker', async (req, res) => {
   const me = trackerMe(req);
   try {
     syncAutoTasks();
-    await mailAutoDone();
+    // the page asks for completion mails itself; one still waiting after two minutes is sent here
+    await mailAutoDone(baseUrl(req), 2 * 60 * 1000);
   } catch (e) {
     console.log('[auto-tasks]', e.message);
   }
@@ -749,7 +750,7 @@ app.get('/api/tracker', async (req, res) => {
     const b = loadLatest() && board('progress');
     for (const row of (b && b.rows) || []) if (req.role === 'owner' || row.name === me.name) counts[row.name] = Object.fromEntries(AutoTasks.CATEGORIES.map((c) => [c.key, AutoTasks.snapshot(row, c.key).length]));
   } catch {}
-  res.json({ now: clock().now, students: trackerStudents(req), categories: AutoTasks.CATEGORIES.map(({ key, label }) => ({ key, label })), counts, reminders: { enabled: rem.enabled, lastRun: rem.lastRun || null }, today: istDate(), me: me.name, myEmail: me.email, role: req.role, people: trackerPeople().map((p) => ({ name: p.name, photo: p.photo })), tasks: TeamTasks.load().filter((t) => trackerSees(req, t)) });
+  res.json({ mailsDue: TeamTasks.load().some((t) => t.needsDoneMail), now: clock().now, students: trackerStudents(req), categories: AutoTasks.CATEGORIES.map(({ key, label }) => ({ key, label })), counts, reminders: { enabled: rem.enabled, lastRun: rem.lastRun || null }, today: istDate(), me: me.name, myEmail: me.email, role: req.role, people: trackerPeople().map((p) => ({ name: p.name, photo: p.photo })), tasks: TeamTasks.load().filter((t) => trackerSees(req, t)) });
 });
 app.post('/api/tracker', async (req, res) => {
   if (req.role !== 'owner' && req.role !== 'tm') return res.status(403).json({ error: 'Not allowed.' });
@@ -808,16 +809,17 @@ app.post('/api/tracker', async (req, res) => {
       const failed = results.filter(([, m]) => m !== 'sent').map(([x, m]) => x.assignee + ': ' + m);
       return res.json({ ok: true, mailed: results.length - failed.length, failed });
     }
+    // sends whatever completion mails are waiting (the page calls this after the board has already moved on)
+    if (b.action === 'donemail') return res.json({ ok: true, ...(await mailAutoDone(baseUrl(req))) });
     const t = TeamTasks.load().find((x) => x.id === b.id);
     if (!t || !trackerSees(req, t)) return res.status(404).json({ error: 'Task not found. Reload the page.' });
     const mine = req.role === 'owner' || t.createdByEmail === me.email;
     if (b.action === 'done') {
       if (!TeamTasks.mayComplete(t, { role: req.role, name: me.name, email: me.email }))
         return res.status(403).json({ error: t.auto ? 'This task closes by itself once Lighthouse shows it cleared.' : 'Only the person it is assigned to can complete it.' });
-      const done = TeamTasks.complete(t.id, b.comment, me.name);
-      const mail = await sendDoneMail(done, baseUrl(req));
-      TeamTasks.update(t.id, (x) => (x.doneMail = mail));
-      return res.json({ ok: true, doneMail: mail });
+      TeamTasks.complete(t.id, b.comment, me.name);
+      TeamTasks.update(t.id, (x) => Object.assign(x, { needsDoneMail: true, doneMail: 'sending' }));
+      return res.json({ ok: true });
     } else if (b.action === 'remark') {
       // anyone who can see the task may add a note
       TeamTasks.remark(t.id, b.text, me.name);
@@ -1782,13 +1784,17 @@ ${notes ? `<p style="margin:14px 0 4px">Notes on the task</p><ul style="margin:0
 }
 
 // Predefined tasks follow the live Lighthouse lists: remember what is still pending, and finish the task when nothing is
-async function mailAutoDone() {
-  for (const t of TeamTasks.load().filter((x) => x.needsDoneMail)) {
-    // cleared first, so a second pass cannot send it twice
-    TeamTasks.update(t.id, (x) => (x.needsDoneMail = false));
-    const mail = await sendDoneMail(t, APP_URL());
-    TeamTasks.update(t.id, (x) => (x.doneMail = mail));
-  }
+async function mailAutoDone(url = APP_URL(), waitingMs = 0) {
+  // a task reopened before its mail left is not mailed
+  const list = TeamTasks.load().filter((x) => x.needsDoneMail && x.status === 'done' && Date.now() - Date.parse(x.doneAt) >= waitingMs);
+  if (!list.length) return { sent: 0, failed: [] };
+  // cleared and saved first, so a second pass or another server cannot send the same mail
+  for (const t of list) TeamTasks.update(t.id, (x) => (x.needsDoneMail = false));
+  await persist.push();
+  const results = await Promise.all(list.map(async (t) => [t, await sendDoneMail(t, url)]));
+  for (const [t, mail] of results) TeamTasks.update(t.id, (x) => (x.doneMail = mail));
+  const failed = results.filter(([, m]) => m !== 'sent').map(([, m]) => m);
+  return { sent: results.length - failed.length, failed };
 }
 function syncAutoTasks() {
   const open = TeamTasks.load().filter((t) => t.auto && t.status === 'open');
@@ -1823,8 +1829,8 @@ async function runTaskReminders() {
     const A = loadLatest();
     if (!A || Date.now() - new Date(A.fetchedAt).getTime() > 20 * 60 * 1000) await refresh().catch(() => {});
     syncAutoTasks();
-    await mailAutoDone();
   }
+  await mailAutoDone();
   if (!slot) return { sent: 0, skipped: 'Reminders go at 3 PM and 7 PM.' };
   const list = TaskRem.due(TeamTasks.load(), st.last, slot);
   if (!list.length) return { sent: 0 };
