@@ -28,6 +28,7 @@ const { restoreRemarks } = require('./lib/recover');
 const LastCalls = require('./lib/lastCalls');
 const Parents = require('./lib/parents');
 const Access = require('./lib/access');
+const Renew = require('./lib/renewState');
 const { DATA, CLOUD } = require('./lib/paths');
 
 const ROOT = __dirname;
@@ -652,10 +653,11 @@ async function sendTaskMail(t, url) {
   if (!t.assigneeEmail) return 'No mail address is known for ' + t.assignee + '.';
   const due = new Date(t.due + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) + (t.dueTime ? ', ' + TaskRem.clockText(t.dueTime) : '');
   const html = `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#0f1b2d;max-width:600px;line-height:1.55"><p>Hi ${escHtml(t.assignee.split(' ')[0])},</p><p><b>${escHtml(t.createdBy)}</b> has assigned you a task.</p><table style="border-collapse:collapse;width:100%;border:1px solid #e3e9f1"><tr><td style="padding:8px 12px;background:#f4f8fc;width:110px">Task</td><td style="padding:8px 12px"><b>${escHtml(t.title)}</b></td></tr>${t.details ? `<tr><td style="padding:8px 12px;background:#f4f8fc">Details</td><td style="padding:8px 12px">${escHtml(t.details).replace(/\n/g, '<br>')}</td></tr>` : ''}<tr><td style="padding:8px 12px;background:#f4f8fc">Due date</td><td style="padding:8px 12px">${due}</td></tr></table><p style="margin:18px 0"><a href="${url}/#/tracker" style="background:#2b2f8f;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">${t.auto ? 'Open the task' : 'Open the task and mark it complete'}</a></p><p>${t.auto ? 'No need to mark it complete: it closes by itself once cleared in Lighthouse.' : 'Please add your remarks when you mark it complete.'}</p><p>Regards,<br><b>${escHtml(t.createdBy)}</b></p></div>`;
+  const marks = Renew.marks();
   const list = t.auto
-    ? `<p style="margin:14px 0 6px"><b>Pending when assigned</b></p><ul style="margin:0 0 10px;padding-left:18px">${t.auto.items.slice(0, 20).map((x) => `<li>${x.link ? `<a href="${escHtml(x.link)}">${escHtml(x.name)}</a>` : escHtml(x.name)}${x.note ? ` <span style="color:#7a8799">${escHtml(x.note)}</span>` : ''}</li>`).join('')}</ul>${t.auto.items.length > 20 ? `<p>and ${t.auto.items.length - 20} more in the hub.</p>` : ''}<p style="color:#5b6773">The task completes itself once Lighthouse shows all of these cleared.</p>`
+    ? `<p style="margin:14px 0 6px"><b>Pending when assigned</b></p><ul style="margin:0 0 10px;padding-left:18px">${t.auto.items.slice(0, 20).map((x) => `<li>${x.link ? `<a href="${escHtml(x.link)}">${escHtml(x.name)}</a>` : escHtml(x.name)}${Renew.mailTag(marks, Renew.linkId(x.link))}${x.note ? ` <span style="color:#7a8799">${escHtml(x.note)}</span>` : ''}</li>`).join('')}</ul>${t.auto.items.length > 20 ? `<p>and ${t.auto.items.length - 20} more in the hub.</p>` : ''}<p style="color:#5b6773">The task completes itself once Lighthouse shows all of these cleared.</p>`
     : '';
-  const who = (t.students || []).length ? `<p style="margin:14px 0 6px"><b>Student${t.students.length > 1 ? 's' : ''}</b></p><ul style="margin:0 0 10px;padding-left:18px">${t.students.map((x) => `<li><a href="${escHtml(M.stuLink(x.id))}">${escHtml(x.name)}</a> <span style="color:#7a8799">ID ${x.id}${x.grade ? ' · Class ' + escHtml(x.grade) : ''}${x.school ? ' · ' + escHtml(x.school) : ''}</span></li>`).join('')}</ul>` : '';
+  const who = (t.students || []).length ? `<p style="margin:14px 0 6px"><b>Student${t.students.length > 1 ? 's' : ''}</b></p><ul style="margin:0 0 10px;padding-left:18px">${t.students.map((x) => `<li><a href="${escHtml(M.stuLink(x.id))}">${escHtml(x.name)}</a>${Renew.mailTag(marks, x.id)} <span style="color:#7a8799">ID ${x.id}${x.grade ? ' · Class ' + escHtml(x.grade) : ''}${x.school ? ' · ' + escHtml(x.school) : ''}</span></li>`).join('')}</ul>` : '';
   const msg = { to: t.assigneeEmail, subject: `New task: ${t.title} (due ${due})`, html: html.replace('<p style="margin:18px 0">', () => who + list + '<p style="margin:18px 0">') };
   try {
     // from the assigner's own mailbox when they connected one, otherwise from the hub's mailbox
@@ -969,16 +971,27 @@ app.get('/api/reports/file/:id', async (req, res) => {
 });
 
 // Renewals: the Vantage "Renewal Discussion" list (snapshot). A TM sees only their own students.
-const RENEWALS_SEED = path.join(ROOT, 'seed', 'renewal-list.json');
 const RENEWALS_FILE = path.join(DATA, 'renewal-list.json');
-function loadRenewals() {
-  for (const p of [RENEWALS_FILE, RENEWALS_SEED]) {
-    try {
-      return JSON.parse(fs.readFileSync(p, 'utf8'));
-    } catch {}
-  }
-  return null;
+const loadRenewals = Renew.load;
+// the list's TM names, as the hub spells them
+function renewalTm() {
+  const tms = team();
+  return (n) => {
+    const x = tms.find((m) => [m.name, m.lighthouseName, m.oldName].some((v) => v && v.toLowerCase() === String(n).toLowerCase()));
+    return x ? x.name : n;
+  };
 }
+// Who has renewed, so the pages can say it beside every student name. A TM gets only their own students.
+app.get('/api/renewal-status', (req, res) => {
+  if (req.role !== 'owner' && req.role !== 'tm') return res.status(403).json({ error: 'Not allowed.' });
+  const d = loadRenewals();
+  const marks = Renew.marks(d);
+  if (req.role === 'tm') {
+    const tmOf = renewalTm();
+    for (const r of (d && d.rows) || []) if (tmOf(r.tm) !== req.myTm) delete marks[String(r.id)];
+  }
+  res.json({ cycle: Renew.cycleName(d), at: d ? d.at : null, marks });
+});
 // PTMs of the last 20 days, one summary per student: done / parent no-show / not marked / scheduled / none.
 async function renewalPtms() {
   const today = istDate();
@@ -1044,11 +1057,8 @@ app.get('/api/renewals', async (req, res) => {
   } catch (e) {
     ptmError = e.message;
   }
-  const tms = team();
-  const tmOf = (n) => {
-    const x = tms.find((m) => [m.name, m.lighthouseName, m.oldName].some((v) => v && v.toLowerCase() === String(n).toLowerCase()));
-    return x ? x.name : n;
-  };
+  const tmOf = renewalTm();
+  const marks = Renew.marks(d);
   // last connected parent call with its length; older ones fall back to Lighthouse's "last contact" time (no length)
   const calls = LastCalls.instant();
   const contact = {};
@@ -1059,7 +1069,7 @@ app.get('/api/renewals', async (req, res) => {
     if (c) return { at: c.at, seconds: c.seconds, incoming: c.incoming, src: 'call' };
     return contact[String(id)] ? { at: contact[String(id)], seconds: null, incoming: null, src: 'contact' } : null;
   };
-  let rows = d.rows.map((r) => ({ ...r, tm: tmOf(r.tm), lastCall: callOf(r.id), ptm: ptm ? (ptm.map.get(String(r.id)) || null) : undefined }));
+  let rows = d.rows.map((r) => ({ ...r, tm: tmOf(r.tm), renew: marks[String(r.id)] || '', lastCall: callOf(r.id), ptm: ptm ? (ptm.map.get(String(r.id)) || null) : undefined }));
   if (req.role === 'tm') rows = rows.filter((r) => r.tm === req.myTm);
   res.json({ at: d.at, source: d.source, due: (rows[0] || {}).due || '', team: [...new Set(rows.map((r) => r.tm))].sort(), ptmFrom: ptm && ptm.from, ptmTo: ptm && ptm.to, ptmError, rows });
 });
@@ -1134,6 +1144,8 @@ app.post('/api/cron/backup', express.text({ type: '*/*', limit: '10kb' }), async
   const recovery = await safe('old remarks', () => restoreRemarks(), { state: 'not checked' });
   const remarks = Remarks.load();
   const board_ = await safe('tasks', async () => board('progress'), null);
+  const renewals = loadRenewals();
+  const marks = Renew.marks(renewals);
   res.json({
     at: new Date().toISOString(),
     date: today,
@@ -1142,7 +1154,7 @@ app.post('/api/cron/backup', express.text({ type: '*/*', limit: '10kb' }), async
     recovery,
     students,
     parents,
-    renewals: loadRenewals(),
+    renewals: renewals && { ...renewals, rows: renewals.rows.map((r) => ({ ...r, renewed: Renew.label(marks[String(r.id)]) })) },
     tutors: loadTutors(),
     leaves: leaves.leaves,
     ptms: ManualPtm.overlay(meetings, addDays(today, -30), addDays(today, 14)).map((m) => ({ ...m, remark: remarks[m.id] || null })),
@@ -1417,7 +1429,7 @@ app.get('/api/students.csv', async (req, res) => {
   const pct = (a, b) => (b ? Math.round((100 * a) / b) : '');
   const showParents = req.role === 'owner';
   const isTm = req.role === 'tm';
-  const head = ['TM', 'Student ID', 'Student', ...(showParents ? ['Parent 1 name', 'Parent 1 relation', 'Parent 1 phone', 'Parent 1 email', 'Parent 2 name', 'Parent 2 relation', 'Parent 2 phone', 'Parent 2 email'] : ['Parent 1 name', 'Parent 1 relation', 'Parent 2 name', 'Parent 2 relation']), 'Class', 'School', 'Batch', '1:1', 'Subscription lapsed', 'Joined', 'Regular classes held (month)', 'Regular classes attended (month)', 'Regular attendance %', 'All classes held (month)', 'All classes attended (month)', 'Absent streak (class days)', 'Last attended', 'On holiday today', 'Green %', 'Improvement %', 'IC2 load', 'Last parent contact', 'Parent contacts (30d)', 'Next renewal date'];
+  const head = ['TM', 'Student ID', 'Student', 'Renewed / yet to renew', ...(showParents ? ['Parent 1 name', 'Parent 1 relation', 'Parent 1 phone', 'Parent 1 email', 'Parent 2 name', 'Parent 2 relation', 'Parent 2 phone', 'Parent 2 email'] : ['Parent 1 name', 'Parent 1 relation', 'Parent 2 name', 'Parent 2 relation']), 'Class', 'School', 'Batch', '1:1', 'Subscription lapsed', 'Joined', 'Regular classes held (month)', 'Regular classes attended (month)', 'Regular attendance %', 'All classes held (month)', 'All classes attended (month)', 'Absent streak (class days)', 'Last attended', 'On holiday today', 'Green %', 'Improvement %', 'IC2 load', 'Last parent contact', 'Parent contacts (30d)', 'Next renewal date'];
   const lines = [head.map(q).join(',')];
   const wanted = team().filter((m) => !req.query.tm || req.query.tm === m.name);
   let P = {};
@@ -1432,12 +1444,13 @@ app.get('/api/students.csv', async (req, res) => {
     const g = hide ? { ...raw, phone: Parents.maskPhone(raw.phone) } : raw;
     return showParents ? [g.name || '', g.relation || '', g.phone || '', g.email || ''] : [g.name || '', g.relation || ''];
   };
+  const marks = Renew.marks();
   for (const m of team()) {
     if (req.query.tm && req.query.tm !== m.name) continue;
     for (const s of (A.students && A.students[M.lhName(m)]) || []) {
       const a = s.att || {};
       lines.push(
-        [m.name, s.id, s.name, ...par(s, 0), ...par(s, 1), s.grade, s.school, s.batch, s.oneOnOne ? 'Yes' : 'No', s.lapsed ? 'Yes' : 'No', day(s.joinedAt), a.regHeld ?? '', a.regAttended ?? '', a.regHeld ? pct(a.regAttended, a.regHeld) : '', a.allHeld ?? '', a.allAttended ?? '', a.streak ?? '', day(a.lastAttended), a.onHoliday ? 'Yes' : 'No', s.greenPct ?? '', s.improvementPct ?? '', s.liftLoad ?? '', day(s.lastContact), s.contacts30 ?? '', day(s.renewal)]
+        [m.name, s.id, s.name, Renew.label(marks[String(s.id)]), ...par(s, 0), ...par(s, 1), s.grade, s.school, s.batch, s.oneOnOne ? 'Yes' : 'No', s.lapsed ? 'Yes' : 'No', day(s.joinedAt), a.regHeld ?? '', a.regAttended ?? '', a.regHeld ? pct(a.regAttended, a.regHeld) : '', a.allHeld ?? '', a.allAttended ?? '', a.streak ?? '', day(a.lastAttended), a.onHoliday ? 'Yes' : 'No', s.greenPct ?? '', s.improvementPct ?? '', s.liftLoad ?? '', day(s.lastContact), s.contacts30 ?? '', day(s.renewal)]
           .map(q)
           .join(',')
       );
@@ -1782,7 +1795,8 @@ async function sendDoneMail(t, url) {
   const when = new Date(t.doneAt).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
   const past = Math.round((Date.parse(istDate(new Date(t.doneAt)) + 'T00:00:00Z') - Date.parse(t.due + 'T00:00:00Z')) / 86400000);
   const row = (k, v) => `<tr><td style="padding:8px 12px;background:#f4f8fc;width:130px">${k}</td><td style="padding:8px 12px">${v}</td></tr>`;
-  const students = (t.students || []).map((x) => `<a href="${escHtml(M.stuLink(x.id))}">${escHtml(x.name)}</a> <span style="color:#7a8799">ID ${x.id}</span>`).join('<br>');
+  const marks = Renew.marks();
+  const students = (t.students || []).map((x) => `<a href="${escHtml(M.stuLink(x.id))}">${escHtml(x.name)}</a>${Renew.mailTag(marks, x.id)} <span style="color:#7a8799">ID ${x.id}</span>`).join('<br>');
   const notes = (t.remarks || []).map((x) => `<li><b>${escHtml(x.text)}</b> <span style="color:#7a8799">${escHtml(x.by)}</span></li>`).join('');
   const html = `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#0f1b2d;max-width:620px;line-height:1.55"><p style="background:#ecfdf3;border-left:4px solid #16a34a;padding:10px 14px;margin:0 0 14px"><b>Task completed</b></p>
 <table style="border-collapse:collapse;width:100%;border:1px solid #e3e9f1">${row('Task', '<b>' + escHtml(t.title) + '</b>')}${row('Assigned to', escHtml(t.assignee))}${row('Assigned by', escHtml(t.createdBy))}${students ? row('Student', students) : ''}${row('Completed', escHtml(when) + ' by ' + escHtml(t.doneBy) + (past > 0 ? ` <b style="color:#b42318">(${past} day${past === 1 ? '' : 's'} past due)</b>` : ''))}${row('Remarks', '<b>' + escHtml(t.comment).replace(/\n/g, '<br>') + '</b>')}</table>

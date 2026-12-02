@@ -370,8 +370,57 @@ function lastCallHtml(c) {
   const dur = sec == null ? 'length not available' : sec < 60 ? sec + ' sec' : Math.floor(sec / 60) + ' min ' + (sec % 60 ? (sec % 60) + ' sec' : '');
   return '<b>' + esc(when) + '</b><br><small>' + esc(dur) + (c.incoming ? ' · parent called' : '') + '</small><br><small style="color:' + (days > 7 ? 'var(--red)' : 'var(--ink-3)') + '">' + ago + '</small>';
 }
+// ---------- "Renewed" / "Yet to renew" beside every student name ----------
+// Names are the Lighthouse student links, or anything marked data-rn="<student id>".
+const RN_STATE = { renewed: ['Renewed', 'ok'], pending: ['Yet to renew', 'wait'] };
+let rnMarks = {};
+let rnCycle = '';
+let rnMarksAt = 0;
+let rnPaintDue = false;
+const rnLabel = (id) => (RN_STATE[rnMarks[id]] || [''])[0];
+const rnNamed = (id, name) => `<span data-rn="${esc(id || '')}">${esc(name)}</span>`;
+function rnPaintMarks() {
+  rnPaintDue = false;
+  for (const el of document.querySelectorAll('a.lh[href*="/students/view/"], .tk-items a[href*="/students/view/"], [data-rn]')) {
+    if (el.hasAttribute('data-norn')) continue;
+    const id = el.dataset.rn || (/\/students\/view\/(\d+)$/.exec(el.getAttribute('href') || '') || [])[1];
+    const state = RN_STATE[rnMarks[id]];
+    const next = el.nextElementSibling;
+    let tag = next && next.classList.contains('rn-mark') ? next : null;
+    if (!state) {
+      if (tag) tag.remove();
+      continue;
+    }
+    const cls = 'rn-mark ' + state[1];
+    if (tag && tag.className === cls) continue;
+    if (!tag) el.after((tag = document.createElement('span')));
+    tag.className = cls;
+    tag.textContent = state[0];
+    tag.title = rnCycle ? rnCycle + ' renewal' : 'Renewal';
+  }
+}
+function rnPaintSoon() {
+  if (rnPaintDue) return;
+  rnPaintDue = true;
+  setTimeout(rnPaintMarks, 0);
+}
+new MutationObserver(rnPaintSoon).observe(document.body, { childList: true, subtree: true });
+// asked again every few minutes, since the list itself is refreshed hourly
+async function rnLoadMarks() {
+  if ((S.status && S.status.role === 'viewer') || Date.now() - rnMarksAt < 5 * 60000) return;
+  rnMarksAt = Date.now();
+  try {
+    const j = await api('/api/renewal-status');
+    rnMarks = j.marks || {};
+    rnCycle = j.cycle || '';
+    rnPaintSoon();
+  } catch {
+    rnMarksAt = Date.now() - 4.5 * 60000;
+  }
+}
+
 // ---------- Renewals: the Vantage renewal list with filters ----------
-const rnBlank = () => ({ q: '', tm: [], office: [], status: [], at: [], school: [], grade: [], band: [], rtype: [], ptm: [], quick: '', rem: false, sort: 'att', col: '', dir: 1, limit: 150 });
+const rnBlank = () => ({ q: '', tm: [], office: [], status: [], at: [], school: [], grade: [], band: [], rtype: [], renew: [], ptm: [], quick: '', rem: false, sort: 'att', col: '', dir: 1, limit: 150 });
 let rnState = rnBlank();
 // tick-box dropdown: pick several values at once
 function rnMs(key, label, options, cur) {
@@ -438,6 +487,8 @@ async function renewals() {
     return;
   }
   const rows = j.rows;
+  for (const r of rows) if (r.renew) rnMarks[r.id] = r.renew;
+  rnPaintSoon();
   // the list is drawn at once; live call details join in a moment later
   api('/api/last-calls').then((c) => {
     for (const r of rows) if (c.map[r.id]) r.lastCall = { ...c.map[r.id], src: 'call' };
@@ -458,6 +509,7 @@ async function renewals() {
       ${opt('office', 'All offices', uniq('office'))}
       ${opt('status', 'Any sales status', uniq('status'))}
       ${opt('at', 'Any academic status', uniq('atStatus'))}
+      ${opt('renew', 'Renewed or not', [['renewed', 'Renewed'], ['pending', 'Yet to renew']])}
       ${opt('rtype', 'Any renewal', [['1st', '1st renewal'], ['2nd', '2nd renewal'], ['3rd', '3rd renewal'], ['3rd +', '3rd+ renewal']].filter((v) => rows.some((r) => r.rtype === v[0])))}
       ${opt('ptm', 'Any PTM status', [['completed', 'PTM done'], ['no_show', 'Parent no-show'], ['unmarked', 'Not marked'], ['upcoming', 'Scheduled'], ['none', 'No PTM in 20 days']])}
       ${opt('school', 'All schools', uniq('school'))}
@@ -483,6 +535,8 @@ async function renewals() {
   const atRisk = (r) => r.status === 'Potential Discontinuation' || r.status === 'Discontinued' || r.atStatus === 'Confirmed Discontinuation';
   const QUICK = {
     all: () => true,
+    renewed: (r) => r.renew === 'renewed',
+    pending: (r) => r.renew === 'pending',
     willpay: (r) => r.atStatus === 'Will Pay',
     intervene: (r) => r.atStatus === 'Need Intervention',
     risk: atRisk,
@@ -495,7 +549,7 @@ async function renewals() {
     const l = rows.filter(
       (r) =>
         has('tm', r.tm) && has('office', r.office) && has('status', r.status) && has('at', r.atStatus) &&
-        has('rtype', r.rtype) && has('ptm', rnPtmKey(r)) && has('school', r.school) && has('grade', r.grade) &&
+        has('rtype', r.rtype) && has('renew', r.renew) && has('ptm', rnPtmKey(r)) && has('school', r.school) && has('grade', r.grade) &&
         has('band', r.band) && (!rnState.rem || r.remarks) && (!q || `${r.name} ${r.id} ${r.school} ${r.remarks} ${r.office} ${r.tm}`.toLowerCase().includes(q)) &&
         (skipQuick || !rnState.quick || QUICK[rnState.quick](r))
     );
@@ -540,6 +594,8 @@ async function renewals() {
     const chip = (k, cls, label, n) => `<button type="button" class="ptag ${cls} rn-chip ${rnState.quick === k ? 'on' : ''}" data-q="${k}" title="Show only these students">${n} ${label}</button>`;
     $('#rnSum').innerHTML =
       chip('all', 'blue', 'students', base.length) +
+      chip('renewed', 'ok', 'renewed', base.filter(QUICK.renewed).length) +
+      chip('pending', 'amber', 'yet to renew', base.filter(QUICK.pending).length) +
       chip('willpay', 'ok', 'will pay (academic)', base.filter(QUICK.willpay).length) +
       chip('intervene', 'amber', 'need intervention', base.filter(QUICK.intervene).length) +
       chip('risk', 'red', 'at risk of leaving', base.filter(QUICK.risk).length) +
@@ -629,7 +685,7 @@ async function renewals() {
   };
   $('#rnCsv').onclick = () => {
     const l = filtered();
-    const cols = [['Student ID', (r) => r.id], ['Student', (r) => r.name], ['School', (r) => r.school], ['Class', (r) => r.grade], ['TM', (r) => r.tm], ['Office', (r) => r.office], ['Sales status', (r) => r.status], ['Academic status', (r) => r.atStatus], ['Renewal', (r) => r.rtype], ['Attendance %', (r) => r.att], ['Last parent call', (r) => (r.lastCall ? new Date(r.lastCall.at).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata' }) : '')], ['Last call length (sec)', (r) => (r.lastCall && r.lastCall.seconds != null ? r.lastCall.seconds : '')], ['PTM (20 days)', (r) => (r.ptm && r.ptm.state !== 'cancelled' ? (RN_PTM[r.ptm.state] || [''])[0] + ' ' + (r.ptm.date || '') : 'None')], ['PTM remark', (r) => (r.ptm && r.ptm.remark ? r.ptm.remark.text : '')], ['Remarks', (r) => r.remarks]];
+    const cols = [['Student ID', (r) => r.id], ['Student', (r) => r.name], ['Renewed / yet to renew', (r) => rnLabel(r.id)], ['School', (r) => r.school], ['Class', (r) => r.grade], ['TM', (r) => r.tm], ['Office', (r) => r.office], ['Sales status', (r) => r.status], ['Academic status', (r) => r.atStatus], ['Renewal', (r) => r.rtype], ['Attendance %', (r) => r.att], ['Last parent call', (r) => (r.lastCall ? new Date(r.lastCall.at).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata' }) : '')], ['Last call length (sec)', (r) => (r.lastCall && r.lastCall.seconds != null ? r.lastCall.seconds : '')], ['PTM (20 days)', (r) => (r.ptm && r.ptm.state !== 'cancelled' ? (RN_PTM[r.ptm.state] || [''])[0] + ' ' + (r.ptm.date || '') : 'None')], ['PTM remark', (r) => (r.ptm && r.ptm.remark ? r.ptm.remark.text : '')], ['Remarks', (r) => r.remarks]];
     const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
     const csv = [cols.map((c) => q(c[0])).join(','), ...l.map((r) => cols.map((c) => q(c[1](r))).join(','))].join('\n');
     const a = document.createElement('a');
@@ -1031,7 +1087,7 @@ function tkDraw(j) {
         ${mine(t) && t.assignee !== j.me && t.lane !== 'done' ? `<button class="tk-ico" data-tk="remind" title="${t.mail === 'sent' ? 'Mailed. Send the mail again' : 'Send the task mail'}">@</button>` : ''}</div>
       <h4>${esc(t.title)}</h4>
       ${t.details ? `<p class="tk-details">${esc(t.details)}</p>` : ''}
-      ${t.students.length ? `<div class="tk-stus">${t.students.map((s) => `<button class="tk-stu" data-tk="student" data-sid="${s.id}" title="See ${esc(s.name)}'s details">🎓 ${esc(s.name)}${s.grade ? `<small>Class ${esc(s.grade)}</small>` : ''}</button>`).join('')}</div>` : ''}
+      ${t.students.length ? `<div class="tk-stus">${t.students.map((s) => `<button class="tk-stu" data-tk="student" data-sid="${s.id}" title="See ${esc(s.name)}'s details">🎓 ${rnNamed(s.id, s.name)}${s.grade ? `<small>Class ${esc(s.grade)}</small>` : ''}</button>`).join('')}</div>` : ''}
       <div class="tk-who">${tkAvatar(person(t.assignee), t.assignee)}<div><b>${esc(t.assignee)}</b><small>by ${esc(t.createdBy)}</small></div></div>
       <div class="tk-meta">${dueLine(t)}${mine(t) ? `<button class="tk-ico" data-tk="edit" title="Edit the task">✎</button>` : ''}</div>
       ${t.mail === 'sending' || t.mail === 'queued' ? '<p class="tk-small">✉ Sending the mail…</p>' : t.mail && t.mail !== 'sent' ? `<p class="tk-red tk-small" title="${esc(t.mail)}">Mail was not sent</p>` : ''}
@@ -1168,7 +1224,7 @@ function tkDraw(j) {
     const studentBlock = (s, n) => {
       const groups = s.groups || [];
       const total = groups.reduce((a, g) => a + g.items.length, 0);
-      return `<section class="tk-case"><div class="tk-case-top"><div class="tk-case-who"><span class="tk-av tk-ini">${esc(s.name.split(' ').map((w) => w[0]).slice(0, 2).join(''))}</span><div><b>${esc(s.name)}</b><small>${esc([s.grade ? 'Class ' + s.grade : '', s.school, 'ID ' + s.id].filter(Boolean).join(' · '))}${s.matched === 'possible' ? ' · possible match from the task text' : s.matched === 'text' ? ' · matched from the task text' : ''}</small></div></div>
+      return `<section class="tk-case"><div class="tk-case-top"><div class="tk-case-who"><span class="tk-av tk-ini">${esc(s.name.split(' ').map((w) => w[0]).slice(0, 2).join(''))}</span><div><b data-rn="${s.id}">${esc(s.name)}</b><small>${esc([s.grade ? 'Class ' + s.grade : '', s.school, 'ID ' + s.id].filter(Boolean).join(' · '))}${s.matched === 'possible' ? ' · possible match from the task text' : s.matched === 'text' ? ' · matched from the task text' : ''}</small></div></div>
           <div class="tk-case-act"><button type="button" class="btn btn-ghost" data-sid="${s.id}" data-name="${esc(s.name)}">Parents and PTMs</button><a class="btn btn-primary" href="${esc(s.crm)}" target="_blank" rel="noopener">Open in Tutoring CRM ↗</a></div></div>
         ${s.restricted
           ? '<p class="tk-small">Another TM’s student: pending items are not shown.</p>'
@@ -1265,7 +1321,7 @@ function tkDraw(j) {
     const wanted = p ? p.assignees : tkState.who ? [tkState.who] : [];
     const edited = { title: false, details: false };
     const tag = (on) => (on ? ' <em class="tk-assumed">assumed, please check</em>' : '');
-    const opt = (s) => `${esc(s.name)}<small>${[s.grade ? 'Class ' + s.grade : '', s.school, s.tm ? 'TM ' + s.tm.split(' ')[0] : '', 'ID ' + s.id].filter(Boolean).map(esc).join(' · ')}</small>`;
+    const opt = (s) => `${rnNamed(s.id, s.name)}<small>${[s.grade ? 'Class ' + s.grade : '', s.school, s.tm ? 'TM ' + s.tm.split(' ')[0] : '', 'ID ' + s.id].filter(Boolean).map(esc).join(' · ')}</small>`;
     modal(
       p ? '✨ Check before creating' : '＋ Assign a task',
       `<div class="tk-warn" id="tkWarn" hidden></div>
@@ -1273,7 +1329,7 @@ function tkDraw(j) {
        <label id="tkTitleRow">Subject<input id="tkTitle" maxlength="200" placeholder="What needs to be done" value="${p ? esc(p.subject) : ''}"></label>
        <label>Description<textarea id="tkDetails" rows="${p ? 6 : 3}" maxlength="2000" placeholder="Optional">${p ? esc(tkCompose(p, picked())) : ''}</textarea></label>
        </div><div class="tk-col"><div id="tkStuRow"><div class="tk-lbl">Students</div><div id="tkStuBox"></div>
-         <input id="tkStuAdd" list="tkStuList" autocomplete="off" placeholder="Add a student: type a name or ID"><datalist id="tkStuList">${j.students.map((s) => `<option value="${esc(s.name + ' · ' + s.id)}">${esc([s.grade ? 'Class ' + s.grade : '', s.school].filter(Boolean).join(' · '))}</option>`).join('')}</datalist></div>
+         <input id="tkStuAdd" list="tkStuList" autocomplete="off" placeholder="Add a student: type a name or ID"><datalist id="tkStuList">${j.students.map((s) => `<option value="${esc(s.name + ' · ' + s.id)}">${esc([rnLabel(s.id), s.grade ? 'Class ' + s.grade : '', s.school].filter(Boolean).join(' · '))}</option>`).join('')}</datalist></div>
        <div class="tk-lbl">Assign to${tag(p && p.assumed.assignee)} <small>(pick one or more)</small> <button type="button" class="tk-btn" id="tkAll">Select all TMs</button></div><div class="tk-pick">${j.people.map((x) => `<label title="${esc(x.name)}"><input type="checkbox" name="tkTo" value="${esc(x.name)}" ${wanted.includes(x.name) ? 'checked' : ''}>${tkAvatar(x, x.name, 'lg')}<small>${esc(x.name.split(' ')[0])}</small></label>`).join('')}</div>
        <div class="tk-row"><label>Due date${tag(p && p.assumed.date)}<input id="tkDue" type="date" min="${j.today}" value="${p && p.due >= j.today ? p.due : j.today}"></label><label>Time${tag(p && p.assumed.time)}<input id="tkTime" type="time" value="${p ? p.time : ''}"></label>${priorityField(p ? p.priority : 'Medium')}</div>
        <p class="note">A mail goes to the person the task is assigned to.</p></div>`,
@@ -1325,9 +1381,9 @@ function tkDraw(j) {
         })
         .join('');
       // the search box offers the same students only
-      $('#tkStuList').innerHTML = j.students.filter(inScope).map((s) => `<option value="${esc(s.name + ' · ' + s.id)}">${esc([s.grade ? 'Class ' + s.grade : '', s.school].filter(Boolean).join(' · '))}</option>`).join('');
+      $('#tkStuList').innerHTML = j.students.filter(inScope).map((s) => `<option value="${esc(s.name + ' · ' + s.id)}">${esc([rnLabel(s.id), s.grade ? 'Class ' + s.grade : '', s.school].filter(Boolean).join(' · '))}</option>`).join('');
       const sel = picked();
-      $('#tkStuBox').innerHTML = choose + (sel.length ? `<div class="tk-stus">${sel.map((s) => `<span class="tk-stu sel">🎓 ${esc(s.name)}<small>${esc([s.grade ? 'Class ' + s.grade : '', s.tm ? 'TM ' + s.tm.split(' ')[0] : ''].filter(Boolean).join(' · '))}</small><button type="button" data-drop="${s.id}" aria-label="Remove ${esc(s.name)}">×</button></span>`).join('')}</div>` : choose ? '' : '<p class="tk-small">No student attached.</p>');
+      $('#tkStuBox').innerHTML = choose + (sel.length ? `<div class="tk-stus">${sel.map((s) => `<span class="tk-stu sel">🎓 ${rnNamed(s.id, s.name)}<small>${esc([s.grade ? 'Class ' + s.grade : '', s.tm ? 'TM ' + s.tm.split(' ')[0] : ''].filter(Boolean).join(' · '))}</small><button type="button" data-drop="${s.id}" aria-label="Remove ${esc(s.name)}">×</button></span>`).join('')}</div>` : choose ? '' : '<p class="tk-small">No student attached.</p>');
       paintWarnings();
     };
     paintStudents();
@@ -1390,7 +1446,7 @@ function tkDraw(j) {
     const crm = CRM + '/students/view/' + encodeURIComponent(sid);
     const link = `<a class="btn btn-primary" href="${crm}" target="_blank" rel="noopener">Open in Lighthouse ↗</a>`;
     const frame = (body) => {
-      $('#modalCard').innerHTML = `<h3>🎓 ${esc(name)}</h3>${body}<div class="actions"><button type="button" class="btn btn-ghost" id="tkNo">Close</button>${link}</div>`;
+      $('#modalCard').innerHTML = `<h3>🎓 ${rnNamed(sid, name)}</h3>${body}<div class="actions"><button type="button" class="btn btn-ghost" id="tkNo">Close</button>${link}</div>`;
       $('#modalCard').classList.add('tk-wide');
       $('#modal').hidden = false;
       $('#tkNo').onclick = () => ($('#modal').hidden = true);
@@ -1573,6 +1629,7 @@ async function route(keepScroll) {
   }
   $$('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.route === (name === 'tm' ? 'team' : name)));
   if (token !== navToken) return;
+  rnLoadMarks();
   try {
     await routes[name](parts.slice(1));
   } catch (err) {
@@ -2455,7 +2512,7 @@ async function settings() {
         <label class="toggle"><input type="checkbox" id="remOn" ${j.enabled ? 'checked' : ''}><span class="sw"></span>${j.enabled ? 'On: TMs are being reminded' : 'Off: nothing is sent'}</label>
         <div style="margin:12px 0"><button class="btn btn-ghost" id="remTest" type="button">Send me a test mail</button> <span class="note">The test goes only to you, never to a TM.</span></div>
         <b>Waiting for a remark right now</b>${j.error ? `<p class="note" style="color:var(--red)">${esc(j.error)}</p>` : ''}
-        ${j.pending.length ? '<ul style="margin:6px 0 0;padding-left:18px">' + j.pending.map((p) => `<li><b>${esc(p.tm)}</b>: ${p.items.map((i) => esc(i.student)).join(', ')}${p.lastReminder ? ` <small style="color:var(--ink-3)">· last reminder ${esc(t(p.lastReminder))}</small>` : ''}</li>`).join('') + '</ul>' : '<p class="note" style="margin:6px 0 0">Nobody. Every PTM that is due has a remark.</p>'}
+        ${j.pending.length ? '<ul style="margin:6px 0 0;padding-left:18px">' + j.pending.map((p) => `<li><b>${esc(p.tm)}</b>: ${p.items.map((i) => rnNamed(i.studentId, i.student)).join(', ')}${p.lastReminder ? ` <small style="color:var(--ink-3)">· last reminder ${esc(t(p.lastReminder))}</small>` : ''}</li>`).join('') + '</ul>' : '<p class="note" style="margin:6px 0 0">Nobody. Every PTM that is due has a remark.</p>'}
         ${j.log.length ? '<details style="margin-top:10px"><summary style="cursor:pointer">Recent reminders</summary><ul style="margin:6px 0 0;padding-left:18px">' + j.log.map((l) => `<li>${esc(t(l.at))}: ${l.sent.map((x) => esc(x.tm) + ' (' + x.pending + ')').join(', ') || 'none sent'}${l.failed.length ? ' · failed: ' + l.failed.map((x) => esc(x.tm)).join(', ') : ''}</li>`).join('') + '</ul></details>' : ''}`;
       $('#remOn').onchange = async (e) => {
         try {
@@ -3347,7 +3404,7 @@ async function openPtmPanel(meetingId) {
   const dr = document.createElement('aside');
   dr.className = 'drawer';
   dr.setAttribute('role', 'dialog');
-  dr.innerHTML = `<div class="drawer-head"><button class="drawer-x" title="Close (Esc)">✕</button><h3>${esc(m.student)}</h3><div class="sub">PTM with ${esc(m.tm)} · ${esc(ptmDay(m))}, ${esc(ptmTime(m))}</div></div>
+  dr.innerHTML = `<div class="drawer-head"><button class="drawer-x" title="Close (Esc)">✕</button><h3>${rnNamed(m.studentId, m.student)}</h3><div class="sub">PTM with ${esc(m.tm)} · ${esc(ptmDay(m))}, ${esc(ptmTime(m))}</div></div>
     <div class="drawer-body">${loader({ small: true })}</div>`;
   document.body.append(bg, dr);
   $('.drawer-x', dr).onclick = closePtmPanel;
@@ -3415,7 +3472,7 @@ async function openPtmPanel(meetingId) {
               `<div class="it"><div class="when">${t.icon} ${esc(t.task.split(' (')[0])}</div><div class="what">${t.cells
                 .slice(1)
                 .map((c, i) => `<small style="color:var(--ink-3)">${esc(t.cols[i + 1] || '')}:</small> ${esc(c)}`)
-                .join('<br>')}${t.flag ? ' <span class="ptag red">overdue</span>' : ''}</div>${t.link ? `<a class="lh" href="${esc(t.link)}" target="_blank" rel="noopener">Open<span class="ext">↗</span></a>` : ''}</div>`
+                .join('<br>')}${t.flag ? ' <span class="ptag red">overdue</span>' : ''}</div>${t.link ? `<a class="lh" data-norn href="${esc(t.link)}" target="_blank" rel="noopener">Open<span class="ext">↗</span></a>` : ''}</div>`
           )
           .join('')}</div>`
       : '<p class="note" style="margin:0">Nothing open for this student on today’s board.</p>'
@@ -3553,7 +3610,7 @@ document.addEventListener('click', async (e) => {
   const now = new Date(Date.now() + 5.5 * 3600000).toISOString();
   ptmModal(
     '＋ PTM taken on Google Meet',
-    `<label>Student<input id="pmStudent" list="pmList" autocomplete="off" placeholder="Type a name or ID"><datalist id="pmList">${(window.__rpStudents || []).map((s) => '<option value="' + esc(s.name + ' · ' + s.id) + '">' + esc(s.school || '') + '</option>').join('')}</datalist></label>
+    `<label>Student<input id="pmStudent" list="pmList" autocomplete="off" placeholder="Type a name or ID"><datalist id="pmList">${(window.__rpStudents || []).map((s) => '<option value="' + esc(s.name + ' · ' + s.id) + '">' + esc([rnLabel(s.id), s.school].filter(Boolean).join(' · ')) + '</option>').join('')}</datalist></label>
      <label>Date<input id="pmDate" type="date" value="${now.slice(0, 10)}" max="${now.slice(0, 10)}"></label>
      <label>Start time<input id="pmTime" type="time" value="${now.slice(11, 16)}"></label>
      ${mins}
@@ -3599,7 +3656,7 @@ function rpPaint() {
   if (box.hidden) return;
   const shown = rpAll ? hits : hits.slice(0, 5);
   box.innerHTML = `<div class="rp-list-head">Saved reports · open one, no need to make it again</div>${
-    shown.map((r) => `<div class="rp-item"><span class="rp-name"><b>${esc(r.name)}</b> <small>${esc(r.school || '')}</small></span><span class="rp-saved">${repChips(r.name, r.reports)}</span></div>`).join('') || '<div class="rp-item"><small>No saved report for this student yet.</small></div>'
+    shown.map((r) => `<div class="rp-item"><span class="rp-name"><b data-rn="${esc(r.id)}">${esc(r.name)}</b> <small>${esc(r.school || '')}</small></span><span class="rp-saved">${repChips(r.name, r.reports)}</span></div>`).join('') || '<div class="rp-item"><small>No saved report for this student yet.</small></div>'
   }${hits.length > shown.length ? `<button type="button" class="rm-btn" id="rpMore">Show all ${hits.length}</button>` : ''}`;
 }
 async function rpSaved() {
