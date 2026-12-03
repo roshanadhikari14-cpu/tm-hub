@@ -1,0 +1,70 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+// keep the test out of the real data folder
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'paper-routes-'));
+require.cache[require.resolve('../lib/paths')] = { id: 'paths', filename: 'paths', loaded: true, exports: { DATA, CLOUD: false } };
+const express = require('express');
+const routes = require('../lib/paperRoutes');
+
+const students = { 1: { id: 1, name: 'Made Up One', grade: '9', tm: 'Tm A' }, 2: { id: 2, name: 'Made Up Two', grade: '8', tm: 'Tm B' } };
+
+test('upload, analyse and open a report; a TM never sees another TM’s student', async (t) => {
+  const app = express();
+  app.use(express.json());
+  app.use((req, res, next) => {
+    req.role = req.headers['x-role'] || 'owner';
+    req.myTm = req.headers['x-tm'] || '';
+    next();
+  });
+  routes(app, {
+    studentAllowed: (req, id) => req.role === 'owner' || students[id].tm === req.myTm,
+    findStudent: (id) => students[id] || null,
+    pcKeyOk: (key) => key === 'test-key',
+    ownerName: () => 'Owner',
+  });
+  const server = app.listen(0);
+  t.after(() => {
+    server.close();
+    fs.rmSync(DATA, { recursive: true, force: true });
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const tmA = { 'x-role': 'tm', 'x-tm': 'Tm A' };
+  const tmB = { 'x-role': 'tm', 'x-tm': 'Tm B' };
+  const call = (method, url, body, headers = {}) =>
+    fetch(base + url, { method, headers: { ...(body && !Buffer.isBuffer(body) ? { 'Content-Type': 'application/json' } : {}), ...(Buffer.isBuffer(body) ? { 'Content-Type': 'application/octet-stream' } : {}), ...headers }, body: body && !Buffer.isBuffer(body) ? JSON.stringify(body) : body });
+  const pc = (body, key = 'test-key') => fetch(base + '/api/cron/papers', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ key, ...body }) });
+
+  const pdf = Buffer.from('%PDF-1.7 made up question paper');
+  const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from('made up answer')]);
+  const want = { studentId: 1, subject: 'Maths', test: 'Unit test', files: [{ kind: 'qp', name: 'q.pdf', size: pdf.length }, { kind: 'ans', name: 'a.jpg', size: jpg.length }] };
+
+  assert.equal((await call('POST', '/api/papers', want, tmB)).status, 400); // not their student
+  const { id } = await (await call('POST', '/api/papers', want, tmA)).json();
+  assert.equal((await call('PUT', `/api/papers/${id}/file/0/part/0`, pdf, tmB)).status, 404);
+  assert.equal((await call('PUT', `/api/papers/${id}/file/0/part/0`, pdf, tmA)).status, 200);
+  assert.equal((await call('POST', `/api/papers/${id}/submit`, {}, tmA)).status, 400); // answer sheet not there yet
+  assert.equal((await call('PUT', `/api/papers/${id}/file/1/part/0`, jpg, tmA)).status, 200);
+  assert.equal((await call('POST', `/api/papers/${id}/submit`, {}, tmA)).status, 200);
+
+  assert.equal((await pc({ action: 'list' }, 'wrong')).status, 403);
+  assert.equal((await (await pc({ action: 'list' })).json()).jobs[0].id, id);
+  assert.equal((await pc({ action: 'take', id })).status, 200);
+  assert.equal(Buffer.from((await (await pc({ action: 'part', id, n: 0, i: 0 })).json()).data, 'base64').toString(), pdf.toString());
+  const report = Buffer.from('%PDF-1.7 made up report');
+  await pc({ action: 'report-part', id, i: 0, data: report.toString('base64') });
+  assert.equal((await pc({ action: 'done', id, parts: 1, bytes: report.length, name: 'Report.pdf', score: 7, max: 10 })).status, 200);
+
+  assert.equal(fs.existsSync(path.join(DATA, 'papers', id, 'u0-0')), false); // uploads are not kept
+  assert.equal(fs.existsSync(path.join(DATA, 'papers', id, 'u1-0')), false);
+  assert.equal((await (await call('GET', '/api/papers', null, tmA)).json()).jobs[0].status, 'ready');
+  assert.deepStrictEqual((await (await call('GET', '/api/papers', null, tmB)).json()).jobs, []);
+  assert.equal((await call('GET', '/api/papers', null, { 'x-role': 'viewer' })).status, 403);
+  assert.equal((await call('GET', `/api/papers/${id}/report`, null, tmB)).status, 404);
+  assert.equal(await (await call('GET', `/api/papers/${id}/report`, null, tmA)).text(), report.toString());
+  assert.equal((await call('DELETE', `/api/papers/${id}`, null, tmA)).status, 200);
+  assert.deepStrictEqual((await (await call('GET', '/api/papers')).json()).jobs, []);
+});

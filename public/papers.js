@@ -1,0 +1,167 @@
+/* Paper Analysis tab: upload a question paper and an answer sheet, and open the reports.
+   Loaded before app.js; it uses app.js helpers only when the page is opened. */
+const paState = { qp: [], ans: [], busy: false, jobs: [], part: 0, students: [] };
+let paTimer = null;
+const PA_STATUS = { waiting: ['amber', 'Waiting for the office PC'], working: ['', 'Being analysed'], ready: ['ok', 'Report ready'], failed: ['red', 'Could not analyse'] };
+const paOpen = () => location.hash.startsWith('#/papers');
+const paWhen = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+const paSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+
+function paFiles(kind) {
+  const box = $(`#paList-${kind}`);
+  if (!box) return;
+  box.innerHTML = paState[kind].map((f, i) => `<li><span>${i + 1}. ${esc(f.name)}</span><small>${paSize(f.size)}</small><button type="button" data-kind="${kind}" data-i="${i}" aria-label="Remove ${esc(f.name)}">✕</button></li>`).join('');
+}
+function paAdd(kind, list) {
+  for (const f of list) {
+    if (!/\.(pdf|jpe?g|png)$/i.test(f.name)) toast(`${f.name}: use PDF, JPG or PNG`, 'err');
+    else if (f.size > 20 * 1048576) toast(`${f.name} is over 20 MB`, 'err');
+    else if (!paState[kind].some((x) => x.name === f.name && x.size === f.size)) paState[kind].push(f);
+  }
+  paFiles(kind);
+}
+
+async function paSend() {
+  if (paState.busy) return;
+  const id = (($('#paStudent').value || '').match(/\(ID (\d+)\)/) || [])[1];
+  if (!id) return toast('Choose a student from the list', 'err');
+  if (!$('#paTest').value.trim()) return toast('Write which test this is', 'err');
+  if (!paState.qp.length) return toast('Add the question paper', 'err');
+  if (!paState.ans.length) return toast('Add the answer sheet', 'err');
+  const files = [...paState.qp.map((f) => ['qp', f]), ...paState.ans.map((f) => ['ans', f])];
+  const btn = $('#paGo');
+  paState.busy = true;
+  btn.disabled = true;
+  let job = null;
+  try {
+    job = await api('/api/papers', { body: { studentId: Number(id), subject: $('#paSubject').value, test: $('#paTest').value, files: files.map(([kind, f]) => ({ kind, name: f.name, size: f.size })) } });
+    const total = job.files.reduce((t, f) => t + f.parts, 0);
+    let sent = 0;
+    for (const [n, [, file]] of files.entries()) {
+      for (let i = 0; i < job.files[n].parts; i++) {
+        btn.textContent = `Uploading ${Math.round((sent / total) * 100)}%`;
+        const res = await fetch(`/api/papers/${job.id}/file/${n}/part/${i}`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: file.slice(i * job.partSize, (i + 1) * job.partSize) });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'The upload stopped. Please try again.');
+        sent++;
+      }
+    }
+    btn.textContent = 'Checking…';
+    await api(`/api/papers/${job.id}/submit`, { body: {} });
+    paState.qp = [];
+    paState.ans = [];
+    paFiles('qp');
+    paFiles('ans');
+    $('#paStudent').value = '';
+    $('#paTest').value = '';
+    toast('Uploaded. The report will appear below once the office PC has made it.', 'ok');
+    await paLoad();
+  } catch (e) {
+    toast(e.message, 'err');
+    if (job) fetch(`/api/papers/${job.id}`, { method: 'DELETE' }).catch(() => {});
+  } finally {
+    paState.busy = false;
+    btn.disabled = false;
+    btn.textContent = 'Analyse';
+  }
+}
+
+function paPaint() {
+  const body = $('#paBody');
+  if (!body) return;
+  const owner = !S.status || !S.status.role || S.status.role === 'owner';
+  const q = ($('#paQ').value || '').trim().toLowerCase();
+  const rows = paState.jobs.filter((j) => !q || `${j.student} ${j.test} ${j.subject} ${j.tm}`.toLowerCase().includes(q));
+  body.innerHTML = rows
+    .map((j) => {
+      const [cls, label] = PA_STATUS[j.status] || ['', j.status];
+      const score = j.report ? ` <b>${j.report.score}/${j.report.max}</b>${j.report.estimated ? ' <small>estimated</small>' : ''}` : '';
+      return `<tr><td><b>${esc(j.student)}</b><br><small>${j.grade ? 'Class ' + esc(j.grade) : ''}</small></td><td>${esc(j.subject)}<br><small>${esc(j.test)}</small></td>${owner ? `<td>${esc((j.tm || '').split(' ')[0])}</td>` : ''}
+<td style="white-space:nowrap">${paWhen(j.at)}</td><td><span class="tag pa-st ${cls}">${label}</span>${score}${j.note ? `<br><small class="pa-note">${esc(j.note)}</small>` : ''}</td>
+<td class="pa-acts">${j.status === 'ready' ? `<a class="btn btn-primary" href="/api/papers/${j.id}/report" target="_blank" rel="noopener">Open</a><a class="btn btn-ghost" href="/api/papers/${j.id}/report?dl=1">Download</a>` : ''}${j.status === 'failed' ? `<button class="btn btn-ghost" data-retry="${j.id}">Try again</button>` : ''}<button class="btn btn-ghost" data-del="${j.id}" title="Delete" aria-label="Delete this analysis">✕</button></td></tr>`;
+    })
+    .join('') || `<tr><td colspan="${owner ? 6 : 5}" class="pa-empty">${q ? 'Nothing matches that search.' : 'No reports yet. Upload a question paper and answer sheet above.'}</td></tr>`;
+}
+
+async function paLoad() {
+  const j = await api('/api/papers');
+  paState.jobs = j.jobs;
+  paPaint();
+  clearTimeout(paTimer);
+  if (j.jobs.some((x) => x.status === 'waiting' || x.status === 'working')) paTimer = setTimeout(() => paOpen() && !document.hidden && paLoad().catch(() => {}), 60000);
+}
+
+function paDrop(kind, label, hint) {
+  return `<div class="pa-drop" data-kind="${kind}"><b>${label}</b><small>${hint}</small><label class="btn btn-ghost">Choose files<input type="file" data-kind="${kind}" accept=".pdf,.jpg,.jpeg,.png" multiple hidden></label><ul id="paList-${kind}"></ul></div>`;
+}
+
+async function papersPage() {
+  title('Paper Analysis', 'Upload a question paper and the answer sheet, get a report to explain to the parent');
+  const owner = !S.status || !S.status.role || S.status.role === 'owner';
+  view.innerHTML = `
+<div class="card pa-new">
+  <div class="pa-fields">
+    <label>Student<input id="paStudent" list="paStudents" placeholder="Type a name and pick it" autocomplete="off"></label><datalist id="paStudents"></datalist>
+    <label>Subject<select id="paSubject" class="sel">${['Maths', 'Science', 'English', 'Social Science', 'Hindi'].map((s) => `<option>${s}</option>`).join('')}</select></label>
+    <label>Test<input id="paTest" maxlength="80" placeholder="e.g. Unit Test III"></label>
+  </div>
+  <div class="pa-drops">${paDrop('qp', '1. Question paper', 'One PDF, or photos in page order')}${paDrop('ans', '2. Answer sheet', 'The checked sheet: one PDF, or photos in page order')}</div>
+  <div class="pa-go"><button class="btn btn-primary" id="paGo">Analyse</button><p class="note">The office PC makes the report, checking hourly from 10 AM to 8 PM, Monday to Saturday. The question paper and answer sheet are deleted once it is ready. Please read a report before sharing it with a parent.</p></div>
+</div>
+<div class="toolbar"><div class="search"><input id="paQ" placeholder="Search reports by student or test…" autocomplete="off"></div></div>
+<div class="card" style="padding:0"><div class="table-wrap"><table class="tbl"><thead><tr><th>Student</th><th>Test</th>${owner ? '<th>TM</th>' : ''}<th>Uploaded</th><th>Status</th><th></th></tr></thead><tbody id="paBody"><tr><td colspan="6" class="pa-empty">Loading…</td></tr></tbody></table></div></div>`;
+  paFiles('qp');
+  paFiles('ans');
+  $('#paGo').onclick = paSend;
+  $('#paQ').oninput = paPaint;
+  $$('.pa-drop').forEach((box) => {
+    const kind = box.dataset.kind;
+    $('input[type=file]', box).onchange = (e) => {
+      paAdd(kind, [...e.target.files]);
+      e.target.value = '';
+    };
+    box.ondragover = (e) => {
+      e.preventDefault();
+      box.classList.add('over');
+    };
+    box.ondragleave = () => box.classList.remove('over');
+    box.ondrop = (e) => {
+      e.preventDefault();
+      box.classList.remove('over');
+      paAdd(kind, [...e.dataTransfer.files]);
+    };
+    box.onclick = (e) => {
+      const x = e.target.closest('button[data-i]');
+      if (!x) return;
+      paState[kind].splice(Number(x.dataset.i), 1);
+      paFiles(kind);
+    };
+  });
+  $('#paBody').onclick = async (e) => {
+    const del = e.target.closest('[data-del]');
+    const retry = e.target.closest('[data-retry]');
+    try {
+      if (del) {
+        if (!confirm('Delete this analysis and its report? This cannot be undone.')) return;
+        const res = await fetch('/api/papers/' + del.dataset.del, { method: 'DELETE' });
+        if (!res.ok) throw new Error('It could not be deleted.');
+        await paLoad();
+      } else if (retry) {
+        await api(`/api/papers/${retry.dataset.retry}/retry`, { body: {} });
+        await paLoad();
+      }
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  };
+  cachedApi('/api/students-all', 600000)
+    .then((j) => {
+      const list = $('#paStudents');
+      if (list) list.innerHTML = (j.rows || []).map((r) => `<option value="${esc(r.name)} (ID ${r.id})">Class ${esc(r.grade || '')} · ${esc((r.tm || '').split(' ')[0])}</option>`).join('');
+    })
+    .catch((e) => toast('The student list could not load: ' + e.message, 'err'));
+  try {
+    await paLoad();
+  } catch (e) {
+    if ($('#paBody')) $('#paBody').innerHTML = `<tr><td colspan="6" class="pa-empty">${esc(e.message)}</td></tr>`;
+  }
+}

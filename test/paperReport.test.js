@@ -1,0 +1,56 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const R = require('../lib/paperReport');
+
+// made-up paper
+const q = (o) => ({
+  no: '1', title: 'Area of a sector', topic: 'Mensuration', got: 0, max: 1, mistakeType: 'Formula knowledge',
+  mistake: 'Stopped early.', better: 'Multiply by r².', solution: ['Area = {lr|2}', 'ANS: (D)'], answer: [{ page: 'ans-01', box: [0, 0, 1, 0.5] }], ...o,
+});
+const analysis = (o) => ({
+  test: 'Unit Test', subject: 'Maths', maxMarks: 6, marksFrom: 'teacher', summary: 'Did well.', strengths: ['Graphs'], workOn: ['Proofs'],
+  questions: [q(), q({ no: '2', topic: 'Graphs', got: 5, max: 5, mistakeType: '', title: 'Graph' })],
+  topics: [{ name: 'Mensuration', advice: 'Practise sectors.' }, { name: 'Graphs', advice: 'Keep it up.' }],
+  practice: [{ topic: 'Mensuration', question: 'Find the area.', answer: '12' }], checks: [], ...o,
+});
+const pages = ['qp-01', 'ans-01'];
+
+test('a complete analysis passes', () => {
+  assert.deepStrictEqual(R.validate(analysis(), pages), []);
+});
+test('arithmetic and references are checked', () => {
+  const bad = R.validate(analysis({ maxMarks: 10 }), pages);
+  assert.match(bad.join(), /add up to 6, not 10/);
+  assert.match(R.validate(analysis({ questions: [q({ got: 2 })], maxMarks: 1 }), pages).join(), /more marks than the maximum/);
+  assert.match(R.validate(analysis({ questions: [q({ answer: [{ page: 'ans-09', box: [0, 0, 1, 1] }] })], maxMarks: 1 }), pages).join(), /ans-09/);
+  assert.match(R.validate(analysis({ questions: [q({ answer: [{ page: 'ans-01', box: [0, 0.6, 1, 0.5] }] })], maxMarks: 1 }), pages).join(), /box/);
+  assert.match(R.validate({ questions: [] }, pages).join(), /summary/);
+});
+test('totals, topics and mistake types are worked out from the questions', () => {
+  const s = R.stats(analysis());
+  assert.deepStrictEqual([s.got, s.max, s.lost, s.percent], [5, 6, 1, 83]);
+  assert.deepStrictEqual(s.topics.map((t) => [t.name, t.got, t.max, t.priority]), [['Mensuration', 0, 1, 'Priority 1'], ['Graphs', 5, 5, 'Maintain']]);
+  assert.deepStrictEqual(s.mistakes.map((m) => [m.type, m.lost, m.questions]), [['Formula knowledge', 1, 'Q1']]);
+});
+test('solution lines: fractions and final answers', () => {
+  assert.match(R.solutionLine('Area = {lr|2} <x>'), /class="f"><span>lr<\/span><span>2<\/span>.*&lt;x&gt;/);
+  assert.match(R.solutionLine('ANS: 12 cm'), /class="ans">12 cm</);
+  assert.match(R.solutionLine('# Method 2'), /class="h">Method 2</);
+});
+test('figures: only plain drawing shapes are accepted', () => {
+  const ok = '<svg viewBox="0 0 100 90"><path d="M0 0L10 10"/><text x="1" y="2">A</text></svg>';
+  assert.equal(R.safeFigure(ok), ok);
+  assert.equal(R.safeFigure('<svg viewBox="0 0 1 1"><script>x</script></svg>'), '');
+  assert.equal(R.safeFigure('<svg viewBox="0 0 1 1" onload="x()"></svg>'), '');
+  assert.equal(R.safeFigure('<svg viewBox="0 0 1 1"><image href="http://x"/></svg>'), '');
+  assert.equal(R.safeFigure('<svg viewBox="0 0 1 1"><path d="M0 0" style="x:url(http://a)"/></svg>'), '');
+});
+test('the report names the student, shows the score and escapes text', () => {
+  const html = R.html(analysis({ summary: 'A <b> summary' }), { student: 'Sample Student', grade: '9', school: 'A School' }, { 'ans-01#0,0,1,0.5': 'data:image/jpeg;base64,AA' }, '3 Dec 2026');
+  assert.match(html, /Sample Student/);
+  assert.match(html, />5\/6</);
+  assert.match(html, /A &lt;b&gt; summary/);
+  assert.match(html, /data:image\/jpeg;base64,AA/);
+  assert.doesNotMatch(html, /undefined|NaN/);
+  assert.match(R.html(analysis({ marksFrom: 'estimated' }), { student: 'S' }, {}, 'd'), /estimated/i);
+});

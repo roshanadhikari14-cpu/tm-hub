@@ -1,0 +1,31 @@
+/* Paper Analysis tab */
+.pa-new { margin-bottom: 18px; }
+.pa-fields { display: grid; grid-template-columns: 2fr 1fr 1.4fr; gap: 12px; }
+.pa-fields label { display: grid; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.pa-fields input, .pa-fields select { width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; font-weight: 500; color: var(--ink); background: #fff; }
+.pa-drops { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+.pa-drop { border: 1.5px dashed #c5ccdb; border-radius: 14px; padding: 14px 16px; display: grid; gap: 6px; justify-items: start; align-content: start; min-width: 0; }
+.pa-drop.over { border-color: var(--teal); background: var(--mint); }
+.pa-drop small { color: var(--ink-3); }
+.pa-drop label.btn { cursor: pointer; }
+.pa-drop ul { list-style: none; margin: 0; padding: 0; width: 100%; font-size: 13px; }
+.pa-drop li { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); }
+.pa-drop li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pa-drop li button { border: 0; background: none; cursor: pointer; color: var(--ink-3); width: 28px; height: 28px; border-radius: 8px; }
+.pa-drop li button:hover { background: var(--red-bg); color: var(--red); }
+.pa-go { display: flex; gap: 16px; align-items: center; margin-top: 14px; }
+.pa-go .note { margin: 0; }
+.pa-go .btn { flex: none; min-width: 130px; justify-content: center; }
+.pa-acts { white-space: nowrap; text-align: right; }
+.pa-acts .btn { margin-left: 6px; }
+.pa-note { color: var(--red); }
+.pa-empty { text-align: center; color: var(--ink-3); padding: 28px; }
+@media (max-width: 820px) {
+  .pa-fields, .pa-drops { grid-template-columns: 1fr; }
+  .pa-go { flex-direction: column; align-items: stretch; }
+}
+.pa-st { white-space: nowrap; }
+.pa-st.ok { background: var(--green-bg); color: var(--green); }
+.pa-st.amber { background: var(--amber-bg); color: var(--amber); }
+.pa-new ~ .card .tbl th, .pa-new ~ .card .tbl td { padding-left: 10px; padding-right: 10px; }
+.pa-acts .btn { padding: 7px 11px; font-size: 13px; }

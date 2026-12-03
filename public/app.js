@@ -248,7 +248,7 @@ async function load(force) {
   paintChrome();
   return S.data;
 }
-const ROLE_ROUTES = { tm: ['dashboard', 'tm', 'tasks', 'tracker', 'ptm', 'students', 'renewals', 'tutors'], viewer: ['dashboard', 'tutors'] };
+const ROLE_ROUTES = { tm: ['dashboard', 'tm', 'tasks', 'tracker', 'ptm', 'students', 'renewals', 'tutors', 'papers'], viewer: ['dashboard', 'tutors'] };
 function roleOK(name) {
   const role = S.status && S.status.role;
   return !role || role === 'owner' || (ROLE_ROUTES[role] || []).includes(name);
@@ -1617,7 +1617,7 @@ function tkDraw(j) {
     if (again) popup(again);
   }
 }
-const routes = { dashboard, team, tm, tasks, tracker, ptm, students, renewals, tutors, reports, schedule, settings };
+const routes = { dashboard, team, tm, tasks, tracker, ptm, students, renewals, tutors, papers: papersPage, reports, schedule, settings };
 let navToken = 0;
 async function route(keepScroll) {
   const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);

@@ -971,6 +971,27 @@ app.get('/api/reports/file/:id', async (req, res) => {
   res.send(fs.readFileSync(f));
 });
 
+// Paper Analysis: uploads from the TMs, reports made on the owner's PC (lib/paperRoutes.js)
+require('./lib/paperRoutes')(app, {
+  studentAllowed,
+  findStudent: (id) => {
+    const A = loadLatest() || {};
+    for (const m of team()) {
+      const s = ((A.students && A.students[M.lhName(m)]) || []).find((x) => Number(x.id) === Number(id));
+      if (s) return { id: Number(s.id), name: s.name, grade: s.grade, school: s.school, tm: m.name };
+    }
+    return null;
+  },
+  pcKeyOk: (key) => {
+    try {
+      return Boolean(key) && keyHash(key) === JSON.parse(fs.readFileSync(RENEWAL_KEY_FILE, 'utf8')).hash;
+    } catch {
+      return false;
+    }
+  },
+  ownerName: () => ownerEmail() || 'this PC',
+});
+
 // Renewals: the Vantage "Renewal Discussion" list (snapshot). A TM sees only their own students.
 const RENEWALS_FILE = path.join(DATA, 'renewal-list.json');
 const loadRenewals = Renew.load;
