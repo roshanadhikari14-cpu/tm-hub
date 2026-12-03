@@ -4,12 +4,12 @@ const R = require('../lib/paperReport');
 
 // made-up paper
 const q = (o) => ({
-  no: '1', title: 'Area of a sector', topic: 'Mensuration', got: 0, max: 1, mistakeType: 'Formula knowledge',
+  no: '1', title: 'Area of a sector', topic: 'Mensuration', got: 0, max: 1, losses: [{ kind: 'concept', marks: 1, what: 'Formula not known.' }],
   mistake: 'Stopped early.', better: 'Multiply by r².', solution: ['Area = {lr|2}', 'ANS: (D)'], answer: [{ page: 'ans-01', box: [0, 0, 1, 0.5] }], ...o,
 });
 const analysis = (o) => ({
   test: 'Unit Test', subject: 'Maths', maxMarks: 6, marksFrom: 'teacher', summary: 'Did well.', strengths: ['Graphs'], workOn: ['Proofs'],
-  questions: [q(), q({ no: '2', topic: 'Graphs', got: 5, max: 5, mistakeType: '', title: 'Graph' })],
+  questions: [q(), q({ no: '2', topic: 'Graphs', got: 5, max: 5, losses: [], title: 'Graph' })],
   topics: [{ name: 'Mensuration', advice: 'Practise sectors.' }, { name: 'Graphs', advice: 'Keep it up.' }],
   practice: [{ topic: 'Mensuration', question: 'Find the area.', answer: '12' }], checks: [], ...o,
 });
@@ -26,11 +26,20 @@ test('arithmetic and references are checked', () => {
   assert.match(R.validate(analysis({ questions: [q({ answer: [{ page: 'ans-01', box: [0, 0.6, 1, 0.5] }] })], maxMarks: 1 }), pages).join(), /box/);
   assert.match(R.validate({ questions: [] }, pages).join(), /summary/);
 });
-test('totals, topics and mistake types are worked out from the questions', () => {
+test('totals, topics and kinds of mistake are worked out from the questions', () => {
   const s = R.stats(analysis());
   assert.deepStrictEqual([s.got, s.max, s.lost, s.percent], [5, 6, 1, 83]);
   assert.deepStrictEqual(s.topics.map((t) => [t.name, t.got, t.max, t.priority]), [['Mensuration', 0, 1, 'Priority 1'], ['Graphs', 5, 5, 'Maintain']]);
-  assert.deepStrictEqual(s.mistakes.map((m) => [m.type, m.lost, m.questions]), [['Formula knowledge', 1, 'Q1']]);
+  assert.deepStrictEqual(s.kinds.map((k) => [k.kind, k.lost, k.items.map((i) => i.q)]), [['concept', 1, ['Q1']], ['silly', 0, []], ['calculation', 0, []]]);
+});
+test('every lost mark is put under one of the three kinds', () => {
+  const one = (o) => R.validate(analysis({ questions: [q(o)], maxMarks: 1 }), pages).join();
+  assert.match(one({ losses: [] }), /losses/);
+  assert.match(one({ losses: [{ kind: 'careless', marks: 1, what: 'x' }] }), /concept, silly or calculation/);
+  assert.match(one({ losses: [{ kind: 'silly', marks: 0.5, what: 'x' }] }), /add up to 0.5, but 1/);
+  assert.match(one({ losses: [{ kind: 'silly', marks: 1, what: '' }] }), /what/);
+  // a slip that cost no marks can still be noted
+  assert.equal(one({ got: 1, losses: [{ kind: 'calculation', marks: 0, what: 'Rounded early.' }] }), '');
 });
 test('solution lines: fractions and final answers', () => {
   assert.match(R.solutionLine('Area = {lr|2} <x>'), /class="f"><span>lr<\/span><span>2<\/span>.*&lt;x&gt;/);
@@ -51,6 +60,7 @@ test('the report names the student, shows the score and escapes text', () => {
   assert.match(html, />5\/6</);
   assert.match(html, /A &lt;b&gt; summary/);
   assert.match(html, /data:image\/jpeg;base64,AA/);
+  for (const label of [/Conceptual gaps/, /Silly mistakes/, /Calculation mistakes/, /Formula not known\./]) assert.match(html, label);
   assert.doesNotMatch(html, /undefined|NaN/);
   assert.match(R.html(analysis({ marksFrom: 'estimated' }), { student: 'S' }, {}, 'd'), /estimated/i);
 });

@@ -36,7 +36,7 @@ below and write only `analysis.json` in the job folder. Send nothing to anyone.
       "topic": "Mensuration",
       "got": 0,
       "max": 1,
-      "mistakeType": "Formula knowledge",
+      "losses": [{ "kind": "concept", "marks": 1, "what": "Did not know the sector area formula." }],
       "answer": [{ "page": "ans-01", "box": [0.0, 0.18, 1.0, 0.32] }],
       "solution": ["Arc length: l = {θ|360} × 2πr", "Area = {θ|360} × πr² = {lr|2}", "ANS: (D) {lr|2}"],
       "mistake": "What the student did wrong. Write \"No mistake.\" when full marks.",
@@ -62,8 +62,13 @@ below and write only `analysis.json` in the job folder. Send nothing to anyone.
   fraction, `# ` a sub-heading, `ANS: ` the final answer. Use real symbols (× ÷ √ π ² △ ∠ ⟹ ∴).
 - `figure` (optional): one inline `<svg viewBox="0 0 W H">...</svg>` using only path, line, circle, ellipse, rect,
   polyline, polygon, text and g, with plain attributes (no style, class, fill or links).
-- `mistakeType`: a short group such as Proof writing, Formula knowledge, Reading the question, Calculation, Units,
-  Presentation, Concept, Not attempted. `""` when full marks.
+- `losses`: why marks were lost, one entry per reason. `marks` must add up to `max` minus `got`. `kind` is:
+  - `concept` (conceptual gap): the idea, formula, method or proof is not understood, or the question was not attempted.
+  - `silly` (silly mistake): the student knows it but misread a word, copied wrongly, mixed up a sign or option,
+    skipped a step or wrote it carelessly.
+  - `calculation` (calculation mistake): right method, wrong arithmetic, simplification, rounding or unit.
+  Judge from the working on the sheet, not from the question. A slip that cost no marks is listed with `"marks": 0`.
+  `[]` when there is nothing to note. `what`: one plain sentence, under 100 characters.
 - Every `topic` used by a question has one entry in `topics`. Practice: 5 to 8 new questions aimed at the weak
   topics, with answers you have checked.
 - Plain words a parent can follow. Be accurate and kind. Do not guess: if something cannot be read, say it in
