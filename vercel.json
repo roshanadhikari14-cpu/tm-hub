@@ -138,6 +138,26 @@
     {
       "path": "/api/cron/task-reminders",
       "schedule": "30 14 * * 1-6"
+    },
+    {
+      "path": "/api/cron/lecture-alert",
+      "schedule": "30 9 * * 1-6"
+    },
+    {
+      "path": "/api/cron/lecture-alert",
+      "schedule": "36 9 * * 1-6"
+    },
+    {
+      "path": "/api/cron/lecture-alert",
+      "schedule": "45 9 * * 1-6"
+    },
+    {
+      "path": "/api/cron/lecture-alert",
+      "schedule": "0 10 * * 1-6"
+    },
+    {
+      "path": "/api/cron/lecture-alert",
+      "schedule": "30 10 * * 1-6"
     }
   ]
 }

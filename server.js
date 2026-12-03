@@ -8,7 +8,7 @@ require('dotenv').config({ path: ENV_FILE });
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
 const nodemailer = require('nodemailer');
-const { fetchAll, loadLatest, istDate, addDays, ptmMeetings, studentPtms } = require('./lib/lighthouse');
+const { fetchAll, loadLatest, istDate, addDays, ptmMeetings, studentPtms, lectureIssues } = require('./lib/lighthouse');
 const M = require('./lib/model');
 const { tmEmail, teamEmail, SLOT } = require('./lib/emails');
 const G = require('./lib/google');
@@ -21,6 +21,7 @@ const DiskCache = require('./lib/diskCache');
 const ManualPtm = require('./lib/manualPtm');
 const TeamTasks = require('./lib/teamTasks');
 const TaskRem = require('./lib/taskReminders');
+const LectureAlert = require('./lib/lectureAlert');
 const { parseTask, findStudents } = require('./lib/taskParse');
 const AutoTasks = require('./lib/autoTasks');
 const StudentPending = require('./lib/studentPending');
@@ -1902,6 +1903,62 @@ app.post('/api/tracker/reminders', (req, res) => {
   if (b.enabled !== undefined) st.enabled = Boolean(b.enabled);
   TaskRem.save(st);
   res.json({ enabled: st.enabled, mode: st.mode || 'twice', times: st.times || [] });
+});
+
+// 3 PM "no lecture uploaded" mail, Monday to Saturday: to the owner, TMs in CC (see lib/lectureAlert.js)
+async function lectureMail() {
+  const date = istDate();
+  const rows = LectureAlert.pick(await lectureIssues(date));
+  const who = LectureAlert.recipients(ownerEmail() || senderAddr(), team());
+  return { date, rows, ...who, ...(rows.length ? LectureAlert.buildMail(rows, date, sender()) : {}) };
+}
+async function sendCc({ to, cc, subject, html }) {
+  if (G.account()) return G.send({ fromName: sender().name, to, cc, subject, html });
+  return mailer().sendMail({ from: `"${sender().name}" <${senderAddr()}>`, to, cc, subject, html });
+}
+async function runLectureAlert() {
+  const now = istNow();
+  const st = LectureAlert.load();
+  if (!LectureAlert.due(st, now)) return { skipped: 'Not due now.' };
+  let mail;
+  try {
+    mail = await lectureMail();
+  } catch (e) {
+    // not marked done, so a later trigger tries again; the owner hears about it once
+    if (st.warned !== now.date) {
+      LectureAlert.save({ ...st, warned: now.date });
+      await mailTo(ownerEmail() || senderAddr(), 'Lecture check could not run today', `<p>The 3 PM "no lecture uploaded" check could not read Lighthouse: ${escHtml(e.message)}</p><p>The hub will try again a few times until 6 PM.</p>`).catch(() => {});
+    }
+    throw e;
+  }
+  // marked and saved before sending, so a second trigger cannot send the same mail
+  LectureAlert.save({ ...st, done: now.date, count: mail.rows.length, at: new Date().toISOString() });
+  await persist.push();
+  if (!mail.rows.length) return { sent: 0, classes: 0 };
+  try {
+    await sendCc(mail);
+  } catch (e) {
+    LectureAlert.save({ ...st, error: mailErr(e) });
+    throw e;
+  }
+  return { sent: 1, classes: mail.rows.length };
+}
+app.get('/api/cron/lecture-alert', async (req, res) => {
+  try {
+    res.json({ ok: true, ...(await runLectureAlert()) });
+  } catch (e) {
+    res.status(500).json({ error: mailErr(e) });
+  }
+});
+// Owner: what the mail would say right now. Sends nothing.
+app.get('/api/lecture-alert', async (req, res) => {
+  if (req.role !== 'owner') return res.status(403).json({ error: 'Only the owner can see this.' });
+  try {
+    const { rows, to, cc, subject, html } = await lectureMail();
+    res.json({ classes: rows.length, to, cc, subject: subject || '', html: html || '', last: LectureAlert.load() });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
 });
 
 app.get('/api/cron/:slot', async (req, res) => {

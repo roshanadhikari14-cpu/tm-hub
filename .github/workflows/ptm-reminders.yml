@@ -13,5 +13,8 @@ jobs:
     steps:
       - name: Call the hub
         run: curl -sS --max-time 120 "https://tm-task-mailer.vercel.app/api/cron/ptm-remarks"
+      - name: Lecture not uploaded (the hub sends once, from 3 PM)
+        if: always()
+        run: curl -sS --max-time 120 "https://tm-task-mailer.vercel.app/api/cron/lecture-alert"
       - name: Task reminders (the hub sends only at 3 PM and 7 PM)
         run: curl -sS --max-time 120 "https://tm-task-mailer.vercel.app/api/cron/task-reminders"
