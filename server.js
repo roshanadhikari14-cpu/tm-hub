@@ -1927,7 +1927,7 @@ async function runLectureAlert() {
     // not marked done, so a later trigger tries again; the owner hears about it once
     if (st.warned !== now.date) {
       LectureAlert.save({ ...st, warned: now.date });
-      await mailTo(ownerEmail() || senderAddr(), 'Lecture check could not run today', `<p>The 3 PM "no lecture uploaded" check could not read Lighthouse: ${escHtml(e.message)}</p><p>The hub will try again a few times until 6 PM.</p>`).catch(() => {});
+      await mailTo(ownerEmail() || senderAddr(), 'Lecture check could not run today', `<p>The 3 PM "no lecture uploaded" check could not read Lighthouse: ${escHtml(e.message)}</p><p>The hub will try again a few times this afternoon.</p>`).catch(() => {});
     }
     throw e;
   }
