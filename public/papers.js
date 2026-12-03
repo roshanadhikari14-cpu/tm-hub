@@ -7,6 +7,66 @@ const paOpen = () => location.hash.startsWith('#/papers');
 const paWhen = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
 const paSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
 
+// the students whose name (every word typed) or ID matches; nothing for an empty box
+function paMatches(q) {
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  return paState.students.filter((r) => words.every((w) => (r.name + ' ' + r.id).toLowerCase().includes(w))).slice(0, 30);
+}
+function paSearch() {
+  const input = $('#paStudent');
+  const list = $('#paSug');
+  let hits = [];
+  let at = 0;
+  const close = () => {
+    list.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+  };
+  const mark = () => {
+    $$('li[data-i]', list).forEach((li, i) => li.setAttribute('aria-selected', String(i === at)));
+    const on = $('li[data-i="' + at + '"]', list);
+    if (on) on.scrollIntoView({ block: 'nearest' });
+  };
+  const show = () => {
+    // a student already picked is not searched again
+    if (!input.value.trim() || /\(ID \d+\)$/.test(input.value)) return close();
+    hits = paMatches(input.value);
+    at = 0;
+    const row = (r, i) => '<li role="option" data-i="' + i + '"><b>' + esc(r.name) + '</b><small>Class ' + esc(r.grade || '') + ' · ' + esc((r.tm || '').split(' ')[0]) + ' · ID ' + Number(r.id) + '</small></li>';
+    const none = paState.students.length ? 'No student matches that.' : 'The student list is still loading…';
+    list.innerHTML = hits.length ? hits.map(row).join('') : '<li class="pa-none">' + none + '</li>';
+    list.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    mark();
+  };
+  const pick = (i) => {
+    const r = hits[i];
+    if (!r) return;
+    input.value = r.name + ' (ID ' + r.id + ')';
+    close();
+  };
+  input.oninput = show;
+  input.onfocus = show;
+  input.onblur = close;
+  input.onkeydown = (e) => {
+    if (list.hidden) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      at = Math.max(0, Math.min(hits.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)));
+      mark();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      pick(at);
+    } else if (e.key === 'Escape') close();
+  };
+  // mousedown, so the choice is taken before the box loses focus
+  list.onmousedown = (e) => {
+    e.preventDefault();
+    const li = e.target.closest('li[data-i]');
+    if (li) pick(Number(li.dataset.i));
+  };
+}
+
 function paFiles(kind) {
   const box = $(`#paList-${kind}`);
   if (!box) return;
@@ -100,7 +160,7 @@ async function papersPage() {
   view.innerHTML = `
 <div class="card pa-new">
   <div class="pa-fields">
-    <label>Student<input id="paStudent" list="paStudents" placeholder="Type a name and pick it" autocomplete="off"></label><datalist id="paStudents"></datalist>
+    <div class="pa-student"><label for="paStudent">Student</label><input id="paStudent" placeholder="Type a name and pick it" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="paSug" aria-autocomplete="list"><ul id="paSug" role="listbox" hidden></ul></div>
     <label>Subject<select id="paSubject" class="sel">${['Maths', 'Science', 'English', 'Social Science', 'Hindi'].map((s) => `<option>${s}</option>`).join('')}</select></label>
     <label>Test<input id="paTest" maxlength="80" placeholder="e.g. Unit Test III"></label>
   </div>
@@ -153,10 +213,12 @@ async function papersPage() {
       toast(err.message, 'err');
     }
   };
+  paSearch();
   cachedApi('/api/students-all', 600000)
     .then((j) => {
-      const list = $('#paStudents');
-      if (list) list.innerHTML = (j.rows || []).map((r) => `<option value="${esc(r.name)} (ID ${r.id})">Class ${esc(r.grade || '')} · ${esc((r.tm || '').split(' ')[0])}</option>`).join('');
+      paState.students = j.rows || [];
+      const input = $('#paStudent');
+      if (input && document.activeElement === input) input.oninput();
     })
     .catch((e) => toast('The student list could not load: ' + e.message, 'err'));
   try {

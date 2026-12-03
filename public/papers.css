@@ -2,6 +2,13 @@
 .pa-new { margin-bottom: 18px; }
 .pa-fields { display: grid; grid-template-columns: 2fr 1fr 1.4fr; gap: 12px; }
 .pa-fields label { display: grid; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.pa-student { display: grid; gap: 5px; position: relative; min-width: 0; }
+#paSug { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 30; max-height: 280px; overflow-y: auto; margin: 0; padding: 4px; list-style: none; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-lg); }
+#paSug[hidden] { display: none; }
+#paSug li { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 9px 10px; border-radius: 8px; cursor: pointer; font-size: 13.5px; }
+#paSug li small { color: var(--ink-3); white-space: nowrap; }
+#paSug li:hover, #paSug li[aria-selected="true"] { background: #eef0fa; }
+#paSug li.pa-none { color: var(--ink-3); cursor: default; background: none; }
 .pa-fields input, .pa-fields select { width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; font-weight: 500; color: var(--ink); background: #fff; }
 .pa-drops { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
 .pa-drop { border: 1.5px dashed #c5ccdb; border-radius: 14px; padding: 14px 16px; display: grid; gap: 6px; justify-items: start; align-content: start; min-width: 0; }
