@@ -99,13 +99,15 @@ async function paSend() {
     let sent = 0;
     for (const [n, [, file]] of files.entries()) {
       for (let i = 0; i < job.files[n].parts; i++) {
-        btn.textContent = `Uploading ${Math.round((sent / total) * 100)}%`;
+        btn.innerHTML = `<span class="pa-spin"></span>Uploading ${Math.round((sent / total) * 100)}%`;
+        btn.style.setProperty('--done', `${Math.round((sent / total) * 100)}%`);
         const res = await fetch(`/api/papers/${job.id}/file/${n}/part/${i}`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: file.slice(i * job.partSize, (i + 1) * job.partSize) });
         if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'The upload stopped. Please try again.');
         sent++;
       }
     }
-    btn.textContent = 'Checking…';
+    btn.innerHTML = '<span class="pa-spin"></span>Checking…';
+    btn.style.setProperty('--done', '100%');
     await api(`/api/papers/${job.id}/submit`, { body: {} });
     paState.qp = [];
     paState.ans = [];
@@ -122,7 +124,27 @@ async function paSend() {
     paState.busy = false;
     btn.disabled = false;
     btn.textContent = 'Analyse';
+    btn.style.removeProperty('--done');
   }
+}
+
+// the PC task starts a little after each hour, 10 AM to 8 PM India time, Monday to Saturday
+function paNextCheck(now = Date.now()) {
+  const IST = 19800000;
+  const t = new Date(now + IST); // its UTC fields read as India time
+  const today = t.getUTCDate();
+  for (let h = 0; h < 72; h++) {
+    const slot = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate(), t.getUTCHours() + h, 20));
+    if (slot <= t || slot.getUTCDay() === 0 || slot.getUTCHours() < 10 || slot.getUTCHours() > 20) continue;
+    const time = slot.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
+    return slot.getUTCDate() === today ? time : slot.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }) + ' ' + time;
+  }
+  return '';
+}
+function paProgress(status) {
+  if (status !== 'waiting' && status !== 'working') return '';
+  const text = status === 'working' ? 'Making the report. This page updates by itself.' : 'Next check about ' + paNextCheck() + '. This page updates by itself.';
+  return '<div class="pa-run ' + status + '" aria-hidden="true"><i></i></div><small class="pa-when">' + text + '</small>';
 }
 
 function paPaint() {
@@ -136,7 +158,7 @@ function paPaint() {
       const [cls, label] = PA_STATUS[j.status] || ['', j.status];
       const score = j.report ? ` <b>${j.report.score}/${j.report.max}</b>${j.report.estimated ? ' <small>estimated</small>' : ''}` : '';
       return `<tr><td><b>${esc(j.student)}</b><br><small>${j.grade ? 'Class ' + esc(j.grade) : ''}</small></td><td>${esc(j.subject)}<br><small>${esc(j.test)}</small></td>${owner ? `<td>${esc((j.tm || '').split(' ')[0])}</td>` : ''}
-<td style="white-space:nowrap">${paWhen(j.at)}</td><td><span class="tag pa-st ${cls}">${label}</span>${score}${j.note ? `<br><small class="pa-note">${esc(j.note)}</small>` : ''}</td>
+<td style="white-space:nowrap">${paWhen(j.at)}</td><td><span class="tag pa-st ${cls}">${j.status === 'waiting' || j.status === 'working' ? '<span class="pa-spin"></span>' : ''}${label}</span>${score}${paProgress(j.status)}${j.mail ? (j.mail.sent ? `<br><small class="pa-when">Mailed to ${esc(j.mail.to.map((e) => e.split('@')[0].split('.')[0]).join(', '))}</small>` : `<br><small class="pa-note">Mail not sent: ${esc(j.mail.error)}</small>`) : ''}${j.note ? `<br><small class="pa-note">${esc(j.note)}</small>` : ''}</td>
 <td class="pa-acts">${j.status === 'ready' ? `<a class="btn btn-primary" href="/api/papers/${j.id}/report" target="_blank" rel="noopener">Open</a><a class="btn btn-ghost" href="/api/papers/${j.id}/report?dl=1">Download</a>` : ''}${j.status === 'failed' ? `<button class="btn btn-ghost" data-retry="${j.id}">Try again</button>` : ''}<button class="btn btn-ghost" data-del="${j.id}" title="Delete" aria-label="Delete this analysis">✕</button></td></tr>`;
     })
     .join('') || `<tr><td colspan="${owner ? 6 : 5}" class="pa-empty">${q ? 'Nothing matches that search.' : 'No reports yet. Upload a question paper and answer sheet above.'}</td></tr>`;
@@ -147,7 +169,7 @@ async function paLoad() {
   paState.jobs = j.jobs;
   paPaint();
   clearTimeout(paTimer);
-  if (j.jobs.some((x) => x.status === 'waiting' || x.status === 'working')) paTimer = setTimeout(() => paOpen() && !document.hidden && paLoad().catch(() => {}), 60000);
+  if (j.jobs.some((x) => x.status === 'waiting' || x.status === 'working')) paTimer = setTimeout(() => paOpen() && paLoad().catch(() => {}), document.hidden ? 180000 : 60000);
 }
 
 function paDrop(kind, label, hint) {
@@ -165,10 +187,10 @@ async function papersPage() {
     <label>Test<input id="paTest" maxlength="80" placeholder="e.g. Unit Test III"></label>
   </div>
   <div class="pa-drops">${paDrop('qp', '1. Question paper', 'One PDF, or photos in page order')}${paDrop('ans', '2. Answer sheet', 'The checked sheet: one PDF, or photos in page order')}</div>
-  <div class="pa-go"><button class="btn btn-primary" id="paGo">Analyse</button><p class="note">The office PC makes the report, checking hourly from 10 AM to 8 PM, Monday to Saturday. The question paper and answer sheet are deleted once it is ready. Please read a report before sharing it with a parent.</p></div>
+  <div class="pa-go"><button class="btn btn-primary" id="paGo">Analyse</button><p class="note">The office PC makes the report, checking hourly from 10 AM to 8 PM, Monday to Saturday. It is then mailed to the TM and STM, and the question paper and answer sheet are deleted. Please read a report before sharing it with a parent.</p></div>
 </div>
 <div class="toolbar"><div class="search"><input id="paQ" placeholder="Search reports by student or test…" autocomplete="off"></div></div>
-<div class="card" style="padding:0"><div class="table-wrap"><table class="tbl"><thead><tr><th>Student</th><th>Test</th>${owner ? '<th>TM</th>' : ''}<th>Uploaded</th><th>Status</th><th></th></tr></thead><tbody id="paBody"><tr><td colspan="6" class="pa-empty">Loading…</td></tr></tbody></table></div></div>`;
+<div class="card" style="padding:0"><div class="table-wrap"><table class="tbl"><thead><tr><th>Student</th><th>Test</th>${owner ? '<th>TM</th>' : ''}<th>Uploaded</th><th>Status</th><th></th></tr></thead><tbody id="paBody"><tr><td colspan="6" class="pa-empty"><span class="pa-spin big"></span>Loading reports…</td></tr></tbody></table></div></div>`;
   paFiles('qp');
   paFiles('ans');
   $('#paGo').onclick = paSend;

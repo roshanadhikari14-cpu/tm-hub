@@ -972,6 +972,7 @@ app.get('/api/reports/file/:id', async (req, res) => {
 });
 
 // Paper Analysis: uploads from the TMs, reports made on the owner's PC (lib/paperRoutes.js)
+const PaperMail = require('./lib/paperMail');
 require('./lib/paperRoutes')(app, {
   studentAllowed,
   findStudent: (id) => {
@@ -990,6 +991,13 @@ require('./lib/paperRoutes')(app, {
     }
   },
   ownerName: () => ownerEmail() || 'this PC',
+  // the finished report goes to the student's TM, with the STM (owner) in CC
+  notify: async (job, pdf) => {
+    const m = PaperMail.build(job, pdf, { team: team(), stm: ownerEmail() || senderAddr(), url: APP_URL(), sender: sender() });
+    if (!m) throw new Error('No mail address to send to.');
+    await sendCc(m);
+    return [m.to, ...m.cc];
+  },
 });
 
 // Renewals: the Vantage "Renewal Discussion" list (snapshot). A TM sees only their own students.
@@ -1933,9 +1941,9 @@ async function lectureMail() {
   const who = LectureAlert.recipients(ownerEmail() || senderAddr(), team());
   return { date, rows, ...who, ...(rows.length ? LectureAlert.buildMail(rows, date, sender()) : {}) };
 }
-async function sendCc({ to, cc, subject, html }) {
-  if (G.account()) return G.send({ fromName: sender().name, to, cc, subject, html });
-  return mailer().sendMail({ from: `"${sender().name}" <${senderAddr()}>`, to, cc, subject, html });
+async function sendCc({ to, cc, subject, html, attachments }) {
+  if (G.account()) return G.send({ fromName: sender().name, to, cc, subject, html, attachments });
+  return mailer().sendMail({ from: `"${sender().name}" <${senderAddr()}>`, to, cc, subject, html, attachments });
 }
 async function runLectureAlert() {
   const now = istNow();

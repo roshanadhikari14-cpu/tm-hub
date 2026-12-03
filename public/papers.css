@@ -36,3 +36,14 @@
 .pa-st.amber { background: var(--amber-bg); color: var(--amber); }
 .pa-new ~ .card .tbl th, .pa-new ~ .card .tbl td { padding-left: 10px; padding-right: 10px; }
 .pa-acts .btn { padding: 7px 11px; font-size: 13px; }
+/* loading signs */
+.pa-spin { display: inline-block; width: 11px; height: 11px; margin-right: 6px; vertical-align: -1px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: paSpin 0.8s linear infinite; }
+.pa-spin.big { width: 20px; height: 20px; margin-right: 10px; vertical-align: -5px; color: var(--teal); }
+.pa-run { position: relative; width: 190px; height: 4px; margin: 7px 0 3px; overflow: hidden; border-radius: 4px; background: #e9ebf3; }
+.pa-run i { position: absolute; top: 0; bottom: 0; width: 40%; border-radius: 4px; background: var(--teal); animation: paRun 1.4s ease-in-out infinite; }
+.pa-run.waiting i { background: var(--amber); animation-duration: 2.6s; }
+.pa-when { display: block; color: var(--ink-3); }
+#paGo[style*="--done"] { background-image: linear-gradient(90deg, rgba(255, 255, 255, 0.22) var(--done), transparent var(--done)); opacity: 1; cursor: progress; }
+@keyframes paSpin { to { transform: rotate(360deg); } }
+@keyframes paRun { from { left: -40%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .pa-spin, .pa-run i { animation-duration: 4s; } }

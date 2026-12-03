@@ -13,6 +13,7 @@ const routes = require('../lib/paperRoutes');
 const students = { 1: { id: 1, name: 'Made Up One', grade: '9', tm: 'Tm A' }, 2: { id: 2, name: 'Made Up Two', grade: '8', tm: 'Tm B' } };
 
 test('upload, analyse and open a report; a TM never sees another TM’s student', async (t) => {
+  const mails = [];
   const app = express();
   app.use(express.json());
   app.use((req, res, next) => {
@@ -25,6 +26,10 @@ test('upload, analyse and open a report; a TM never sees another TM’s student'
     findStudent: (id) => students[id] || null,
     pcKeyOk: (key) => key === 'test-key',
     ownerName: () => 'Owner',
+    notify: async (job, pdf) => {
+      mails.push([job.id, job.status, pdf.toString()]);
+      return ['tm.a@example.com', 'stm@example.com'];
+    },
   });
   const server = app.listen(0);
   t.after(() => {
@@ -56,7 +61,10 @@ test('upload, analyse and open a report; a TM never sees another TM’s student'
   assert.equal(Buffer.from((await (await pc({ action: 'part', id, n: 0, i: 0 })).json()).data, 'base64').toString(), pdf.toString());
   const report = Buffer.from('%PDF-1.7 made up report');
   await pc({ action: 'report-part', id, i: 0, data: report.toString('base64') });
-  assert.equal((await pc({ action: 'done', id, parts: 1, bytes: report.length, name: 'Report.pdf', score: 7, max: 10 })).status, 200);
+  const done = { action: 'done', id, parts: 1, bytes: report.length, name: 'Report.pdf', score: 7, max: 10 };
+  assert.equal((await pc(done)).status, 200);
+  assert.equal((await pc(done)).status, 200); // a repeat is accepted but mails nothing more
+  assert.deepStrictEqual(mails, [[id, 'ready', report.toString()]]);
 
   assert.equal(fs.existsSync(path.join(DATA, 'papers', id, 'u0-0')), false); // uploads are not kept
   assert.equal(fs.existsSync(path.join(DATA, 'papers', id, 'u1-0')), false);

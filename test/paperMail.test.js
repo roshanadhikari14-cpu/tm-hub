@@ -1,0 +1,21 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const Mail = require('../lib/paperMail');
+
+// made-up people
+const opts = { team: [{ name: 'Tm A', email: 'Tm.A@example.com' }], stm: 'stm@example.com', url: 'https://hub.example', sender: { name: 'Boss Person', title: 'STM' } };
+const job = { student: 'Made <Up>', grade: '9', tm: 'Tm A', subject: 'Maths', test: 'Unit 1', report: { score: 7, max: 10, name: 'Report.pdf' } };
+
+test('goes to the student’s TM with the STM in CC and the report attached', () => {
+  const m = Mail.build(job, Buffer.from('%PDF x'), opts);
+  assert.deepStrictEqual([m.to, m.cc], ['tm.a@example.com', ['stm@example.com']]);
+  assert.match(m.subject, /Made <Up> - Maths · Unit 1/);
+  assert.match(m.html, /Made &lt;Up&gt;.*[\s\S]*7\/10/);
+  assert.equal(m.attachments[0].filename, 'Report.pdf');
+});
+test('without a known TM it goes to the STM only; a very large report is linked, not attached', () => {
+  const m = Mail.build({ ...job, tm: 'Someone else' }, Buffer.alloc(Mail.ATTACH_MAX + 1), opts);
+  assert.deepStrictEqual([m.to, m.cc, m.attachments], ['stm@example.com', [], []]);
+  assert.match(m.html, /too large to attach/);
+  assert.equal(Mail.build({ ...job, tm: 'x' }, Buffer.from('x'), { ...opts, stm: '' }), null);
+});
