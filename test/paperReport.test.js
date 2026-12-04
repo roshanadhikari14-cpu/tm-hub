@@ -5,7 +5,7 @@ const R = require('../lib/paperReport');
 // made-up paper
 const q = (o) => ({
   no: '1', title: 'Area of a sector', topic: 'Mensuration', got: 0, max: 1, losses: [{ kind: 'concept', marks: 1, what: 'Formula not known.' }],
-  mistake: 'Stopped early.', better: 'Multiply by r².', solution: ['Area = {lr|2}', 'ANS: (D)'], answer: [{ page: 'ans-01', box: [0, 0, 1, 0.5] }], ...o,
+  question: ['Find the area of the sector. [1]', '(A) lr/2 <x>'], mistake: 'Stopped early.', better: 'Multiply by r².', solution: ['Area = {lr|2}', 'ANS: (D)'], answer: [{ page: 'ans-01', box: [0, 0, 1, 0.5] }], ...o,
 });
 const analysis = (o) => ({
   test: 'Unit Test', subject: 'Maths', maxMarks: 6, marksFrom: 'teacher', summary: 'Did well.', strengths: ['Graphs'], workOn: ['Proofs'],
@@ -45,6 +45,12 @@ test('solution lines: fractions and final answers', () => {
   assert.match(R.solutionLine('Area = {lr|2} <x>'), /class="f"><span>lr<\/span><span>2<\/span>.*&lt;x&gt;/);
   assert.match(R.solutionLine('ANS: 12 cm'), /class="ans">12 cm</);
   assert.match(R.solutionLine('# Method 2'), /class="h">Method 2</);
+});
+test('each question is printed with its wording', () => {
+  assert.match(R.validate(analysis({ questions: [q({ question: [] })], maxMarks: 1 }), pages).join(), /"question"/);
+  const html = R.html(analysis(), { student: 'S' }, {}, 'd');
+  assert.match(html, /Find the area of the sector\. \[1\]/);
+  assert.match(html, /\(A\) lr\/2 &lt;x&gt;/);
 });
 test('figures: only plain drawing shapes are accepted', () => {
   const ok = '<svg viewBox="0 0 100 90"><path d="M0 0L10 10"/><text x="1" y="2">A</text></svg>';

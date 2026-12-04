@@ -36,6 +36,7 @@ below and write only `analysis.json` in the job folder. Send nothing to anyone.
     {
       "no": "1",
       "title": "Area of a sector",
+      "question": ["Find the area of a sector of radius r and arc length l.", "(A) lr  (B) {lr|2}"],
       "topic": "Mensuration",
       "got": 0,
       "max": 1,
@@ -53,7 +54,7 @@ below and write only `analysis.json` in the job folder. Send nothing to anyone.
 ```
 
 ## Rules
-- `{a|b}` fractions work only inside `solution`; write l/2r style in every other text.
+- `{a|b}` fractions work only inside `solution` and `question`; write l/2r style in every other text.
 - `marksFrom`: `teacher` when the sheet is marked (copy the teacher's marks exactly; the total must match the
   teacher's total, and say so in `checks` if it does not). `estimated` when unmarked.
 - One entry per numbered question. Sub-parts stay in one entry (use `# (A) ...` sub-headings in `solution`).
@@ -61,6 +62,9 @@ below and write only `analysis.json` in the job folder. Send nothing to anyone.
   attempted.
 - Marks come only from the teacher's marking on the answer sheet. Numbers pencilled on the question paper are not
   the student's marks. A crossed-out answer or a red 0 is 0.
+- `question`: the question as printed on the paper, copied in full, one item per line: the statement, each sub-part,
+  each option. Do not shorten or reword it. Write a table as one line per row. If it refers to a diagram, add a line
+  describing what the diagram shows. `{a|b}` fractions work here too.
 - `box` is `[left, top, right, bottom]` as fractions of that page image. Give a little margin. Use several entries
   when an answer runs over two pages. `[]` when not attempted.
 - `solution`: one array item per handwritten line, about 60 characters at most, at most 16 lines. `{a|b}` is a
