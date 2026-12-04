@@ -128,16 +128,14 @@ async function paSend() {
   }
 }
 
-// the PC task starts about on the hour, :20 and :40, from 10:20 AM to 9 PM India time, Monday to Saturday
+// the PC task starts a little after each hour, 10 AM to 8 PM India time, Monday to Saturday
 function paNextCheck(now = Date.now()) {
   const IST = 19800000;
-  const STEP = 1200000; // 20 minutes
-  const first = (Math.floor((now + IST) / STEP) + 1) * STEP; // its UTC fields read as India time
-  const today = new Date(now + IST).getUTCDate();
-  for (let i = 0; i < 216; i++) {
-    const slot = new Date(first + i * STEP);
-    const m = slot.getUTCHours() * 60 + slot.getUTCMinutes();
-    if (slot.getUTCDay() === 0 || m < 620 || m > 1260) continue;
+  const t = new Date(now + IST); // its UTC fields read as India time
+  const today = t.getUTCDate();
+  for (let h = 0; h < 72; h++) {
+    const slot = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate(), t.getUTCHours() + h, 20));
+    if (slot <= t || slot.getUTCDay() === 0 || slot.getUTCHours() < 10 || slot.getUTCHours() > 20) continue;
     const time = slot.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
     return slot.getUTCDate() === today ? time : slot.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }) + ' ' + time;
   }
@@ -189,7 +187,7 @@ async function papersPage() {
     <label>Test<input id="paTest" maxlength="80" placeholder="e.g. Unit Test III"></label>
   </div>
   <div class="pa-drops">${paDrop('qp', '1. Question paper', 'One PDF, or photos in page order')}${paDrop('ans', '2. Answer sheet', 'The checked sheet: one PDF, or photos in page order')}</div>
-  <div class="pa-go"><button class="btn btn-primary" id="paGo">Analyse</button><p class="note">The office PC makes the report, checking every 20 minutes from 10 AM to 9 PM, Monday to Saturday. It is then mailed to the TM and STM, and the question paper and answer sheet are deleted. Please read a report before sharing it with a parent.</p></div>
+  <div class="pa-go"><button class="btn btn-primary" id="paGo">Analyse</button><p class="note">The office PC makes the report, checking hourly from 10 AM to 8 PM, Monday to Saturday. It is then mailed to the TM and STM, and the question paper and answer sheet are deleted. Please read a report before sharing it with a parent.</p></div>
 </div>
 <div class="toolbar"><div class="search"><input id="paQ" placeholder="Search reports by student or test…" autocomplete="off"></div></div>
 <div class="card" style="padding:0"><div class="table-wrap"><table class="tbl"><thead><tr><th>Student</th><th>Test</th>${owner ? '<th>TM</th>' : ''}<th>Uploaded</th><th>Status</th><th></th></tr></thead><tbody id="paBody"><tr><td colspan="6" class="pa-empty"><span class="pa-spin big"></span>Loading reports…</td></tr></tbody></table></div></div>`;
