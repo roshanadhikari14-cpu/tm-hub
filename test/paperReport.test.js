@@ -11,7 +11,7 @@ const analysis = (o) => ({
   test: 'Unit Test', subject: 'Maths', maxMarks: 6, marksFrom: 'teacher', summary: 'Did well.', strengths: ['Graphs'], workOn: ['Proofs'],
   questions: [q(), q({ no: '2', topic: 'Graphs', got: 5, max: 5, losses: [], title: 'Graph' })],
   topics: [{ name: 'Mensuration', advice: 'Practise sectors.' }, { name: 'Graphs', advice: 'Keep it up.' }],
-  practice: [{ topic: 'Mensuration', question: 'Find the area.', answer: '12' }], checks: [], ...o,
+  practice: [{ topic: 'Mensuration', question: 'Find the area.', answer: '12' }], checks: [], verify: [], ...o,
 });
 const pages = ['qp-01', 'ans-01'];
 
@@ -51,6 +51,13 @@ test('each question is printed with its wording', () => {
   const html = R.html(analysis(), { student: 'S' }, {}, 'd');
   assert.match(html, /Find the area of the sector\. \[1\]/);
   assert.match(html, /\(A\) lr\/2 &lt;x&gt;/);
+});
+test('unclear marks are boxed on the first page', () => {
+  assert.match(R.validate(analysis({ verify: undefined }), pages).join(), /"verify"/);
+  assert.doesNotMatch(R.html(analysis(), { student: 'S' }, {}, 'd'), /Please verify/);
+  const html = R.html(analysis({ verify: ['Q4: the sheet shows 0 <but> the paper shows 1.5.'] }), { student: 'S' }, {}, 'd');
+  assert.match(html, /Please verify the marks before sharing/);
+  assert.match(html, /Q4: the sheet shows 0 &lt;but&gt;/);
 });
 test('figures: only plain drawing shapes are accepted', () => {
   const ok = '<svg viewBox="0 0 100 90"><path d="M0 0L10 10"/><text x="1" y="2">A</text></svg>';

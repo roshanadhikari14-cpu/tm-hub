@@ -49,6 +49,7 @@ below and write only `analysis.json` in the job folder. Send nothing to anyone.
   ],
   "topics": [{ "name": "Mensuration", "advice": "What to practise." }],
   "practice": [{ "topic": "Mensuration", "question": "A new question.", "answer": "Its answer." }],
+  "verify": ["Q4: the answer sheet shows 0 but the question paper has 1.5 written beside it."],
   "checks": ["Anything the TM should verify: unclear handwriting, a mark that looks wrong, a missing page."]
 }
 ```
@@ -60,8 +61,12 @@ below and write only `analysis.json` in the job folder. Send nothing to anyone.
 - One entry per numbered question. Sub-parts stay in one entry (use `# (A) ...` sub-headings in `solution`).
 - `maxMarks` is the paper's maximum; the `max` values must add up to it. For internal choices count only the one
   attempted.
-- Marks come only from the teacher's marking on the answer sheet. Numbers pencilled on the question paper are not
-  the student's marks. A crossed-out answer or a red 0 is 0.
+- Take marks from the teacher's marking on the answer sheet; a crossed-out answer or a red 0 is 0.
+- `verify`: printed on the report's first page as "Please verify the marks before sharing". One short line for every
+  doubt about a mark: no mark visible, a mark that cannot be read, numbers on the question paper that differ from the
+  answer sheet (give both), or question marks that do not add up to a total written on the sheet. At most 6 lines,
+  plain words a parent could read. `[]` when every mark is clear. `checks` is not printed anywhere, so a doubt about
+  marks must be in `verify`.
 - `question`: the question as printed on the paper, copied in full, one item per line: the statement, each sub-part,
   each option. Do not shorten or reword it. Write a table as one line per row. If it refers to a diagram, add a line
   describing what the diagram shows. `{a|b}` fractions work here too.
