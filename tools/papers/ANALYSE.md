@@ -8,7 +8,10 @@ below and write only `analysis.json` in the job folder. Send nothing to anyone.
 
 ## Steps
 1. `node tools/papers/worker.js next`. If it prints `NOTHING waiting.`, stop.
-2. Read **every** page image it lists (question paper first, then answer sheet).
+2. Read **every** page image it lists (question paper first, then answer sheet). If a page is sideways or upside
+   down, turn it upright first: `node tools/papers/worker.js rotate <id> <page> <90|180|270>` (degrees clockwise,
+   page is a name like `ans-01`), then read it again. Take answer boxes from the upright page. Sideways photos are
+   not a reason to fail a job.
    If the pages are unreadable, the wrong paper, or not a question paper and answer sheet:
    `node tools/papers/worker.js fail <id> "short reason the TM can act on"` and stop that job.
 3. Solve every question yourself before looking at the student's answer. Then compare.
@@ -56,6 +59,8 @@ below and write only `analysis.json` in the job folder. Send nothing to anyone.
 - One entry per numbered question. Sub-parts stay in one entry (use `# (A) ...` sub-headings in `solution`).
 - `maxMarks` is the paper's maximum; the `max` values must add up to it. For internal choices count only the one
   attempted.
+- Marks come only from the teacher's marking on the answer sheet. Numbers pencilled on the question paper are not
+  the student's marks. A crossed-out answer or a red 0 is 0.
 - `box` is `[left, top, right, bottom]` as fractions of that page image. Give a little margin. Use several entries
   when an answer runs over two pages. `[]` when not attempted.
 - `solution`: one array item per handwritten line, about 60 characters at most, at most 16 lines. `{a|b}` is a

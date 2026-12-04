@@ -1,5 +1,6 @@
 // Paper Analysis, the PC side. Claude runs these (see ANALYSE.md):
 //   node tools/papers/worker.js next            take the oldest waiting job and turn its files into page images
+//   node tools/papers/worker.js rotate <id> <page> <90|180|270>   turn a sideways page clockwise
 //   node tools/papers/worker.js preview <id>    check analysis.json, build the report and page pictures to look over
 //   node tools/papers/worker.js publish <id>    build, send to the hub, keep a copy, delete the working files
 //   node tools/papers/worker.js fail <id> "why" tell the TM it could not be done
@@ -12,6 +13,7 @@ const http = require('http');
 const puppeteer = require('puppeteer-core');
 const R = require('../../lib/paperReport');
 const { PART, MAX_REPORT } = require('../../lib/papers');
+const { held } = require('./watch');
 
 const ROOT = path.join(__dirname, '..', '..');
 const WORK = path.join(ROOT, '..', 'paper-work');
@@ -132,6 +134,24 @@ async function makePages(dir) {
   return pages;
 }
 
+// turns one page image clockwise, so photos taken sideways can be read and cropped
+async function rotatePage(dir, name, degrees) {
+  if (!readJson(path.join(dir, 'pages.json')).includes(name)) throw new Error('No such page: ' + name);
+  if (![90, 180, 270].includes(degrees)) throw new Error('Turn by 90, 180 or 270.');
+  await withServer(dir, async (page) => {
+    saveDataUrl(path.join(dir, 'pages', name + '.jpg'), await page.evaluate(async ({ src, degrees }) => {
+      const bmp = await createImageBitmap(await (await fetch(src)).blob());
+      const side = degrees !== 180;
+      const c = Object.assign(document.createElement('canvas'), { width: side ? bmp.height : bmp.width, height: side ? bmp.width : bmp.height });
+      const g = c.getContext('2d');
+      g.translate(c.width / 2, c.height / 2);
+      g.rotate((degrees * Math.PI) / 180);
+      g.drawImage(bmp, -bmp.width / 2, -bmp.height / 2);
+      return c.toDataURL('image/jpeg', 0.9);
+    }, { src: `/job/pages/${name}.jpg`, degrees }));
+  });
+}
+
 async function cropAll(dir, a, width, quality) {
   const crops = {};
   await withServer(dir, async (page) => {
@@ -206,9 +226,10 @@ async function build(id, pictures) {
 const fileName = (job, a) => `${job.student} - ${a.subject} ${a.test} - Paper analysis.pdf`.replace(/[^\w .-]/g, '').replace(/\s+/g, ' ');
 
 async function main() {
-  const [cmd, id, note] = process.argv.slice(2);
+  const [cmd, id, note, turn] = process.argv.slice(2);
   if (cmd === 'next') {
-    const { jobs } = await hub({ action: 'list' });
+    const skip = held(); // waiting for the owner to check
+    const jobs = (await hub({ action: 'list' })).jobs.filter((j) => !skip.includes(j.id));
     if (!jobs.length) return console.log('NOTHING waiting.');
     const job = jobs[0];
     await hub({ action: 'take', id: job.id });
@@ -230,6 +251,9 @@ async function main() {
     }
   } else if (cmd === 'pages') {
     console.log((await makePages(dirOf(id))).join('\n'));
+  } else if (cmd === 'rotate') {
+    await rotatePage(dirOf(id), note, Number(turn));
+    console.log(`Turned ${note} by ${turn} degrees. Read it again.`);
   } else if (cmd === 'preview') {
     const out = await build(id, true);
     console.log(`Report: ${path.join(out.dir, 'report.pdf')} (${Math.round(out.pdf.length / 1024)} KB)\nPage pictures: ${path.join(out.dir, 'preview')}`);
@@ -251,7 +275,7 @@ async function main() {
     fs.rmSync(dir, { recursive: true, force: true });
     console.log('Marked as failed.');
   } else {
-    console.log('Use: next | preview <id> | publish <id> | fail <id> "why" | pages <id>');
+    console.log('Use: next | rotate <id> <page> <90|180|270> | preview <id> | publish <id> | fail <id> "why" | pages <id>');
   }
 }
 
