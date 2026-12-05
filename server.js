@@ -8,7 +8,7 @@ require('dotenv').config({ path: ENV_FILE });
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
 const nodemailer = require('nodemailer');
-const { fetchAll, loadLatest, istDate, addDays, ptmMeetings, studentPtms, lectureIssues } = require('./lib/lighthouse');
+const { fetchAll, loadLatest, istDate, addDays, ptmMeetings, studentPtms, lectureIssues, trackerClasses } = require('./lib/lighthouse');
 const M = require('./lib/model');
 const { tmEmail, teamEmail, SLOT } = require('./lib/emails');
 const G = require('./lib/google');
@@ -1958,7 +1958,16 @@ app.post('/api/tracker/reminders', (req, res) => {
 // 3 PM "no lecture uploaded" mail, Monday to Saturday: to the owner, TMs in CC (see lib/lectureAlert.js)
 async function lectureMail() {
   const date = istDate();
-  const rows = LectureAlert.pick(await lectureIssues(date));
+  let rows = LectureAlert.pick(await lectureIssues(date));
+  const catchups = rows.filter((r) => LectureAlert.isCatchup(r.batch)).map((r) => r.classId);
+  // the mail still goes with "catchup" as the name if the batch cannot be looked up
+  if (catchups.length) {
+    try {
+      rows = LectureAlert.withBatches(rows, LectureAlert.linkedNames(await trackerClasses(date, catchups)));
+    } catch (e) {
+      console.log('[lecture alert] batch names: ' + e.message);
+    }
+  }
   const who = LectureAlert.recipients(ownerEmail() || senderAddr(), team());
   return { date, rows, ...who, ...(rows.length ? LectureAlert.buildMail(rows, date, sender()) : {}) };
 }

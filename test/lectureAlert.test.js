@@ -24,7 +24,26 @@ test('only regular classes with no lecture uploaded are listed', () => {
     doc({ classId: 3, allIssueCategories: ['Lecture Sequencing Issues'] }),
   ]);
   assert.equal(rows.length, 1);
-  assert.deepStrictEqual(rows[0], { tm: 'TM Two', time: '8:00 PM', at: '2026-12-03T14:30:00.000Z', batch: 'Batch 1 | Class 10 | A School', subject: 'Maths', tutor: 'Tutor One' });
+  assert.deepStrictEqual(rows[0], { classId: 1, tm: 'TM Two', time: '8:00 PM', at: '2026-12-03T14:30:00.000Z', batch: 'Batch 1 | Class 10 | A School', subject: 'Maths', tutor: 'Tutor One' });
+});
+test('a catch-up class is shown under the batch it belongs to', () => {
+  const rows = L.pick([doc({ classId: 5, batchDetails: { name: 'catchup' } }), doc({ classId: 6 })]);
+  const names = L.linkedNames({
+    docs: [{ id: 5, linkedBatches: [70] }, { id: 6, linkedBatches: [71] }],
+    batches: [{ id: 70, name: 'Batch 70 | Class 7 | B School' }, { id: 71, name: 'Another' }],
+  });
+  const out = L.withBatches(rows, names);
+  assert.deepStrictEqual(out.map((r) => [r.classId, r.batch]).sort(), [[5, 'Batch 70 | Class 7 | B School (catch-up)'], [6, 'Batch 1 | Class 10 | A School']]);
+  // nothing known about its batch: left as Lighthouse names it
+  assert.ok(L.withBatches(rows, new Map()).some((r) => r.batch === 'catchup'));
+});
+test('each class has its ID and its own Lecture Tracker link', () => {
+  const m = L.buildMail(L.pick([doc({ classId: 123456 })]), '2026-12-03', { name: 'O' });
+  assert.match(m.html, />123456</);
+  const link = m.html.match(/href="([^"]*lecture-planner[^"]*)"/)[1];
+  const u = new URL(link);
+  assert.equal(u.pathname, '/classes/upcoming/lecture-planner');
+  assert.deepStrictEqual(JSON.parse(u.searchParams.get('classes')), [{ label: 'Class 123456', value: '123456' }]);
 });
 test('rows are ordered by tutor manager, then class time', () => {
   const rows = L.pick([
