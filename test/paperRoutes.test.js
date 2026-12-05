@@ -73,6 +73,19 @@ test('upload, analyse and open a report; a TM never sees another TM’s student'
   assert.equal((await call('GET', '/api/papers', null, { 'x-role': 'viewer' })).status, 403);
   assert.equal((await call('GET', `/api/papers/${id}/report`, null, tmB)).status, 404);
   assert.equal(await (await call('GET', `/api/papers/${id}/report`, null, tmA)).text(), report.toString());
+  // a corrected report takes the old one's place, and nobody is mailed again
+  const fixed = Buffer.from('%PDF-1.7 made up corrected report');
+  const swap = { action: 'replace', id, parts: 1, bytes: fixed.length, name: 'Corrected.pdf', score: 9, max: 10 };
+  assert.equal((await pc(swap)).status, 400); // nothing uploaded yet: the old report stays
+  assert.equal(await (await call('GET', `/api/papers/${id}/report`, null, tmA)).text(), report.toString());
+  assert.equal((await pc({ action: 'replace-part', id, i: 0, data: fixed.toString('base64') })).status, 200);
+  assert.equal((await pc(swap)).status, 200);
+  assert.equal(await (await call('GET', `/api/papers/${id}/report`, null, tmA)).text(), fixed.toString());
+  const [job] = (await (await call('GET', '/api/papers', null, tmA)).json()).jobs;
+  assert.deepStrictEqual([job.status, job.report.score, job.report.name], ['ready', 9, 'Corrected.pdf']);
+  assert.equal(mails.length, 1);
+  assert.equal(fs.existsSync(path.join(DATA, 'papers', id, 'r-0')), false); // the old copy is removed
   assert.equal((await call('DELETE', `/api/papers/${id}`, null, tmA)).status, 200);
+  assert.equal(fs.existsSync(path.join(DATA, 'papers', id, 'r1-0')), false);
   assert.deepStrictEqual((await (await call('GET', '/api/papers')).json()).jobs, []);
 });
