@@ -4,3 +4,7 @@
 .rn-mark { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 6px; font-weight: 600; font-size: 11px; line-height: 1.5; white-space: nowrap; vertical-align: middle; }
 .rn-mark.ok { background: #dcfce7; color: #166534; }
 .rn-mark.wait { background: #fef3c7; color: #92400e; }
+
+/* booked students (work report) */
+.bk-n{padding:2px 12px;min-height:0;font-weight:700}
+.bk-h{margin:12px 0 6px;font-size:13px}

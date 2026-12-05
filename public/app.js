@@ -2001,6 +2001,13 @@ function itemsTable(t, items, withTm) {
     )
     .join('')}</tbody></table></div>`;
 }
+// students behind the work report's "Booked" number
+const BOOKED_COLS = ['Student', 'Grade', 'Chapter', 'Booked at', 'Class at', 'Tutor', 'Status'];
+function bookedTable(items, withTm) {
+  if (!items) return '<div class="empty">The booked list has not been read yet. Press Refresh.</div>';
+  if (!items.length) return '<div class="empty">No bookings in today’s work report yet.</div>';
+  return itemsTable({ cols: BOOKED_COLS }, items, withTm);
+}
 function sparkline(history) {
   if (history.length < 2) return '<div class="note" style="margin-top:12px">The score trend appears here after a couple of days of data.</div>';
   const pts = history.slice(-14);
@@ -2112,7 +2119,9 @@ async function tm([name, focus]) {
       const body =
         t.kind === 'talk'
           ? `<div class="quality" style="margin-bottom:6px"><div><b>${dur(s.minutes, 'm')}</b><span>talk time today</span></div><div><b>${dur(s.yesterday, 'm')}</b><span>last working day</span></div><div><b>${s.connected}</b><span>parents connected</span></div><div><b>${s.calls}/${s.dialled}</b><span>connected / dialled</span></div></div>`
-          : itemsTable(t, s.items);
+          : t.kind === 'booking'
+            ? `<h4 class="bk-h">Booked today · ${s.bookedList ? s.bookedList.length : '—'}</h4>${bookedTable(s.bookedList)}<h4 class="bk-h">Still to book</h4>${itemsTable(t, s.items)}`
+            : itemsTable(t, s.items);
       return `<div class="acc ${s.status === 'critical' ? 'crit' : ''} ${focus === t.key || (!focus && s.status === 'critical') ? 'open' : ''}" id="acc-${t.key}">
         <div class="acc-head"><span class="ic">${t.icon}</span><span class="t">${esc(t.label)}<small>${esc(c.sub)}</small></span><span class="fig">${esc(c.main)}</span>${pill(s.status)}<span class="chev">›</span></div>
         <div class="acc-body"><div><div class="acc-inner">
@@ -2221,17 +2230,19 @@ async function tasks([key]) {
   if (!b) return noData();
   const t = S.tasks.find((x) => x.key === key) || S.tasks[0];
   const count = (x) => (x.kind === 'talk' ? '' : `<span class="count">${b.rows.reduce((a, r) => a + r.tasks[x.key].items.length, 0)}</span>`);
+  const booked = t.kind === 'booking' ? b.rows.flatMap((r) => (r.tasks[t.key].bookedList || []).map((it) => ({ ...it, tm: r.first }))) : [];
+  const bookedBtn = (tm, n) => (n ? `<button type="button" class="btn btn-ghost bk-n" data-booked="${esc(tm)}" title="Show these students">${n}</button>` : `<b>${n === 0 ? 0 : '—'}</b>`);
   const totalRow = () => {
     if (t.kind === 'talk') return '';
     const sum = (k) => b.rows.reduce((a, r) => a + (r.tasks[t.key][k] || 0), 0);
     const [morning, done, pending, flagged] = [sum('morning'), sum('done'), sum('pending'), sum('flagged')];
     const p = morning ? Math.round((100 * done) / morning) : 100;
-    return `<tr style="background:var(--soft,#f4f8fc)"><td><b>All TMs (${b.rows.length})</b></td><td class="num"><b>${morning}</b></td><td class="num"><b>${done}</b></td><td class="num"><b>${pending}</b>${morning ? ` <span class="open-pct"><b>| ${((100 * Math.max(0, morning - done)) / morning).toFixed(2)}%</b></span>` : ''}</td><td class="num">${flagged ? `<span class="tag red">${flagged}</span>` : '0'}</td><td style="min-width:150px"><div style="display:flex;align-items:center;gap:10px"><div class="prog" style="margin:0;flex:1"><i data-w="${p}"></i></div><b class="num" style="min-width:112px;text-align:right;white-space:nowrap">${rnPct(done, morning)}</b></div></td>${t.key === 'nc15' ? `<td class="num" style="white-space:nowrap"><b>${(() => { const sh = b.rows.map((r) => r.tasks.nc15.share).filter(Boolean); const c = sh.reduce((x, y) => x + y.count, 0); const dn = sh.reduce((x, y) => x + y.den, 0); return dn ? rnPct2(c, dn) : '—'; })()}</b></td>` : ''}<td></td><td></td></tr>`;
+    return `<tr style="background:var(--soft,#f4f8fc)"><td><b>All TMs (${b.rows.length})</b></td><td class="num"><b>${morning}</b></td><td class="num">${t.kind === 'booking' ? bookedBtn('', booked.length) : `<b>${done}</b>`}</td><td class="num"><b>${pending}</b>${morning ? ` <span class="open-pct"><b>| ${((100 * Math.max(0, morning - done)) / morning).toFixed(2)}%</b></span>` : ''}</td><td class="num">${flagged ? `<span class="tag red">${flagged}</span>` : '0'}</td><td style="min-width:150px"><div style="display:flex;align-items:center;gap:10px"><div class="prog" style="margin:0;flex:1"><i data-w="${p}"></i></div><b class="num" style="min-width:112px;text-align:right;white-space:nowrap">${rnPct(done, morning)}</b></div></td>${t.key === 'nc15' ? `<td class="num" style="white-space:nowrap"><b>${(() => { const sh = b.rows.map((r) => r.tasks.nc15.share).filter(Boolean); const c = sh.reduce((x, y) => x + y.count, 0); const dn = sh.reduce((x, y) => x + y.den, 0); return dn ? rnPct2(c, dn) : '—'; })()}</b></td>` : ''}<td></td><td></td></tr>`;
   };
   const summary = `<div class="table-wrap"><table class="tbl"><thead><tr><th>TM</th>${
     t.kind === 'talk'
       ? '<th class="num">Today</th><th class="num">On calls</th><th class="num">PTM today</th><th class="num">Last day talk time</th><th class="num">Parents connected</th><th class="num">Connected / dialled</th>'
-      : '<th class="num">At 10 AM</th><th class="num">' + (t.kind === 'booking' ? 'Booked today' : 'Closed today') + '</th><th class="num">Still open</th><th class="num">Flagged</th>'
+      : '<th class="num">At 10 AM</th><th class="num">' + (t.kind === 'booking' ? 'Booked (work report)' : 'Closed today') + '</th><th class="num">Still open</th><th class="num">Flagged</th>'
   }<th>Progress</th>${t.key === 'nc15' ? '<th class="num">NC-15 %</th>' : ''}<th>Status</th><th>Idea / hint</th></tr></thead><tbody>${totalRow()}${b.rows
     .map((r) => {
       const s = r.tasks[t.key];
@@ -2240,7 +2251,7 @@ async function tasks([key]) {
       const nums =
         t.kind === 'talk'
           ? `<td class="num"><b>${dur(s.minutes, 'm')}</b></td><td class="num">${dur(s.callMinutes, 'm')}</td><td class="num">${s.ptm ? `<b>${s.ptm}</b> <small style="color:var(--ink-3)">· ${dur(s.ptmMinutes, 'm')}</small>` : '0'}</td><td class="num">${dur(s.yesterday, 'm')}${s.yesterdayPtm ? `<br><small style="color:var(--ink-3)">${s.yesterdayPtm} PTM · ${dur(s.yesterdayPtmMinutes, 'm')}</small>` : ''}</td><td class="num">${s.connected}</td><td class="num">${s.calls}/${s.dialled}</td>`
-          : `<td class="num">${s.morning}</td><td class="num"><b>${s.done}</b></td><td class="num">${s.pending}${s.fresh ? ` <small>(+${s.fresh} new)</small>` : ''}${s.morning ? ` <span class="open-pct">| ${((100 * Math.max(0, s.morning - s.done)) / s.morning).toFixed(2)}%</span>` : ''}</td><td class="num">${s.flagged ? `<span class="tag red">${s.flagged}</span>` : '0'}</td>`;
+          : `<td class="num">${s.morning}</td><td class="num">${t.kind === 'booking' ? bookedBtn(r.first, s.bookedList && s.bookedList.length) : `<b>${s.done}</b>`}</td><td class="num">${s.pending}${s.fresh ? ` <small>(+${s.fresh} new)</small>` : ''}${s.morning ? ` <span class="open-pct">| ${((100 * Math.max(0, s.morning - s.done)) / s.morning).toFixed(2)}%</span>` : ''}</td><td class="num">${s.flagged ? `<span class="tag red">${s.flagged}</span>` : '0'}</td>`;
       return `<tr class="${st === 'critical' ? 'flag' : ''}" data-go="#/tm/${encodeURIComponent(r.name)}/${t.key}" style="cursor:pointer"><td><div style="display:flex;align-items:center;gap:10px"><img src="${photo(r)}" style="width:34px;height:34px;border-radius:10px;object-fit:cover" alt=""><b>${esc(r.name)}</b></div></td>${nums}
         <td style="min-width:150px"><div style="display:flex;align-items:center;gap:10px"><div class="prog ${st === 'critical' ? 'red' : st === 'watch' ? 'amber' : ''}" style="margin:0;flex:1"><i data-w="${p}"></i></div><b class="num" style="min-width:${t.kind === 'talk' ? 38 : 112}px;text-align:right;white-space:nowrap">${t.kind === 'talk' ? p + '%' : rnPct(s.done, s.morning)}</b></div></td>${t.key === 'nc15' ? `<td class="num" style="white-space:nowrap">${s.share ? rnPct2(s.share.count, s.share.den) : '—'}</td>` : ''}<td>${t.kind === 'talk' ? `<span title="${s.expected != null ? esc('Expected by now: about ' + dur(s.expected) + ' of ' + dur(s.target) + '. Done: ' + dur(s.done) + '.') : ''}">${pill(st, TALK_LABEL[st])}</span>` : pill(st)}</td><td style="min-width:260px;max-width:340px;font-size:12.5px;color:var(--ink-2)">${esc((t.kind === 'talk' && s.liveHint) || s.hints[0] || '')}</td></tr>`;
     })
@@ -2249,6 +2260,7 @@ async function tasks([key]) {
   view.innerHTML = `
     <div class="tabs rise" id="ttabs">${S.tasks.map((x) => `<button class="${x.key === t.key ? 'on' : ''}" data-key="${x.key}">${x.icon} ${esc(x.short)}${count(x)}</button>`).join('')}</div>
     <div class="card rise" style="--i:1;margin-top:18px"><h3>${t.icon} ${esc(t.label)} · by TM <a class="lh" style="font-size:12.5px;font-weight:500;margin-left:8px" href="${TASK_PAGE[t.key] || CRM + '/tm-performance'}" target="_blank" rel="noopener">Open in Lighthouse<span class="ext">↗</span></a></h3><div class="sub" style="margin-bottom:12px">Rows in red need attention. Click a row to open the TM.${t.kind === 'talk' ? talkLegend(b) : ''}</div>${summary}</div>
+    ${t.kind === 'booking' ? `<div class="card" id="bookedCard" style="margin-top:18px"><div class="toolbar"><div><h3 id="bookedTitle">Booked today · ${booked.length}</h3><div class="sub">From the Lighthouse TM work report. Click a number above to see one TM.</div></div></div><div id="bookedItems">${bookedTable(b.rows.some((r) => r.tasks[t.key].bookedList) ? booked : null, true)}</div></div>` : ''}
     ${
       t.kind === 'talk'
         ? ''
@@ -2259,6 +2271,15 @@ async function tasks([key]) {
     const bt = e.target.closest('button[data-key]');
     if (bt) location.hash = `#/tasks/${bt.dataset.key}`;
   };
+  // a booked number lists those students, without also opening the TM's row
+  $$('[data-booked]', view).forEach((x) => (x.onclick = (e) => {
+    e.stopPropagation();
+    const who = x.dataset.booked;
+    const list = who ? booked.filter((it) => it.tm === who) : booked;
+    $('#bookedTitle').textContent = `Booked today · ${list.length}${who ? ' · ' + who : ''}`;
+    $('#bookedItems').innerHTML = bookedTable(list, true);
+    $('#bookedCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
   const fo = $('#flagOnly');
   if (fo) fo.onchange = () => ($('#allItems').innerHTML = itemsTable(t, fo.checked ? all.filter((x) => x.flag) : all, true));
 }
