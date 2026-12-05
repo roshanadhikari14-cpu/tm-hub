@@ -1288,7 +1288,7 @@ app.post('/api/cron/tutors-push', express.text({ type: '*/*', limit: '8mb' }), (
 app.get('/api/last-calls', async (req, res) => {
   if (req.role !== 'owner' && req.role !== 'tm') return res.status(403).json({ error: 'Not allowed.' });
   try {
-    const all = await LastCalls.lastCalls(21);
+    const all = await LastCalls.lastCalls();
     let out = all;
     if (req.role === 'tm') {
       const A = loadLatest();
@@ -1298,7 +1298,7 @@ app.get('/api/last-calls', async (req, res) => {
       for (const k of Object.keys(all)) if (mine.has(k)) out[k] = all[k];
     }
     const map = {};
-    for (const k of Object.keys(out)) map[k] = { at: out[k].at, seconds: out[k].seconds, incoming: out[k].incoming };
+    for (const k of Object.keys(out)) map[k] = { at: out[k].at, seconds: out[k].seconds, incoming: out[k].incoming, long: out[k].long };
     res.json({ map });
   } catch (e) {
     res.status(502).json({ error: e.message });
@@ -1344,7 +1344,7 @@ app.get('/api/students-all', async (req, res) => {
   const calls = LastCalls.instant();
   const callOf = (s) => {
     const c = calls && calls[s.id];
-    if (c) return { at: c.at, seconds: c.seconds, incoming: c.incoming };
+    if (c) return { at: c.at, seconds: c.seconds, incoming: c.incoming, long: c.long };
     return s.lastContact ? { at: s.lastContact, seconds: null, incoming: null } : null;
   };
   const idx = repIndex();
@@ -1478,7 +1478,7 @@ app.get('/api/students.csv', async (req, res) => {
   const pct = (a, b) => (b ? Math.round((100 * a) / b) : '');
   const showParents = req.role === 'owner';
   const isTm = req.role === 'tm';
-  const head = ['TM', 'Student ID', 'Student', 'Renewed / yet to renew', ...(showParents ? ['Parent 1 name', 'Parent 1 relation', 'Parent 1 phone', 'Parent 1 email', 'Parent 2 name', 'Parent 2 relation', 'Parent 2 phone', 'Parent 2 email'] : ['Parent 1 name', 'Parent 1 relation', 'Parent 2 name', 'Parent 2 relation']), 'Class', 'School', 'Batch', '1:1', 'Subscription lapsed', 'Joined', 'Regular classes held (month)', 'Regular classes attended (month)', 'Regular attendance %', 'All classes held (month)', 'All classes attended (month)', 'Absent streak (class days)', 'Last attended', 'On holiday today', 'Green %', 'Improvement %', 'IC2 load', 'Last parent contact', 'Parent contacts (30d)', 'Next renewal date'];
+  const head = ['TM', 'Student ID', 'Student', 'Renewed / yet to renew', ...(showParents ? ['Parent 1 name', 'Parent 1 relation', 'Parent 1 phone', 'Parent 1 email', 'Parent 2 name', 'Parent 2 relation', 'Parent 2 phone', 'Parent 2 email'] : ['Parent 1 name', 'Parent 1 relation', 'Parent 2 name', 'Parent 2 relation']), 'Class', 'School', 'Batch', '1:1', 'Subscription lapsed', 'Joined', 'Regular classes held (month)', 'Regular classes attended (month)', 'Regular attendance %', 'All classes held (month)', 'All classes attended (month)', 'Absent streak (class days)', 'Last attended', 'On holiday today', 'Green %', 'Improvement %', 'IC2 load', 'Last parent contact', 'Last call of 4:30 or more', 'Its length (min:sec)', 'Parent contacts (30d)', 'Next renewal date'];
   const lines = [head.map(q).join(',')];
   const wanted = team().filter((m) => !req.query.tm || req.query.tm === m.name);
   let P = {};
@@ -1494,12 +1494,17 @@ app.get('/api/students.csv', async (req, res) => {
     return showParents ? [g.name || '', g.relation || '', g.phone || '', g.email || ''] : [g.name || '', g.relation || ''];
   };
   const marks = Renew.marks();
+  const calls = LastCalls.instant();
+  const longCall = (id) => {
+    const l = calls[id] && calls[id].long;
+    return l ? [day(l.at), `${Math.floor(l.seconds / 60)}:${String(l.seconds % 60).padStart(2, '0')}`] : ['', ''];
+  };
   for (const m of team()) {
     if (req.query.tm && req.query.tm !== m.name) continue;
     for (const s of (A.students && A.students[M.lhName(m)]) || []) {
       const a = s.att || {};
       lines.push(
-        [m.name, s.id, s.name, Renew.label(marks[String(s.id)]), ...par(s, 0), ...par(s, 1), s.grade, s.school, s.batch, s.oneOnOne ? 'Yes' : 'No', s.lapsed ? 'Yes' : 'No', day(s.joinedAt), a.regHeld ?? '', a.regAttended ?? '', a.regHeld ? pct(a.regAttended, a.regHeld) : '', a.allHeld ?? '', a.allAttended ?? '', a.streak ?? '', day(a.lastAttended), a.onHoliday ? 'Yes' : 'No', s.greenPct ?? '', s.improvementPct ?? '', s.liftLoad ?? '', day(s.lastContact), s.contacts30 ?? '', day(s.renewal)]
+        [m.name, s.id, s.name, Renew.label(marks[String(s.id)]), ...par(s, 0), ...par(s, 1), s.grade, s.school, s.batch, s.oneOnOne ? 'Yes' : 'No', s.lapsed ? 'Yes' : 'No', day(s.joinedAt), a.regHeld ?? '', a.regAttended ?? '', a.regHeld ? pct(a.regAttended, a.regHeld) : '', a.allHeld ?? '', a.allAttended ?? '', a.streak ?? '', day(a.lastAttended), a.onHoliday ? 'Yes' : 'No', s.greenPct ?? '', s.improvementPct ?? '', s.liftLoad ?? '', day(s.lastContact), ...longCall(s.id), s.contacts30 ?? '', day(s.renewal)]
           .map(q)
           .join(',')
       );
