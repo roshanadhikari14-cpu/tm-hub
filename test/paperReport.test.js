@@ -46,6 +46,15 @@ test('solution lines: fractions and final answers', () => {
   assert.match(R.solutionLine('ANS: 12 cm'), /class="ans">12 cm</);
   assert.match(R.solutionLine('# Method 2'), /class="h">Method 2</);
 });
+test('the chosen option is written first, above the reason', () => {
+  const solved = (solution) => R.html(analysis({ questions: [q({ solution })], maxMarks: 1 }), { student: 'S' }, {}, 'd').split('class="fit">')[1];
+  const at = (html, text) => html.indexOf(text);
+  const choice = solved(['Because of this.', 'ANS: (b) 30 cm']);
+  assert.ok(at(choice, '(b) 30 cm') < at(choice, 'Because of this.'));
+  // a worked-out result stays at the end of the working
+  const sum = solved(['Add the sides.', 'ANS: 12 cm']);
+  assert.ok(at(sum, 'Add the sides.') < at(sum, '12 cm'));
+});
 test('each question is printed with its wording', () => {
   assert.match(R.validate(analysis({ questions: [q({ question: [] })], maxMarks: 1 }), pages).join(), /"question"/);
   const html = R.html(analysis(), { student: 'S' }, {}, 'd');
