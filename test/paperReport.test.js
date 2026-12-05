@@ -64,6 +64,17 @@ test('unclear marks are boxed on the first page', () => {
   assert.match(html, /Please verify the marks before sharing/);
   assert.match(html, /Q4: the sheet shows 0 &lt;but&gt;/);
 });
+test('a long list of mistakes runs on to more pages instead of off the first', () => {
+  const many = Array.from({ length: 40 }, (_, i) => q({ no: String(i + 1) }));
+  const html = R.html(analysis({ questions: many, maxMarks: 40 }), { student: 'S' }, {}, 'd');
+  const sheets = html.split('<section').filter((p) => p.includes('>Mistake analysis<'));
+  assert.ok(sheets.length > 1);
+  for (const p of sheets) assert.ok((p.match(/Formula not known\./g) || []).length <= 34); // about what a page holds
+  assert.equal(sheets.join('').match(/Formula not known\./g).length, 40); // none lost on the way
+  assert.match(sheets[1], /Conceptual gaps \(continued\)/);
+  // a short list stays on one page
+  assert.equal(R.html(analysis(), { student: 'S' }, {}, 'd').split('>Mistake analysis<').length, 2);
+});
 test('figures: only plain drawing shapes are accepted', () => {
   const ok = '<svg viewBox="0 0 100 90"><path d="M0 0L10 10"/><text x="1" y="2">A</text></svg>';
   assert.equal(R.safeFigure(ok), ok);
