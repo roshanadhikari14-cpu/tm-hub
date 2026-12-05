@@ -52,6 +52,11 @@ test('each question is printed with its wording', () => {
   assert.match(html, /Find the area of the sector\. \[1\]/);
   assert.match(html, /\(A\) lr\/2 &lt;x&gt;/);
 });
+test('the model solution is numbered as an answer, not a question', () => {
+  const html = R.html(analysis(), { student: 'S' }, {}, 'd');
+  assert.match(html, /<span class="no">Ans 1\.<\/span>/);
+  assert.doesNotMatch(html, /<span class="no">Q/);
+});
 test('unclear marks are boxed on the first page', () => {
   assert.match(R.validate(analysis({ verify: undefined }), pages).join(), /"verify"/);
   assert.doesNotMatch(R.html(analysis(), { student: 'S' }, {}, 'd'), /Please verify/);

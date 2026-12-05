@@ -195,7 +195,7 @@ async function build(id, pictures) {
         const s = Math.min(1, (p.clientWidth - 8) / f.offsetWidth, (p.clientHeight - 6) / f.offsetHeight);
         f.style.zoom = s;
         for (let y = 30 * s; y < p.clientHeight; y += 30 * s) p.insertAdjacentHTML('afterbegin', `<div class="rule" style="top:${y - 1}px"></div>`);
-        p.insertAdjacentHTML('afterbegin', `<div class="margin" style="left:${54 * s}px"></div>`);
+        p.insertAdjacentHTML('afterbegin', `<div class="margin" style="left:${76 * s}px"></div>`);
         return { q: f.querySelector('.no').textContent, s: Math.round(s * 100) / 100 };
       }));
       tight.length = 0;
