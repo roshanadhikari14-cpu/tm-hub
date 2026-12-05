@@ -23,6 +23,7 @@ const TeamTasks = require('./lib/teamTasks');
 const TaskRem = require('./lib/taskReminders');
 const LectureAlert = require('./lib/lectureAlert');
 const AutoRefresh = require('./lib/autoRefresh');
+const MailLog = require('./lib/mailLog');
 const { parseTask, findStudents } = require('./lib/taskParse');
 const AutoTasks = require('./lib/autoTasks');
 const StudentPending = require('./lib/studentPending');
@@ -161,8 +162,20 @@ const smtpPort = () => Number(process.env.SMTP_PORT) || 465;
 let transporter = null;
 function mailer() {
   if (!smtpConfigured()) throw new Error('Email is not set up. Sign in with Google in Settings.');
-  if (!transporter)
+  if (!transporter) {
     transporter = nodemailer.createTransport({ host: smtpHost(), port: smtpPort(), secure: smtpPort() === 465, auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } });
+    const plain = transporter.sendMail.bind(transporter);
+    transporter.sendMail = async (m) => {
+      try {
+        const out = await plain(m);
+        MailLog.record(m, senderAddr());
+        return out;
+      } catch (e) {
+        MailLog.record(m, senderAddr(), e.message);
+        throw e;
+      }
+    };
+  }
   return transporter;
 }
 
@@ -182,8 +195,8 @@ async function sendSlot(slot, { test = false, names = null, includeTeam = true, 
       const mail = tmEmail(row, b, slot, sender());
       const to = test ? me : row.email;
       try {
-        await tx.sendMail({ to, cc: !test && extraCc.length ? extraCc : undefined, subject: (test ? `[TEST for ${row.first}] ` : '') + mail.subject, html: mail.html });
-        results.push({ who: row.name, to, ok: true });
+        await tx.sendMail({ noLog: true, to, cc: !test && extraCc.length ? extraCc : undefined, subject: (test ? `[TEST for ${row.first}] ` : '') + mail.subject, html: mail.html });
+        results.push({ who: row.name, to, emails: [to, ...(test ? [] : extraCc)], ok: true });
       } catch (e) {
         results.push({ who: row.name, to, ok: false, error: mailErr(e) });
       }
@@ -194,18 +207,22 @@ async function sendSlot(slot, { test = false, names = null, includeTeam = true, 
     const tmEmails = b.rows.map((r) => r.email);
     try {
       await tx.sendMail({
+        noLog: true,
         to: me,
         cc: test ? undefined : [...tmEmails, ...extraCc],
         subject: (test ? '[TEST] ' : '') + mail.subject,
         html: mail.html,
       });
-      results.push({ who: 'Team board', to: test ? me : `you + CC ${tmEmails.length} TMs`, ok: true });
+      results.push({ who: 'Team board', to: test ? me : `you + CC ${tmEmails.length} TMs`, emails: test ? [me] : [me, ...tmEmails, ...extraCc], ok: true });
     } catch (e) {
       results.push({ who: 'Team board', ok: false, error: mailErr(e) });
     }
   }
   return results;
 }
+
+// every address a run reached, for the Recent runs list
+const sentTo = (results) => [...new Set(results.filter((r) => r.ok).flatMap((r) => r.emails || []))].filter(Boolean);
 
 // ---------- Scheduler ----------
 
@@ -246,6 +263,7 @@ async function runSlot(slot, manual = false) {
     const cfg = loadConfig();
     const results = await sendSlot(slot, { includeIndividual: cfg.sendIndividual, includeTeam: cfg.sendTeam });
     entry.sent = results.filter((r) => r.ok).length;
+    entry.to = sentTo(results);
     entry.failed = results.filter((r) => !r.ok).map((r) => `${r.who}: ${r.error}`);
     entry.ok = entry.failed.length === 0;
     return { results, entry };
@@ -347,7 +365,7 @@ app.use(async (req, res, next) => {
   next();
 });
 // Sending mail and changing settings is for the owner only.
-app.use(['/api/send', '/api/config', '/api/ai-key', '/api/login', '/api/email-settings', '/api/google-client', '/api/google-signout', '/api/access', '/api/preview', '/api/subjects', '/api/ptm-reminders', '/api/drive-check', '/api/email-check'], (req, res, next) =>
+app.use(['/api/send', '/api/config', '/api/ai-key', '/api/login', '/api/email-settings', '/api/google-client', '/api/google-signout', '/api/access', '/api/preview', '/api/subjects', '/api/ptm-reminders', '/api/drive-check', '/api/email-check', '/api/mail-log'], (req, res, next) =>
   isOwner(req) ? next() : res.status(403).json({ error: `Only ${ownerEmail() || 'the owner'} can do this.` })
 );
 // A TM sees only their own students; other approved people see no student data.
@@ -442,7 +460,7 @@ const status = (req) => {
     refreshing: Boolean(refreshing),
     running,
     config: { enabled: c.enabled, talkTargetMin: c.talkTargetMin, slots: c.slots, sendIndividual: c.sendIndividual, sendTeam: c.sendTeam, last: c.last, maskPhones: Boolean(c.maskPhones) },
-    log: (c.log || []).slice(0, 20),
+    log: (c.log || []).slice(0, 20).map((l) => (!req || isOwner(req) ? l : { ...l, to: undefined })),
   };
 };
 
@@ -1549,13 +1567,15 @@ app.post('/api/send', async (req, res) => {
     const c = loadConfig();
     const full = !b.test && !Array.isArray(b.names) && b.team !== false && b.individual !== false;
     if (full && results.some((r) => r.ok) && mins(istNow().time) >= mins(DEFAULTS.slots[slot]) - 30) c.last[slot] = istNow().date;
-    c.log = [{ at: new Date().toISOString(), slot, manual: true, test: Boolean(b.test), sent: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).map((r) => `${r.who}: ${r.error}`), ok: results.every((r) => r.ok) }, ...(c.log || [])].slice(0, 60);
+    c.log = [{ at: new Date().toISOString(), slot, manual: true, test: Boolean(b.test), sent: results.filter((r) => r.ok).length, to: sentTo(results), failed: results.filter((r) => !r.ok).map((r) => `${r.who}: ${r.error}`), ok: results.every((r) => r.ok) }, ...(c.log || [])].slice(0, 60);
     saveConfig(c);
     res.json({ results });
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
 });
+
+app.get('/api/mail-log', (req, res) => res.json({ mails: MailLog.load().slice(0, 40) }));
 
 app.post('/api/config', (req, res) => {
   const c = loadConfig();

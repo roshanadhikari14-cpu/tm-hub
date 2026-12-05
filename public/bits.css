@@ -8,3 +8,6 @@
 /* booked students (work report) */
 .bk-n{padding:2px 12px;min-height:0;font-weight:700}
 .bk-h{margin:12px 0 6px;font-size:13px}
+
+/* recent runs: the addresses under each line */
+.log small{color:var(--muted,#64748b);overflow-wrap:anywhere}

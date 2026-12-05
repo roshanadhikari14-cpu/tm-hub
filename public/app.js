@@ -2370,11 +2370,35 @@ async function reports([who]) {
 }
 
 // ---------- Schedule ----------
+// the daily runs and every other mail the hub sent, in one list with the addresses
+function recentRuns(runs, mails) {
+  const to = (label, list) => (list && list.length ? `<br><small>${label}: ${esc(list.join(', '))}</small>` : '');
+  const rows = [
+    ...runs.map((l) => ({
+      at: l.at,
+      kind: `${{ morning: '11 AM', progress: '5 PM', closure: '8 PM' }[l.slot] || l.slot}${l.test ? ' test' : l.manual ? ' manual' : ''}`,
+      ok: l.ok,
+      text: `${l.ok ? `✓ ${l.sent} mail${l.sent === 1 ? '' : 's'} sent` : `✕ ${esc(l.error || (l.failed || [])[0] || 'failed')}`}${to('To', l.to)}${l.warning ? `<br><small>${esc(l.warning)}</small>` : ''}`,
+    })),
+    ...mails.map((m) => ({
+      at: m.at,
+      kind: 'Mail',
+      ok: m.ok,
+      text: `${m.ok ? '✓' : '✕'} ${esc(m.subject)}${to('To', m.to)}${to('CC', m.cc)}${m.error ? `<br><small>${esc(m.error)}</small>` : ''}`,
+    })),
+  ].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  if (!rows.length) return '<div class="empty" style="display:block">No runs yet</div>';
+  return rows
+    .slice(0, 40)
+    .map((r) => `<div><span>${esc(fmtTime(r.at))}</span><b>${esc(r.kind)}</b><span class="${r.ok ? 'good' : 'bad'}">${r.text}</span></div>`)
+    .join('');
+}
 async function schedule() {
   await load(true);
   const st = S.status;
   const c = st.config;
   title('Schedule', 'Automatic emails, Monday to Saturday (India time)');
+  const mails = (await api('/api/mail-log').catch(() => ({ mails: [] }))).mails;
   const [h, m] = st.now.time.split(':').map(Number);
   const now = h * 60 + m;
   const meta = { morning: ['🌅', "Today's tasks", 'Total tasks, overdue items and student-wise lists'], progress: ['⏱️', 'Progress update', 'Closed vs still open since 10 AM'], closure: ['🌙', 'Task closure', 'Achieved vs missed, carry-forward list'] };
@@ -2401,19 +2425,8 @@ async function schedule() {
         <label>Talk-time benchmark per TM (minutes, used only for colours and score)<input type="number" id="talk" min="10" max="600" value="${c.talkTargetMin}" style="max-width:160px"></label>
         <div><button class="btn btn-primary" id="saveSch">Save schedule</button></div>
       </div></div>
-    <div class="section-title"><h2>Recent runs</h2><span>Newest first</span></div>
-    <div class="log">${
-      st.log.length
-        ? st.log
-            .map(
-              (l) =>
-                `<div><span>${esc(fmtTime(l.at))}</span><b>${esc({ morning: '11 AM', progress: '5 PM', closure: '8 PM' }[l.slot] || l.slot)}${l.test ? ' test' : l.manual ? ' manual' : ''}</b><span class="${l.ok ? 'good' : 'bad'}">${
-                  l.ok ? `✓ ${l.sent} mail${l.sent === 1 ? '' : 's'} sent` : `✕ ${esc(l.error || (l.failed || [])[0] || 'failed')}`
-                }${l.warning ? `<br><small>${esc(l.warning)}</small>` : ''}</span></div>`
-            )
-            .join('')
-        : '<div class="empty" style="display:block">No runs yet</div>'
-    }</div>`;
+    <div class="section-title"><h2>Recent runs</h2><span>Every mail the hub sent, newest first</span></div>
+    <div class="log">${recentRuns(st.log, mails)}</div>`;
   $('#saveSch').onclick = async () => {
     try {
       S.status = await api('/api/config', {
