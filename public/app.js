@@ -237,6 +237,7 @@ function cellText(t, s, slot) {
 }
 
 // ---------- data ----------
+let shownData = ''; // when the figures on screen were read from Lighthouse
 async function load(force) {
   if (S.data && !force) return S.data;
   const j = await api(`/api/board${S.slot ? `?slot=${S.slot}` : ''}`);
@@ -244,6 +245,7 @@ async function load(force) {
   S.tasks = j.tasks;
   S.score = j.score;
   S.data = j.board;
+  shownData = j.board ? j.status.dataAt : '';
   if (!S.slot && j.board) S.slot = j.board.slot;
   paintChrome();
   return S.data;
@@ -2294,7 +2296,7 @@ function sentToday(st, slot) {
 // ---------- Reports ----------
 async function reports([who]) {
   const b = await load();
-  title('Reports', 'Preview and send the daily emails');
+  title('Daily Task Reports', 'Preview and send the daily emails');
   if (!b) return noData();
   const st = S.status;
   const subj = (await api(`/api/subjects?slot=${S.slot}`)).items;
@@ -2651,14 +2653,26 @@ function reloadIfUpdated(version) {
     return;
   }
   if (version === seenVersion) return;
+  if (!userBusy()) location.reload(); // otherwise tried again at the next check
+}
+function userBusy() {
   const el = document.activeElement;
-  const busy =
+  return (
     reportBusy ||
     (el && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) ||
     ($('#modal') && !$('#modal').hidden) ||
     document.querySelector('.ms-pop:not([hidden])') ||
-    [...document.querySelectorAll('textarea')].some((t) => t.value.trim());
-  if (!busy) location.reload(); // otherwise tried again at the next check
+    [...document.querySelectorAll('textarea')].some((t) => t.value.trim())
+  );
+}
+// newer figures on the server are drawn in place, with the page left where it was
+function redrawIfNewData(at) {
+  if (!at || !shownData || at === shownData || userBusy()) return;
+  shownData = '';
+  S.data = null;
+  apiCache.clear();
+  ptmToday = null;
+  route(true);
 }
 async function keepCurrent() {
   // Quietly keep the sidebar status current.
@@ -2666,6 +2680,7 @@ async function keepCurrent() {
     S.status = await api('/api/status');
     paintChrome();
     reloadIfUpdated(S.status.version);
+    redrawIfNewData(S.status.dataAt);
   } catch {}
 }
 keepCurrent();

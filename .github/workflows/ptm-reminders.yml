@@ -11,7 +11,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
+      - name: Keep the dashboard fresh (the hub reads Lighthouse only when its data is 25 minutes old, 11 AM to 8 PM)
+        run: curl -sS --max-time 150 "https://tm-task-mailer.vercel.app/api/cron/refresh"
       - name: Call the hub
+        if: always()
         run: curl -sS --max-time 120 "https://tm-task-mailer.vercel.app/api/cron/ptm-remarks"
       - name: Lecture not uploaded (the hub sends once, from 3 PM)
         if: always()

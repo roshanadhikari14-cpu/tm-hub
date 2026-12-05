@@ -22,6 +22,7 @@ const ManualPtm = require('./lib/manualPtm');
 const TeamTasks = require('./lib/teamTasks');
 const TaskRem = require('./lib/taskReminders');
 const LectureAlert = require('./lib/lectureAlert');
+const AutoRefresh = require('./lib/autoRefresh');
 const { parseTask, findStudents } = require('./lib/taskParse');
 const AutoTasks = require('./lib/autoTasks');
 const StudentPending = require('./lib/studentPending');
@@ -1987,6 +1988,23 @@ app.get('/api/lecture-alert', async (req, res) => {
     res.json({ classes: rows.length, to, cc, subject: subject || '', html: html || '', last: LectureAlert.load() });
   } catch (e) {
     res.status(500).json({ error: e.message });
+  }
+});
+
+// Called every few minutes; reads Lighthouse only when the dashboard is due (see lib/autoRefresh.js). Answers no data.
+app.get('/api/cron/refresh', async (req, res) => {
+  const seen = loadLatest();
+  if (!AutoRefresh.due(istNow(), seen && seen.fetchedAt)) return res.json({ ok: true, refreshed: false, at: seen ? seen.fetchedAt : null });
+  try {
+    const A = await refresh();
+    try {
+      syncAutoTasks();
+    } catch (e) {
+      console.log(`[refresh] tasks not updated: ${e.message}`);
+    }
+    res.json({ ok: true, refreshed: true, at: A.fetchedAt });
+  } catch (e) {
+    res.status(502).json({ error: e.message });
   }
 });
 

@@ -68,8 +68,19 @@ async function waiting() {
   return (await res.json()).jobs.filter((j) => !skip.includes(j.id)).length;
 }
 
+// the same five-minute run keeps the dashboard fresh: the hub decides whether Lighthouse is due to be read
+async function freshenDashboard() {
+  try {
+    const res = await fetch(HUB + '/api/cron/refresh', { signal: AbortSignal.timeout(150000) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+  } catch (e) {
+    log('Dashboard refresh failed: ' + e.message);
+  }
+}
+
 async function main() {
   fs.mkdirSync(WORK, { recursive: true });
+  await freshenDashboard();
   if (busy()) return;
   const n = await waiting();
   if (!n) return;
