@@ -2272,6 +2272,13 @@ async function tasks([key]) {
     const p = morning ? Math.round((100 * done) / morning) : 100;
     return `<tr style="background:var(--soft,#f4f8fc)"><td><b>All TMs (${b.rows.length})</b></td><td class="num"><b>${morning}</b></td><td class="num">${t.kind === 'booking' ? bookedBtn('', b.rows.some((r) => r.tasks[t.key].bookedList) ? booked.length : null) : `<b>${done}</b>`}</td><td class="num"><b>${pending}</b>${morning ? ` <span class="open-pct"><b>| ${((100 * Math.max(0, morning - done)) / morning).toFixed(2)}%</b></span>` : ''}</td><td class="num">${flagged ? `<span class="tag red">${flagged}</span>` : '0'}</td><td style="min-width:150px"><div style="display:flex;align-items:center;gap:10px"><div class="prog" style="margin:0;flex:1"><i data-w="${p}"></i></div><b class="num" style="min-width:112px;text-align:right;white-space:nowrap">${rnPct(done, morning)}</b></div></td>${t.key === 'nc15' ? `<td class="num" style="white-space:nowrap"><b>${(() => { const sh = b.rows.map((r) => r.tasks.nc15.share).filter(Boolean); const c = sh.reduce((x, y) => x + y.count, 0); const dn = sh.reduce((x, y) => x + y.den, 0); return dn ? rnPct2(c, dn) : '—'; })()}</b></td>` : ''}<td></td><td></td></tr>`;
   };
+  // onboarding only: the week's figures as Lighthouse's TM Performance shows them
+  const weekCard = () => {
+    if (t.key !== 'onboarding' || !b.rows.every((r) => r.tasks.onboarding.week)) return '';
+    const line = (name, w, bold) => `<tr><td>${bold ? `<b>${name}</b>` : name}</td><td class="num">${w.due}</td><td class="num">${w.done}</td><td class="num">${w.open}</td><td class="num">${w.carried}</td><td class="num"><b>${w.open + w.carried}</b></td></tr>`;
+    const total = b.rows.reduce((a, r) => { for (const k in a) a[k] += r.tasks.onboarding.week[k]; return a; }, { due: 0, done: 0, open: 0, carried: 0 });
+    return `<div class="card rise" style="--i:2;margin-top:18px"><h3>This week, as Lighthouse counts it</h3><div class="sub" style="margin-bottom:12px">Compare with TM Performance › Onboarding (Monday to Sunday). "Closed today" above counts only what was closed after the 10 AM list was taken, so it can be lower than "Completed this week".</div><div class="table-wrap"><table class="tbl"><thead><tr><th>TM</th><th class="num">Due this week</th><th class="num">Completed this week</th><th class="num">Open, this week</th><th class="num">Open, from last week</th><th class="num">Still open</th></tr></thead><tbody>${line(`All TMs (${b.rows.length})`, total, true)}${b.rows.map((r) => line(esc(r.name), r.tasks.onboarding.week)).join('')}</tbody></table></div></div>`;
+  };
   const summary = `<div class="table-wrap"><table class="tbl"><thead><tr><th>TM</th>${
     t.kind === 'talk'
       ? '<th class="num">Today</th><th class="num">On calls</th><th class="num">PTM today</th><th class="num">Last day talk time</th><th class="num">Parents connected</th><th class="num">Connected / dialled</th>'
@@ -2293,6 +2300,7 @@ async function tasks([key]) {
   view.innerHTML = `
     <div class="tabs rise" id="ttabs">${S.tasks.map((x) => `<button class="${x.key === t.key ? 'on' : ''}" data-key="${x.key}">${x.icon} ${esc(x.short)}${count(x)}</button>`).join('')}</div>
     <div class="card rise" style="--i:1;margin-top:18px"><h3>${t.icon} ${esc(t.label)} · by TM <a class="lh" style="font-size:12.5px;font-weight:500;margin-left:8px" href="${TASK_PAGE[t.key] || CRM + '/tm-performance'}" target="_blank" rel="noopener">Open in Lighthouse<span class="ext">↗</span></a></h3><div class="sub" style="margin-bottom:12px">Rows in red need attention. Click a row to open the TM.${t.kind === 'talk' ? talkLegend(b) : ''}</div>${summary}</div>
+    ${weekCard()}
     ${t.kind === 'booking' ? `<div class="card" id="bookedCard" style="margin-top:18px"><div class="toolbar"><div><h3 id="bookedTitle">Booked today · ${b.rows.some((r) => r.tasks[t.key].bookedList) ? booked.length : '—'}</h3><div class="sub">From the Lighthouse TM work report. Click a number above to see one TM.</div></div></div><div id="bookedItems">${bookedTable(b.rows.some((r) => r.tasks[t.key].bookedList) ? booked : null, true)}</div></div>` : ''}
     ${
       t.kind === 'talk'

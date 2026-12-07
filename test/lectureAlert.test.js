@@ -24,7 +24,7 @@ test('only regular classes with no lecture uploaded are listed', () => {
     doc({ classId: 3, allIssueCategories: ['Lecture Sequencing Issues'] }),
   ]);
   assert.equal(rows.length, 1);
-  assert.deepStrictEqual(rows[0], { classId: 1, tm: 'TM Two', time: '8:00 PM', at: '2026-12-03T14:30:00.000Z', batch: 'Batch 1 | Class 10 | A School', subject: 'Maths', tutor: 'Tutor One' });
+  assert.deepStrictEqual(rows[0], { classId: 1, tm: 'TM Two', time: '8:00 PM', at: '2026-12-03T14:30:00.000Z', batch: 'Batch 1 | Class 10 | A School', subject: 'Maths', tutor: 'Tutor One', planners: [] });
 });
 test('a catch-up class is shown under the batch it belongs to', () => {
   const rows = L.pick([doc({ classId: 5, batchDetails: { name: 'catchup' } }), doc({ classId: 6 })]);
@@ -44,6 +44,13 @@ test('each class has its ID and its own Lecture Tracker link', () => {
   const u = new URL(link);
   assert.equal(u.pathname, '/classes/upcoming/lecture-planner');
   assert.deepStrictEqual(JSON.parse(u.searchParams.get('classes')), [{ label: 'Class 123456', value: '123456' }]);
+});
+test('each class links to the School Planner of its school and grade', () => {
+  const one = L.buildMail(L.pick([doc({ gradeName: '9', schoolDetails: [{ id: 7, name: 'A School' }] })]), '2026-12-03', { name: 'O' });
+  assert.match(one.html, /href="https:\/\/lighthouse\.uprio\.com\/school-planning\/v2\/7\?grade=9"[^>]*>School Planner</);
+  const two = L.buildMail(L.pick([doc({ gradeName: '9', schoolDetails: [{ id: 7, name: 'A School' }, { id: 8, name: 'B School' }] })]), '2026-12-03', { name: 'O' });
+  assert.match(two.html, />School Planner: A School</);
+  assert.match(two.html, />School Planner: B School</);
 });
 test('rows are ordered by tutor manager, then class time', () => {
   const rows = L.pick([
