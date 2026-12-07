@@ -372,8 +372,23 @@ function lastCallHtml(c) {
   const dur = sec == null ? 'length not available' : sec < 60 ? sec + ' sec' : Math.floor(sec / 60) + ' min ' + (sec % 60 ? (sec % 60) + ' sec' : '');
   return '<b>' + esc(when) + '</b><br><small>' + esc(dur) + (c.incoming ? ' · parent called' : '') + '</small><br><small style="color:' + (days > 7 ? 'var(--red)' : 'var(--ink-3)') + '">' + ago + '</small>';
 }
-// the last parent call that lasted 4 min 30 sec or more, in the 30 days the hub reads
-const longCallHtml = (c) => (c && c.long ? lastCallHtml(c.long) : '<small style="color:var(--red)">None in 30 days</small>');
+// The last real conversation in the 30 days the hub reads: a parent call of 4 min 30 sec or more, or a done PTM where
+// the parent stayed over 4 minutes (same rule as longTalk in lib/lastCalls.js). A PTM only has a day.
+function longTalk(r) {
+  const call = (r.lastCall && r.lastCall.long) || null;
+  let best = null;
+  for (const p of r.ptms || []) if (p.minutes > 4 && (!best || p.date > best.date)) best = p;
+  if (!best || (call && new Date(call.at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) >= best.date)) return call;
+  return { ptm: true, at: best.date + 'T12:00:00+05:30', minutes: best.minutes };
+}
+function longTalkHtml(r) {
+  const t = longTalk(r);
+  if (!t) return '<small style="color:var(--red)">None in 30 days</small>';
+  if (!t.ptm) return lastCallHtml(t);
+  const days = istDaysAgo(t.at);
+  const when = new Date(t.at).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
+  return `<b>${esc(when)}</b><br><small>PTM · ${esc(dur(t.minutes, 'm'))}</small><br><small style="color:${days > 7 ? 'var(--red)' : 'var(--ink-3)'}">${days <= 0 ? 'today' : days === 1 ? 'yesterday' : days + ' days ago'}</small>`;
+}
 // ---------- "Renewed" / "Yet to renew" beside every student name ----------
 // Names are the Lighthouse student links, or anything marked data-rn="<student id>".
 const RN_STATE = { renewed: ['Renewed', 'ok'], pending: ['Yet to renew', 'wait'] };
@@ -424,7 +439,7 @@ async function rnLoadMarks() {
 }
 
 // ---------- Renewals: the Vantage renewal list with filters ----------
-const rnBlank = () => ({ q: '', tm: [], office: [], status: [], at: [], school: [], grade: [], band: [], rtype: [], renew: [], ptm: [], quick: '', rem: false, sort: 'att', col: '', dir: 1, limit: 150 });
+const rnBlank = () => ({ q: '', tm: [], office: [], status: [], at: [], school: [], grade: [], band: [], rtype: [], renew: [], rdate: [], ptm: [], quick: '', rem: false, sort: 'att', col: '', dir: 1, limit: 150 });
 let rnState = rnBlank();
 // tick-box dropdown: pick several values at once
 function rnMs(key, label, options, cur) {
@@ -475,6 +490,15 @@ const RN_PTM = {
   cancelled: ['Cancelled', ''],
 };
 const rnPtmKey = (r) => (!r.ptm ? 'none' : r.ptm.state === 'cancelled' ? 'none' : r.ptm.state);
+// the renewal date is the day a renewed student paid; the others have none yet
+const rnYmd = (s) => (String(s || '').match(/^\d{4}-\d{2}-\d{2}/) || [''])[0];
+const rnDay = (s) => (rnYmd(s) ? new Date(rnYmd(s) + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
+const rnDateKey = (r) => (r.renew === 'renewed' && rnYmd(r.lastPay)) || 'none';
+const rnDateCell = (r) => {
+  const paid = rnDateKey(r) !== 'none';
+  const note = [r.due ? 'Due ' + rnDay(r.due) : '', !paid && rnDay(r.lastPay) ? 'last paid ' + rnDay(r.lastPay) : ''].filter(Boolean);
+  return `${paid ? `<b>${esc(rnDay(r.lastPay))}</b>` : '<small style="color:var(--ink-3)">Not renewed yet</small>'}${note.map((n) => `<br><small style="color:var(--ink-3)">${esc(n)}</small>`).join('')}`;
+};
 async function renewals() {
   title('Renewals', 'Students due to renew, with their status and remarks');
   view.innerHTML = loader();
@@ -515,6 +539,7 @@ async function renewals() {
       ${opt('at', 'Any academic status', uniq('atStatus'))}
       ${opt('renew', 'Renewed or not', [['renewed', 'Renewed'], ['pending', 'Yet to renew']])}
       ${opt('rtype', 'Any renewal', [['1st', '1st renewal'], ['2nd', '2nd renewal'], ['3rd', '3rd renewal'], ['3rd +', '3rd+ renewal']].filter((v) => rows.some((r) => r.rtype === v[0])))}
+      ${opt('rdate', 'Any renewal date', [...[...new Set(rows.map(rnDateKey).filter((k) => k !== 'none'))].sort().reverse().map((k) => [k, rnDay(k)]), ['none', 'Not renewed yet']])}
       ${opt('ptm', 'Any PTM status', [['completed', 'PTM done'], ['no_show', 'Parent no-show'], ['unmarked', 'Not marked'], ['upcoming', 'Scheduled'], ['none', 'No PTM in 20 days']])}
       ${opt('school', 'All schools', uniq('school'))}
       ${opt('grade', 'All classes', uniq('grade').map((g) => [g, 'Class ' + g]))}
@@ -528,7 +553,7 @@ async function renewals() {
     </div>
     <div class="rn-chips" id="rnSum"></div>
     <div class="note" style="margin:0 0 10px">PTM status covers ${esc(j.ptmFrom || '')} to ${esc(j.ptmTo || '')} (last 20 days). ${j.ptmError ? `<span style="color:var(--red)">PTM data could not load: ${esc(j.ptmError)}</span>` : ''}</div>
-    <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl rn-tbl"><thead><tr><th class="num">#</th>${thSort('Student', 'name', rnState)}${thSort('School', 'school', rnState)}${thSort('TM', 'tm', rnState)}${thSort('Office', 'office', rnState)}${thSort('Status', 'status', rnState)}${thSort('Renewal', 'rtype', rnState)}${thSort('Last parent call', 'call', rnState)}${thSort('PTM (last 20 days)', 'ptm', rnState)}${thSort('Remarks', 'remarks', rnState)}</tr></thead><tbody id="rnBody"></tbody></table></div></div>
+    <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl rn-tbl"><thead><tr><th class="num">#</th>${thSort('Student', 'name', rnState)}${thSort('School', 'school', rnState)}${thSort('TM', 'tm', rnState)}${thSort('Office', 'office', rnState)}${thSort('Status', 'status', rnState)}${thSort('Renewal', 'rtype', rnState)}${thSort('Renewal date', 'rdate', rnState)}${thSort('Last parent call', 'call', rnState)}${thSort('PTM (last 20 days)', 'ptm', rnState)}${thSort('Remarks', 'remarks', rnState)}</tr></thead><tbody id="rnBody"></tbody></table></div></div>
     <div id="rnMore" style="margin:12px 0"></div>`;
   const tagOf = (v, kind) => {
     if (!v) return '';
@@ -553,7 +578,7 @@ async function renewals() {
     const l = rows.filter(
       (r) =>
         has('tm', r.tm) && has('office', r.office) && has('status', r.status) && has('at', r.atStatus) &&
-        has('rtype', r.rtype) && has('renew', r.renew) && has('ptm', rnPtmKey(r)) && has('school', r.school) && has('grade', r.grade) &&
+        has('rtype', r.rtype) && has('renew', r.renew) && has('rdate', rnDateKey(r)) && has('ptm', rnPtmKey(r)) && has('school', r.school) && has('grade', r.grade) &&
         has('band', r.band) && (!rnState.rem || r.remarks) && (!q || `${r.name} ${r.id} ${r.school} ${r.remarks} ${r.office} ${r.tm}`.toLowerCase().includes(q)) &&
         (skipQuick || !rnState.quick || QUICK[rnState.quick](r))
     );
@@ -565,6 +590,7 @@ async function renewals() {
       const key = {
         name: (r) => r.name, school: (r) => r.school, tm: (r) => r.tm, office: (r) => r.office,
         status: (r) => (r.status || '') + ' ' + (r.atStatus || ''), rtype: (r) => RT[r.rtype] || 0,
+        rdate: (r) => (rnDateKey(r) === 'none' ? '' : rnDateKey(r)),
         call: (r) => callT(r), ptm: (r) => PR.indexOf(rnPtmKey(r)), remarks: (r) => r.remarks || '',
       }[rnState.col];
       return l.slice().sort((a, b) => rnState.dir * cmpVal(key(a), key(b)) || a.name.localeCompare(b.name));
@@ -618,9 +644,10 @@ async function renewals() {
         <td style="min-width:130px">${esc(r.office)}</td>
         <td style="min-width:150px">${tagOf(r.status, 'sales')}<br>${tagOf(r.atStatus, 'at')}<br><small style="color:var(--ink-3)">Attendance ${esc(r.att || '—')}${r.att !== '' ? '%' : ''}</small></td>
         <td style="white-space:nowrap">${r.rtype ? `<span class="ptag rn-r${({ '1st': 1, '2nd': 2, '3rd': 3, '3rd +': 4 })[r.rtype] || 0}">${esc(r.rtype)}</span>` : '<small style="color:var(--ink-3)">—</small>'}</td>
+        <td style="white-space:nowrap">${rnDateCell(r)}</td>
         <td style="min-width:150px;white-space:nowrap">${callCell(r)}</td>
         <td style="min-width:200px">${ptmCell(r)}</td>
-        <td class="rn-rem">${esc(r.remarks) || '<small style="color:var(--ink-3)">—</small>'}</td></tr>`).join('') || '<tr><td colspan="10" class="empty">No student matches</td></tr>';
+        <td class="rn-rem">${esc(r.remarks) || '<small style="color:var(--ink-3)">—</small>'}</td></tr>`).join('') || '<tr><td colspan="11" class="empty">No student matches</td></tr>';
     $('#rnMore').innerHTML = l.length > shown.length ? `<button class="btn btn-ghost" id="rnAll">Show all ${l.length}</button>` : `<span class="note">${l.length} student${l.length === 1 ? '' : 's'}</span>`;
     const all = $('#rnAll');
     if (all) all.onclick = () => ((rnState.limit = 9999), paint());
@@ -689,7 +716,7 @@ async function renewals() {
   };
   $('#rnCsv').onclick = () => {
     const l = filtered();
-    const cols = [['Student ID', (r) => r.id], ['Student', (r) => r.name], ['Renewed / yet to renew', (r) => rnLabel(r.id)], ['School', (r) => r.school], ['Class', (r) => r.grade], ['TM', (r) => r.tm], ['Office', (r) => r.office], ['Sales status', (r) => r.status], ['Academic status', (r) => r.atStatus], ['Renewal', (r) => r.rtype], ['Attendance %', (r) => r.att], ['Last parent call', (r) => (r.lastCall ? new Date(r.lastCall.at).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata' }) : '')], ['Last call length (sec)', (r) => (r.lastCall && r.lastCall.seconds != null ? r.lastCall.seconds : '')], ['PTM (20 days)', (r) => (r.ptm && r.ptm.state !== 'cancelled' ? (RN_PTM[r.ptm.state] || [''])[0] + ' ' + (r.ptm.date || '') : 'None')], ['PTM remark', (r) => (r.ptm && r.ptm.remark ? r.ptm.remark.text : '')], ['Remarks', (r) => r.remarks]];
+    const cols = [['Student ID', (r) => r.id], ['Student', (r) => r.name], ['Renewed / yet to renew', (r) => rnLabel(r.id)], ['School', (r) => r.school], ['Class', (r) => r.grade], ['TM', (r) => r.tm], ['Office', (r) => r.office], ['Sales status', (r) => r.status], ['Academic status', (r) => r.atStatus], ['Renewal', (r) => r.rtype], ['Renewal date', (r) => (rnDateKey(r) === 'none' ? '' : rnDateKey(r))], ['Due date', (r) => rnYmd(r.due)], ['Last payment', (r) => rnYmd(r.lastPay)], ['Attendance %', (r) => r.att], ['Last parent call', (r) => (r.lastCall ? new Date(r.lastCall.at).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata' }) : '')], ['Last call length (sec)', (r) => (r.lastCall && r.lastCall.seconds != null ? r.lastCall.seconds : '')], ['PTM (20 days)', (r) => (r.ptm && r.ptm.state !== 'cancelled' ? (RN_PTM[r.ptm.state] || [''])[0] + ' ' + (r.ptm.date || '') : 'None')], ['PTM remark', (r) => (r.ptm && r.ptm.remark ? r.ptm.remark.text : '')], ['Remarks', (r) => r.remarks]];
     const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
     const csv = [cols.map((c) => q(c[0])).join(','), ...l.map((r) => cols.map((c) => q(c[1](r))).join(','))].join('\n');
     const a = document.createElement('a');
@@ -1688,25 +1715,25 @@ async function students() {
     <div class="toolbar team-tools">
       <div class="search"><input id="stQ" placeholder="Search ${stRows.length} students by name, student ID, school or class…" autocomplete="off" value="${esc(stState.q)}"></div>
       ${owner ? `<select class="sel" id="stTm"><option value="all">All TMs</option>${tmNames.map((n) => `<option ${stState.tm === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : ''}
-      <div class="chipset" id="stChips">${[['all', 'All'], ['ptm', 'PTM done'], ['noptm', 'No PTM in 30 days'], ['long', '4:30+ call'], ['nolong', 'No 4:30+ call'], ['rep', 'Has report']].map(([k, l]) => `<button class="fchip ${stState.f === k ? 'on' : ''}" data-f="${k}">${l}<span data-n="${k}"></span></button>`).join('')}</div>
+      <div class="chipset" id="stChips">${[['all', 'All'], ['ptm', 'PTM done'], ['noptm', 'No PTM in 30 days'], ['long', 'Long call or PTM'], ['nolong', 'No long call or PTM'], ['rep', 'Has report']].map(([k, l]) => `<button class="fchip ${stState.f === k ? 'on' : ''}" data-f="${k}">${l}<span data-n="${k}"></span></button>`).join('')}</div>
       <span style="flex:1"></span>
       <select class="sel" id="stMonth" title="Month the plan is for">${m.list.map((x) => `<option ${x === m.pick ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
       <select class="sel" id="stWin" title="How far back to read"><option value="30">Last 30 days</option><option value="60">Last 60 days</option><option value="all">Since joining</option></select>
       <a class="btn btn-ghost" href="/api/students.csv${owner ? '' : ''}" download>⬇ CSV</a>
     </div>
-    <div class="note" style="margin:-6px 0 12px">PTMs done between ${esc(j.from)} and ${esc(j.to)}, with the parent’s time in the meeting. ${j.error ? `<span style="color:var(--red)">PTM data could not load: ${esc(j.error)}</span>` : ''}</div>
-    <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl"><thead><tr><th class="num">#</th>${thSort('Student', 'name', stState)}${owner ? thSort('TM', 'tm', stState) : ''}<th>Parent${owner ? ' / phone' : ''}</th>${thSort('Learning', 'learn', stState)}${thSort('Last parent call', 'call', stState)}${thSort('Last 4:30+ call', 'long', stState)}${thSort('PTMs done (30 days)', 'ptm', stState)}${thSort('PTM report', 'rep', stState)}</tr></thead><tbody id="stBody"></tbody></table></div><div class="actions" id="stMore" style="justify-content:center;padding:10px"></div></div>`;
+    <div class="note" style="margin:-6px 0 12px">PTMs done between ${esc(j.from)} and ${esc(j.to)}, with the parent’s time in the meeting. “Long call or PTM” is a call of 4 min 30 sec or more, or a PTM where the parent stayed over 4 minutes. ${j.error ? `<span style="color:var(--red)">PTM data could not load: ${esc(j.error)}</span>` : ''}</div>
+    <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl"><thead><tr><th class="num">#</th>${thSort('Student', 'name', stState)}${owner ? thSort('TM', 'tm', stState) : ''}<th>Parent${owner ? ' / phone' : ''}</th>${thSort('Learning', 'learn', stState)}${thSort('Last parent call', 'call', stState)}${thSort('Last long call or PTM', 'long', stState)}${thSort('PTMs done (30 days)', 'ptm', stState)}${thSort('PTM report', 'rep', stState)}</tr></thead><tbody id="stBody"></tbody></table></div><div class="actions" id="stMore" style="justify-content:center;padding:10px"></div></div>`;
   const shortDate = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   const paint = () => {
     const q = stState.q.trim().toLowerCase();
     const base = stRows.filter((r) => (stState.tm === 'all' || r.tm === stState.tm) && (!q || `${r.name} ${r.id} ${r.school} ${r.batch} ${r.grade}`.toLowerCase().includes(q)));
-    const test = { all: () => true, ptm: (r) => r.ptms.length > 0, noptm: (r) => r.ptms.length === 0, long: (r) => Boolean(r.lastCall && r.lastCall.long), nolong: (r) => !(r.lastCall && r.lastCall.long), rep: (r) => r.reports.length > 0 };
+    const test = { all: () => true, ptm: (r) => r.ptms.length > 0, noptm: (r) => r.ptms.length === 0, long: (r) => Boolean(longTalk(r)), nolong: (r) => !longTalk(r), rep: (r) => r.reports.length > 0 };
     $$('#stChips [data-n]').forEach((s) => (s.textContent = base.filter(test[s.dataset.n]).length));
     let list = base.filter(test[stState.f]);
     if (stState.col) {
       const key = {
         name: (r) => r.name, tm: (r) => r.tm, learn: (r) => (r.attPct == null ? -1 : r.attPct), call: (r) => (r.lastCall ? new Date(r.lastCall.at).getTime() : 0),
-        long: (r) => (r.lastCall && r.lastCall.long ? new Date(r.lastCall.long.at).getTime() : 0),
+        long: (r) => (longTalk(r) ? new Date(longTalk(r).at).getTime() : 0),
         ptm: (r) => r.ptms.length, rep: (r) => r.reports.length,
       }[stState.col];
       list = list.slice().sort((x, y) => stState.dir * cmpVal(key(x), key(y)) || x.name.localeCompare(y.name));
@@ -1724,7 +1751,7 @@ async function students() {
           <td class="par-cell">${parentCell(r.id)}</td>
           <td style="white-space:nowrap"><small style="color:var(--ink-3)">Green</small> <b>${r.greenPct ?? '—'}${typeof r.greenPct === 'number' ? '%' : ''}</b><br><small style="color:var(--ink-3)">Attendance</small> <b>${r.attPct ?? '—'}${r.attPct != null ? '%' : ''}</b></td>
           <td style="min-width:150px;white-space:nowrap">${lastCallHtml(r.lastCall)}</td>
-          <td style="min-width:130px;white-space:nowrap">${longCallHtml(r.lastCall)}</td>
+          <td style="min-width:130px;white-space:nowrap">${longTalkHtml(r)}</td>
           <td>${ptm}</td>
           <td><button class="btn btn-ghost st-rep" data-id="${r.id}" style="padding:6px 10px;font-size:12.5px">📄 Create report</button><div style="margin-top:5px">${reps}</div></td></tr>`;
       })

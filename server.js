@@ -1478,7 +1478,7 @@ app.get('/api/students.csv', async (req, res) => {
   const pct = (a, b) => (b ? Math.round((100 * a) / b) : '');
   const showParents = req.role === 'owner';
   const isTm = req.role === 'tm';
-  const head = ['TM', 'Student ID', 'Student', 'Renewed / yet to renew', ...(showParents ? ['Parent 1 name', 'Parent 1 relation', 'Parent 1 phone', 'Parent 1 email', 'Parent 2 name', 'Parent 2 relation', 'Parent 2 phone', 'Parent 2 email'] : ['Parent 1 name', 'Parent 1 relation', 'Parent 2 name', 'Parent 2 relation']), 'Class', 'School', 'Batch', '1:1', 'Subscription lapsed', 'Joined', 'Regular classes held (month)', 'Regular classes attended (month)', 'Regular attendance %', 'All classes held (month)', 'All classes attended (month)', 'Absent streak (class days)', 'Last attended', 'On holiday today', 'Green %', 'Improvement %', 'IC2 load', 'Last parent contact', 'Last call of 4:30 or more', 'Its length (min:sec)', 'Parent contacts (30d)', 'Next renewal date'];
+  const head = ['TM', 'Student ID', 'Student', 'Renewed / yet to renew', ...(showParents ? ['Parent 1 name', 'Parent 1 relation', 'Parent 1 phone', 'Parent 1 email', 'Parent 2 name', 'Parent 2 relation', 'Parent 2 phone', 'Parent 2 email'] : ['Parent 1 name', 'Parent 1 relation', 'Parent 2 name', 'Parent 2 relation']), 'Class', 'School', 'Batch', '1:1', 'Subscription lapsed', 'Joined', 'Regular classes held (month)', 'Regular classes attended (month)', 'Regular attendance %', 'All classes held (month)', 'All classes attended (month)', 'Absent streak (class days)', 'Last attended', 'On holiday today', 'Green %', 'Improvement %', 'IC2 load', 'Last parent contact', 'Last long call or PTM', 'Call or PTM', 'Its length (min:sec)', 'Parent contacts (30d)', 'Next renewal date'];
   const lines = [head.map(q).join(',')];
   const wanted = team().filter((m) => !req.query.tm || req.query.tm === m.name);
   let P = {};
@@ -1495,9 +1495,21 @@ app.get('/api/students.csv', async (req, res) => {
   };
   const marks = Renew.marks();
   const calls = LastCalls.instant();
+  // done PTMs of the last 30 days count as well: the saved copy if there is one
+  const today = istDate();
+  let meetings = ptm30.data || (DiskCache.get('ptm-30') || {}).data;
+  try {
+    meetings = meetings || (await ptmMeetings(addDays(today, -29), today));
+  } catch (e) {
+    console.log('[students.csv ptm]', e.message);
+  }
+  const done = new Map();
+  for (const x of ManualPtm.overlay(meetings || [], addDays(today, -29), today).filter((x) => x.status === 'completed')) {
+    done.set(Number(x.studentId), [...(done.get(Number(x.studentId)) || []), { date: x.date, minutes: x.parentMinutes }]);
+  }
   const longCall = (id) => {
-    const l = calls[id] && calls[id].long;
-    return l ? [day(l.at), `${Math.floor(l.seconds / 60)}:${String(l.seconds % 60).padStart(2, '0')}`] : ['', ''];
+    const l = LastCalls.longTalk(calls[id] && calls[id].long, done.get(Number(id)));
+    return l ? [day(l.at), l.ptm ? 'PTM' : 'Call', `${Math.floor(l.seconds / 60)}:${String(l.seconds % 60).padStart(2, '0')}`] : ['', '', ''];
   };
   for (const m of team()) {
     if (req.query.tm && req.query.tm !== m.name) continue;
