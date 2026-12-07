@@ -494,9 +494,12 @@ const rnPtmKey = (r) => (!r.ptm ? 'none' : r.ptm.state === 'cancelled' ? 'none' 
 const rnYmd = (s) => (String(s || '').match(/^\d{4}-\d{2}-\d{2}/) || [''])[0];
 const rnDay = (s) => (rnYmd(s) ? new Date(rnYmd(s) + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
 const rnDateKey = (r) => (r.renew === 'renewed' && rnYmd(r.lastPay)) || 'none';
+// renewed in Vantage without a new payment (for example the renewal date was moved)
+const rnNoPay = (r) => r.renew === 'renewed' && r.via && !/payment/i.test(r.via);
 const rnDateCell = (r) => {
   const paid = rnDateKey(r) !== 'none';
   const note = [r.due ? 'Due ' + rnDay(r.due) : '', !paid && rnDay(r.lastPay) ? 'last paid ' + rnDay(r.lastPay) : ''].filter(Boolean);
+  if (rnNoPay(r)) return `<b>${esc(r.via)}</b><br><small style="color:var(--ink-3)">Renewed in Vantage · last paid ${esc(rnDay(r.lastPay) || '—')}</small>${r.due ? `<br><small style="color:var(--ink-3)">Due ${esc(rnDay(r.due))}</small>` : ''}`;
   return `${paid ? `<b>${esc(rnDay(r.lastPay))}</b>` : '<small style="color:var(--ink-3)">Not renewed yet</small>'}${note.map((n) => `<br><small style="color:var(--ink-3)">${esc(n)}</small>`).join('')}`;
 };
 async function renewals() {

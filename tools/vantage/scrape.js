@@ -55,7 +55,30 @@
     tmChanges: c(r['TM changes']), tmWho: c(r['Who and when']),
   }));
   if (rows.length < 50) return 'ERROR: only ' + rows.length + ' rows were read';
+  // Renewed or not exactly as Vantage counts it (a date extension counts too), from the Monthly Renewals export
+  let joined = 0;
+  try {
+    const due = (rows.find((r) => /^\d{4}-\d{2}/.test(r.due)) || {}).due;
+    if (due) {
+      const text = (await (await fetch('/datasets/monthly-renewals/export?month=' + due.slice(0, 7) + '-15', { credentials: 'same-origin' })).text()).replace(/^\uFEFF/, '');
+      const recs = [];
+      let rec = [], f = '', q = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (q) { if (ch === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += ch; }
+        else if (ch === '"') q = true;
+        else if (ch === ',') { rec.push(f); f = ''; }
+        else if (ch === '\n') { rec.push(f.replace(/\r$/, '')); recs.push(rec); rec = []; f = ''; }
+        else f += ch;
+      }
+      if (f || rec.length) { rec.push(f); recs.push(rec); }
+      const h = recs[0] || [];
+      const [iId, iSt, iVia] = ['Student ID', 'Renewal Status', 'Renewed Via'].map((k) => h.indexOf(k));
+      const by = new Map(recs.slice(1).filter((x) => x.length > iSt).map((x) => [c(x[iId]), x]));
+      if (iId >= 0 && iSt >= 0) for (const r of rows) { const x = by.get(r.id); if (x) { r.vstatus = c(x[iSt]); r.via = iVia >= 0 ? c(x[iVia]) : ''; joined++; } }
+    }
+  } catch (e) {}
   const m = document.body.innerText.match(/Renewal Cycle\s*\n?\s*([A-Za-z]+ \d{4})/i);
   await fetch(HUB, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ key: KEY, source: 'Vantage · Renewal Discussion' + (m ? ' · ' + m[1] : ''), rows }) });
-  return 'SENT ' + rows.length + ' rows';
+  return 'SENT ' + rows.length + ' rows (' + joined + ' with Vantage renewal status)';
 })();
