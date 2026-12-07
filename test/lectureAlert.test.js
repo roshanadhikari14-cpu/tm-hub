@@ -24,7 +24,7 @@ test('only regular classes with no lecture uploaded are listed', () => {
     doc({ classId: 3, allIssueCategories: ['Lecture Sequencing Issues'] }),
   ]);
   assert.equal(rows.length, 1);
-  assert.deepStrictEqual(rows[0], { classId: 1, tm: 'TM Two', time: '8:00 PM', at: '2026-12-03T14:30:00.000Z', batch: 'Batch 1 | Class 10 | A School', subject: 'Maths', tutor: 'Tutor One', planners: [] });
+  assert.deepStrictEqual(rows[0], { classId: 1, tm: 'TM Two', time: '8:00 PM', at: '2026-12-03T14:30:00.000Z', batch: 'Batch 1 | Class 10 | A School', subject: 'Maths', tutor: 'Tutor One', planners: [], batchId: undefined, grade: '' });
 });
 test('a catch-up class is shown under the batch it belongs to', () => {
   const rows = L.pick([doc({ classId: 5, batchDetails: { name: 'catchup' } }), doc({ classId: 6 })]);
@@ -51,6 +51,11 @@ test('each class links to the School Planner of its school and grade', () => {
   const two = L.buildMail(L.pick([doc({ gradeName: '9', schoolDetails: [{ id: 7, name: 'A School' }, { id: 8, name: 'B School' }] })]), '2026-12-03', { name: 'O' });
   assert.match(two.html, />School Planner: A School</);
   assert.match(two.html, />School Planner: B School</);
+});
+test('a class with no school named takes it from its batch', () => {
+  const rows = L.pick([doc({ batchId: 40, gradeName: '8' }), doc({ batchId: 41 })]);
+  const out = L.withSchools(rows, new Map([[40, [12]]]));
+  assert.deepStrictEqual(out.map((r) => r.planners.map((p) => p.link)), [['https://lighthouse.uprio.com/school-planning/v2/12?grade=8'], []]);
 });
 test('rows are ordered by tutor manager, then class time', () => {
   const rows = L.pick([

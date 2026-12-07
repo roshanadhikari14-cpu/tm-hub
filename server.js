@@ -8,7 +8,7 @@ require('dotenv').config({ path: ENV_FILE });
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
 const nodemailer = require('nodemailer');
-const { fetchAll, loadLatest, istDate, addDays, ptmMeetings, studentPtms, lectureIssues, trackerClasses } = require('./lib/lighthouse');
+const { fetchAll, loadLatest, istDate, addDays, ptmMeetings, studentPtms, lectureIssues, trackerClasses, batchSchools } = require('./lib/lighthouse');
 const M = require('./lib/model');
 const { tmEmail, teamEmail, SLOT } = require('./lib/emails');
 const G = require('./lib/google');
@@ -1985,6 +1985,7 @@ async function lectureMail() {
       console.log('[lecture alert] batch names: ' + e.message);
     }
   }
+  rows = LectureAlert.withSchools(rows, await batchSchools(rows.filter((r) => !r.planners.length).map((r) => r.batchId)));
   const who = LectureAlert.recipients(ownerEmail() || senderAddr(), team());
   return { date, rows, ...who, ...(rows.length ? LectureAlert.buildMail(rows, date, sender()) : {}) };
 }
