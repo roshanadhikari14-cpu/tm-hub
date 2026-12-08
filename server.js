@@ -32,6 +32,7 @@ const LastCalls = require('./lib/lastCalls');
 const Parents = require('./lib/parents');
 const Access = require('./lib/access');
 const Renew = require('./lib/renewState');
+const { otherTeam } = require('./lib/teamGuard');
 const { DATA, CLOUD } = require('./lib/paths');
 
 const ROOT = __dirname;
@@ -1150,6 +1151,8 @@ app.post('/api/cron/renewals-push', express.text({ type: '*/*', limit: '8mb' }),
   if (!b.key || keyHash(b.key) !== saved.hash) return res.status(403).json({ error: 'Wrong key.' });
   const rows = Array.isArray(b.rows) ? b.rows : [];
   if (!rows.length || !rows.every((r) => r && r.id && r.name)) return res.status(400).json({ error: 'No usable rows.' });
+  const wrongTeam = otherTeam(rows, process.env.RENEWALS_STM || 'Roshan');
+  if (wrongTeam) return res.status(409).json({ error: wrongTeam });
   const prev = loadRenewals();
   const before = prev && prev.rows ? prev.rows.length : 0;
   if (before && rows.length < before * 0.7) return res.status(409).json({ error: `Only ${rows.length} rows against ${before} before. Kept the old list.` });

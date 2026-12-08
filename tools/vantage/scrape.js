@@ -55,6 +55,9 @@
     tmChanges: c(r['TM changes']), tmWho: c(r['Who and when']),
   }));
   if (rows.length < 50) return 'ERROR: only ' + rows.length + ' rows were read';
+  // Only Roshan's team: another senior TM's Vantage login must never replace the hub's list
+  const withStm = rows.filter((r) => r.stm);
+  if (withStm.length && withStm.filter((r) => /roshan/i.test(r.stm)).length / withStm.length < 0.8) return 'ERROR: WRONG TEAM, this Vantage is signed in as ' + withStm[0].stm + ', not Roshan. Use the other Chrome window.';
   // Renewed or not exactly as Vantage counts it (a date extension counts too), from the Monthly Renewals export
   let joined = 0;
   try {
