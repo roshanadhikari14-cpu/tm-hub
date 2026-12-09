@@ -570,6 +570,7 @@ async function renewals() {
     renewed: (r) => r.renew === 'renewed',
     pending: (r) => r.renew === 'pending',
     offboarded: (r) => /^offboarded$/i.test(String(r.vstatus || '').trim()),
+    today: (r) => rnDateKey(r) === new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
     willpay: (r) => r.atStatus === 'Will Pay',
     intervene: (r) => r.atStatus === 'Need Intervention',
     risk: atRisk,
@@ -631,6 +632,7 @@ async function renewals() {
       chip('renewed', 'ok', 'renewed', base.filter(QUICK.renewed).length) +
       chip('pending', 'amber', 'yet to renew', base.filter(QUICK.pending).length) +
       chip('offboarded', 'red', 'offboarded', base.filter(QUICK.offboarded).length) +
+      chip('today', 'ok', 'renewed today', base.filter(QUICK.today).length) +
       chip('willpay', 'ok', 'will pay (academic)', base.filter(QUICK.willpay).length) +
       chip('intervene', 'amber', 'need intervention', base.filter(QUICK.intervene).length) +
       chip('risk', 'red', 'at risk of leaving', base.filter(QUICK.risk).length) +
