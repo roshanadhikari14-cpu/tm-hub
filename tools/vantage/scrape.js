@@ -59,7 +59,7 @@
   const withStm = rows.filter((r) => r.stm);
   if (withStm.length && withStm.filter((r) => /roshan/i.test(r.stm)).length / withStm.length < 0.8) return 'ERROR: WRONG TEAM, this Vantage is signed in as ' + withStm[0].stm + ', not Roshan. Use the other Chrome window.';
   // Renewed or not exactly as Vantage counts it (a date extension counts too), from the Monthly Renewals export
-  let joined = 0;
+  let joined = 0, added = 0;
   try {
     const due = (rows.find((r) => /^\d{4}-\d{2}/.test(r.due)) || {}).due;
     if (due) {
@@ -79,9 +79,25 @@
       const [iId, iSt, iVia] = ['Student ID', 'Renewal Status', 'Renewed Via'].map((k) => h.indexOf(k));
       const by = new Map(recs.slice(1).filter((x) => x.length > iSt).map((x) => [c(x[iId]), x]));
       if (iId >= 0 && iSt >= 0) for (const r of rows) { const x = by.get(r.id); if (x) { r.vstatus = c(x[iSt]); r.via = iVia >= 0 ? c(x[iVia]) : ''; joined++; } }
+      // Students Vantage still counts this month but who have left the Renewal Discussion table
+      // (renewed, offboarded or moved on): add them from the export so the totals match Vantage.
+      if (iId >= 0 && iSt >= 0) {
+        const col = (x, k) => { const i = h.indexOf(k); return i >= 0 ? c(x[i]) : ''; };
+        const have = new Set(rows.map((r) => r.id));
+        for (const [id, x] of by) {
+          if (!id || have.has(id) || !col(x, 'Student Name')) continue;
+          rows.push({
+            id, name: col(x, 'Student Name'), school: col(x, 'School'), grade: col(x, 'Grade'), batch: col(x, 'Batch'),
+            tm: col(x, 'Now With') || col(x, 'Tutor Manager'), stm: col(x, 'Senior Tutor'), office: col(x, 'Office'), city: col(x, 'City'),
+            sam: col(x, 'SAM'), product: col(x, 'Product Type'), due: col(x, 'Renewal Due'), lastPay: col(x, 'Last Payment'),
+            amount: col(x, 'Last Payment Amount'), vstatus: col(x, 'Renewal Status'), via: col(x, 'Renewed Via'), onlyInExport: true,
+          });
+          added++;
+        }
+      }
     }
   } catch (e) {}
   const m = document.body.innerText.match(/Renewal Cycle\s*\n?\s*([A-Za-z]+ \d{4})/i);
   await fetch(HUB, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ key: KEY, source: 'Vantage · Renewal Discussion' + (m ? ' · ' + m[1] : ''), rows }) });
-  return 'SENT ' + rows.length + ' rows (' + joined + ' with Vantage renewal status)';
+  return 'SENT ' + rows.length + ' rows (' + joined + ' with Vantage renewal status, ' + added + ' added from Monthly Renewals)';
 })();
