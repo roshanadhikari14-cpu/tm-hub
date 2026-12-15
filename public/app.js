@@ -1747,7 +1747,6 @@ async function students() {
   }).catch(() => {});
   const owner = j.role === 'owner';
   const tmNames = [...new Set(stRows.map((r) => r.tm))];
-  const m = reportMonths();
   view.innerHTML = `
     <div class="toolbar team-tools">
       <div class="search"><input id="stQ" placeholder="Search ${stRows.length} students by name, student ID, school or class…" autocomplete="off" value="${esc(stState.q)}"></div>
@@ -1755,10 +1754,6 @@ async function students() {
       <div class="chipset" id="stChips">${[['all', 'All'], ['ptm', 'PTM done'], ['noptm', 'No PTM in 30 days'], ['long', 'Long call or PTM'], ['nolong', 'No long call or PTM'], ['rep', 'Has report']].map(([k, l]) => `<button class="fchip ${stState.f === k ? 'on' : ''}" data-f="${k}">${l}<span data-n="${k}"></span></button>`).join('')}</div>
       <span style="flex:1"></span>
       <div class="st-right">
-        <div class="st-right-row">
-          <select class="sel" id="stMonth" title="Month the plan is for">${m.list.map((x) => `<option ${x === m.pick ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
-          <select class="sel" id="stWin" title="How far back to read"><option value="30">Last 30 days</option><option value="60">Last 60 days</option><option value="all">Since joining</option></select>
-        </div>
         <div class="st-right-row">
           <a class="btn btn-ghost st-portal" href="https://coach.uprio.com/login" target="_blank" rel="noopener noreferrer" title="Opens the student and coach login in a new tab">🎓 Student portal ↗</a>
           ${owner ? '<a class="btn btn-ghost" href="/api/students.csv" download>⬇ CSV</a>' : ''}
@@ -1798,7 +1793,7 @@ async function students() {
           <td style="min-width:150px;white-space:nowrap">${lastCallHtml(r.lastCall)}</td>
           <td style="min-width:130px;white-space:nowrap">${longTalkHtml(r)}</td>
           <td>${ptm}</td>
-          <td><button class="btn btn-ghost st-rep" data-id="${r.id}" style="padding:6px 10px;font-size:12.5px">📄 Create report</button><div style="margin-top:5px">${reps}</div></td></tr>`;
+          <td>${reps || '<span style="color:var(--ink-3)">None</span>'}</td></tr>`;
       })
       .join('') || '<tr><td colspan="${owner ? 10 : 9}" class="empty">No student matches</td></tr>';
     $('#stMore').innerHTML = list.length > shown.length ? `<button class="btn btn-ghost" id="stAll">Show all ${list.length}</button>` : `<span class="note">${list.length} student${list.length === 1 ? '' : 's'}</span>`;
@@ -1822,12 +1817,6 @@ async function students() {
     if (location.hash.startsWith('#/students')) paint();
   });
 }
-document.addEventListener('click', (e) => {
-  const b = e.target.closest && e.target.closest('.st-rep');
-  if (!b) return;
-  const month = ($('#stMonth') && $('#stMonth').value) || reportMonths().pick;
-  createPtmReport(b.dataset.id, month, ($('#stWin') && $('#stWin').value) || '30');
-});
 document.addEventListener('ptm-report-saved', () => {
   if (location.hash.startsWith('#/students')) setTimeout(() => route(true), 400);
 });
