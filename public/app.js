@@ -275,7 +275,7 @@ function showWho(fromButton) {
   const st = S.status || {};
   document.getElementById('who')?.remove();
   const here = (p) => p.name === st.hubName;
-  const tile = (p, i) => `<button type="button" class="who-card${here(p) ? ' here' : ''}" data-url="${esc(p.url)}" data-name="${esc(p.name)}"><span class="who-av anime" style="background:${AVC_TEAM[[...p.name].reduce((a, c) => a + c.charCodeAt(0), 0) % AVC_TEAM.length]}">${animeAvatar(i)}</span><b>${esc(p.name)}</b><small>${esc(p.team || '')}${here(p) ? (p.team ? ' · ' : '') + 'you are here' : ''}</small></button>`;
+  const tile = (p, i) => `<button type="button" class="who-card${here(p) ? ' here' : ''}" data-url="${esc(p.url)}" data-name="${esc(p.name)}"><span class="who-av anime" style="background:${AVC_TEAM[[...p.name].reduce((a, c) => a + c.charCodeAt(0), 0) % AVC_TEAM.length]}">${p.photo ? photoAvatar(p.photo) : animeAvatar(i)}</span><b>${esc(p.name)}</b><small>${esc(p.team || '')}${here(p) ? (p.team ? ' · ' : '') + 'you are here' : ''}</small></button>`;
   const el = document.createElement('div');
   el.id = 'who';
   el.className = 'who';
@@ -300,6 +300,8 @@ function showWho(fromButton) {
 const AVC_TEAM = ['#2b2f8f', '#0f766e', '#c2410c', '#6d28d9', '#be185d', '#0369a1'];
 // Original anime-style faces for the team tiles (drawn here, not taken from any show): they blink, their hair sways
 // and sparkles twinkle. 0 = spiky-haired boy, 1 = girl with long hair and a ribbon, then they repeat in new colours.
+// A team owner's real photo on the picker tile: it drifts and zooms slowly with a light sweep and twinkling sparkles
+const photoAvatar = (file) => `<span class="ph-av"><img src="/photos/${encodeURIComponent(file)}" alt=""><i class="ph-shine"></i><svg viewBox="0 0 120 120" class="an ph-spark" aria-hidden="true"><g class="an-spark"><path d="M14 20 l2 6 l6 2 l-6 2 l-2 6 l-2 -6 l-6 -2 l6 -2 Z" fill="#fff6b0"/><path d="M104 84 l1.5 4 l4 1.5 l-4 1.5 l-1.5 4 l-1.5 -4 l-4 -1.5 l4 -1.5 Z" fill="#fff6b0"/></g></svg></span>`;
 function animeAvatar(i) {
   const looks = [
     { hair: '#2a2350', hair2: '#463b8c', eye: '#3a7bd5', girl: false },
@@ -314,7 +316,7 @@ function animeAvatar(i) {
     : '';
   const fringe = k.girl
     ? `<path d="M26 58 C24 32 40 20 60 20 C80 20 96 32 94 58 C88 46 80 40 72 38 C70 46 64 50 60 50 C58 44 52 40 46 40 C40 44 32 50 26 58 Z" fill="${k.hair}"/><path d="M70 22 l10 -10 l4 12 l-14 -2 Z" fill="#ff6b9a"/><circle cx="78" cy="20" r="3" fill="#ffd1e0"/>`
-    : `<path class="an-spikes" d="M24 60 L18 40 L32 44 L30 24 L44 34 L50 14 L60 30 L70 12 L76 32 L90 22 L88 42 L102 40 L96 60 C88 46 76 40 60 40 C44 40 32 46 24 60 Z" fill="${k.hair}"/><path d="M40 36 L48 22 L52 38 Z M64 34 L70 20 L74 36 Z" fill="${k.hair2}"/>`;
+    : `<path d="M29 58 C27 36 42 26 60 26 C78 26 93 36 91 58 C90 52 86 46 80 44 C70 41 50 41 40 44 C34 46 30 52 29 58 Z" fill="${k.hair}"/><g class="an-buzz" fill="${k.hair2}" opacity=".55">${[[38, 34], [46, 30], [54, 28], [62, 28], [70, 30], [78, 34], [42, 39], [50, 36], [58, 35], [66, 35], [74, 37], [34, 44], [84, 43]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.1"/>`).join('')}</g><path d="M31 56 C31 61 32 64 33 66 M89 56 C89 61 88 64 87 66" stroke="${k.hair}" stroke-width="3" stroke-linecap="round" fill="none"/>`;
   return `<svg viewBox="0 0 120 120" class="an" aria-hidden="true">
     <g class="an-spark"><path d="M14 20 l2 6 l6 2 l-6 2 l-2 6 l-2 -6 l-6 -2 l6 -2 Z" fill="#fff6b0"/><path d="M104 84 l1.5 4 l4 1.5 l-4 1.5 l-1.5 4 l-1.5 -4 l-4 -1.5 l4 -1.5 Z" fill="#fff6b0"/></g>
     <g class="an-bob">${back}

@@ -576,6 +576,15 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 .who-card.here .who-av { border-color: #8ab8ff; }
 .who-x { margin-top: 40px; }
 .who-av.anime { overflow: hidden; padding: 0; }
+.ph-av { position: relative; display: block; width: 100%; height: 100%; overflow: hidden; }
+.ph-av img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; display: block; animation: ph-drift 7s ease-in-out infinite alternate; transform-origin: 50% 30%; }
+.ph-av .ph-spark { position: absolute; inset: 0; }
+.ph-shine { position: absolute; inset: 0; background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.35) 50%, transparent 65%); transform: translateX(-120%); animation: ph-shine 4.5s ease-in-out infinite; }
+.who-card:hover .ph-av img, .who-card:focus-visible .ph-av img { animation-duration: 2.5s; }
+.an-buzz { animation: an-fade 3s ease-in-out infinite; }
+@keyframes an-fade { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.7; } }
+@keyframes ph-drift { 0% { transform: scale(1.04) translate(0, 0); } 50% { transform: scale(1.12) translate(-2%, 1%); } 100% { transform: scale(1.08) translate(2%, -1%); } }
+@keyframes ph-shine { 0%, 55% { transform: translateX(-120%); } 85%, 100% { transform: translateX(120%); } }
 .who-av .an { width: 100%; height: 100%; display: block; }
 .an-bob { animation: an-bob 3.2s ease-in-out infinite; transform-origin: 60px 110px; }
 .an-eye { animation: an-blink 4.5s infinite; transform-box: fill-box; transform-origin: center; }
@@ -587,4 +596,4 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 @keyframes an-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
 @keyframes an-sway { 0%, 100% { transform: rotate(-1.5deg); } 50% { transform: rotate(1.5deg); } }
 @keyframes an-twinkle { 0%, 100% { opacity: 0.2; transform: scale(0.6); } 50% { opacity: 1; transform: scale(1.1); } }
-@media (prefers-reduced-motion: reduce) { .who-av { transition: none; } .an-bob, .an-eye, .an-hair, .an-spark path { animation: none; } .who-card:hover .who-av { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .who-av { transition: none; } .an-bob, .an-eye, .an-hair, .an-spark path, .an-buzz, .ph-av img, .ph-shine { animation: none; } .who-card:hover .who-av { transform: none; } }
