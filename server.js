@@ -741,7 +741,7 @@ app.post('/api/ptm-manual', async (req, res) => {
 const trackerPeople = () => {
   const list = team().map((m) => ({ name: m.name, email: String(m.email || '').toLowerCase(), photo: m.photo || '' }));
   const owner = ownerEmail() || senderAddr() || '';
-  if (!list.some((p) => p.name === sender().name)) list.unshift({ name: sender().name, email: owner, photo: '' });
+  if (!list.some((p) => p.name === sender().name)) list.unshift({ name: sender().name, email: owner, photo: teamCfg().photo || '' });
   return list;
 };
 const trackerMe = (req) => (req.role === 'owner' ? { name: sender().name, email: ownerEmail() || String(senderAddr() || '') } : { name: req.myTm, email: req.user || '' });
