@@ -460,7 +460,9 @@ app.use('/api/parents', (req, res, next) => {
 // Parent names for everyone allowed; numbers and e-mails for the owner only.
 const noNumbers = (list) => (list || []).map(({ name, relation, primary }) => ({ name, relation, primary, phone: '' }));
 // What a person gets of a student's parents: the owner the numbers (shortened when hiding is on), others none
-const parentsFor = (role, list) => (role !== 'owner' ? noNumbers(list).slice(0, 1) : loadConfig().maskPhones ? Parents.maskList(list) : list);
+// Parent mail IDs are never shown on the pages, to anyone (the owner-only CSV and the laptop backup keep them).
+const noMail = (list) => (list || []).map(({ email, ...rest }) => rest);
+const parentsFor = (role, list) => (role !== 'owner' ? noNumbers(list).slice(0, 1) : noMail(loadConfig().maskPhones ? Parents.maskList(list) : list));
 // The students + parents CSV holds every family's contact details: the owner only.
 app.use(['/api/students.csv'], (req, res, next) => (req.role === 'owner' ? next() : res.status(403).json({ error: 'Only the owner can download this.' })));
 app.use('/api/ptm-report', (req, res, next) => (req.role === 'viewer' ? res.status(403).json({ error: 'Not allowed.' }) : next()));
