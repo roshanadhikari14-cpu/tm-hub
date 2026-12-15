@@ -8,7 +8,7 @@ require('dotenv').config({ path: ENV_FILE });
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
 const nodemailer = require('nodemailer');
-const { fetchAll, feedBegin, feedEnd, slimStudent, loadPasscodes, loadLatest, istDate, addDays, ptmMeetings, ptmRecordings, studentPasscode, studentPtms, lectureIssues, trackerClasses, batchSchools } = require('./lib/lighthouse');
+const { useSnapshot, fetchAll, feedBegin, feedEnd, slimStudent, loadPasscodes, loadLatest, istDate, addDays, ptmMeetings, ptmRecordings, studentPasscode, studentPtms, lectureIssues, trackerClasses, batchSchools } = require('./lib/lighthouse');
 const M = require('./lib/model');
 const { tmEmail, teamEmail, SLOT } = require('./lib/emails');
 const G = require('./lib/google');
@@ -1170,6 +1170,31 @@ const FEED_ORIGIN = 'https://lighthouse.uprio.com';
 const STUDENT_KEYS = [...new Set([...slimStudent.toString().matchAll(/\bs\.(\w+)/g)].map((m) => m[1]))];
 const rawStudent = (st) => Object.fromEntries(STUDENT_KEYS.filter((k) => st && st[k] !== undefined).map((k) => [k, st[k]]));
 const feedRel = () => path.relative(DATA, path.join(dataDir(), 'feed-cache.json')).split(path.sep).join('/');
+// What the Chrome feed saved for the team's PTMs and lecture check, so the PTM tab, the PTM remark reminders and
+// the 3 PM lecture mail work for that team between feeds (lib/lighthouse.js answers from it, never with another login).
+const SNAP_FILE = () => path.join(dataDir(), 'feed-snapshot.json');
+const snapCache = new Map();
+useSnapshot(() => {
+  if (!fedByChrome()) return null;
+  const f = SNAP_FILE();
+  let t = 0;
+  try {
+    t = fs.statSync(f).mtimeMs;
+  } catch {
+    return { answers: {}, who: teamCfg().stm };
+  }
+  const c = snapCache.get(f);
+  if (c && c.t === t) return c.v;
+  const v = { ...readJson(f, { answers: {} }), who: teamCfg().stm };
+  snapCache.set(f, { t, v });
+  return v;
+});
+// the Lighthouse reads, besides the dashboard, that a Chrome-fed team needs: 45 days of PTMs and today's lecture check
+async function feedExtras() {
+  const d = istDate();
+  await Promise.allSettled([ptmMeetings(addDays(d, -45), d), lectureMail()]);
+}
+const SNAP_SKIP = /^(student-learning\?|students\/\d+\/send-passcode)/;
 app.options('/api/cron/feed', (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', FEED_ORIGIN);
   res.setHeader('Access-Control-Allow-Methods', 'POST');
@@ -1220,6 +1245,7 @@ app.post('/api/cron/feed', express.text({ type: '*/*', limit: '4mb' }), async (r
       } catch (e) {
         err = e;
       }
+      await feedExtras();
       const missing = feedEnd();
       if (missing.length || !A) {
         // not complete yet: keep the last full data
@@ -1231,6 +1257,7 @@ app.post('/api/cron/feed', express.text({ type: '*/*', limit: '4mb' }), async (r
       const c = loadConfig();
       M.recordHistory(A.date, M.build(A, team(), c, M.slotNow(c)).rows);
       if (A.date === istNow().date) M.ensureBaseline(A, team());
+      writeJson(SNAP_FILE(), { at: new Date().toISOString(), answers: Object.fromEntries(Object.entries(answers).filter(([k]) => !SNAP_SKIP.test(k))) });
       await persist.forget(rel);
       return { ok: true, done: true, at: A.fetchedAt, students: Object.values(A.students || {}).reduce((n, l) => n + l.length, 0), errors: A.errors };
     });
@@ -2293,15 +2320,27 @@ async function runTaskReminders() {
   TaskRem.save(st);
   return { sent, errors };
 }
+// Runs a scheduled job for every team, each in its own data; another team's job needs that team's own mailbox.
+async function everyTeam(job) {
+  const out = {};
+  for (const t of TEAMS()) {
+    out[t.id] = await inTeam(t.id, async () => {
+      if (t.id !== MAIN && !G.account()) return { skipped: `${t.owner || 'The senior TM'} has not connected the mailbox yet.` };
+      return job();
+    }).catch((e) => ({ error: mailErr(e) }));
+  }
+  return out;
+}
 app.get('/api/cron/task-reminders', async (req, res) => {
-  try {
-    const out = await runTaskReminders();
+  const out = await everyTeam(async () => {
+    const r = await runTaskReminders();
     // the PTM remark reminders use the same triggers (they stay silent while switched off)
     await runPtmReminders().catch(() => {});
-    res.json({ ok: true, sent: out.sent || 0, note: out.skipped || '' });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+    return r;
+  });
+  const main = out[MAIN] || {};
+  if (main.error) return res.status(500).json({ error: main.error, teams: out });
+  res.json({ ok: true, sent: main.sent || 0, note: main.skipped || '', teams: out });
 });
 app.post('/api/tracker/reminders', (req, res) => {
   if (req.role !== 'owner') return res.status(403).json({ error: 'Only the owner can change this.' });
@@ -2366,11 +2405,10 @@ async function runLectureAlert() {
   return { sent: 1, classes: mail.rows.length };
 }
 app.get('/api/cron/lecture-alert', async (req, res) => {
-  try {
-    res.json({ ok: true, ...(await runLectureAlert()) });
-  } catch (e) {
-    res.status(500).json({ error: mailErr(e) });
-  }
+  const out = await everyTeam(runLectureAlert);
+  const main = out[MAIN] || {};
+  if (main.error) return res.status(500).json({ error: main.error, teams: out });
+  res.json({ ok: true, ...main, teams: out });
 });
 // Owner: what the mail would say right now. Sends nothing.
 app.get('/api/lecture-alert', async (req, res) => {
@@ -2407,11 +2445,10 @@ app.get('/api/cron/:slot', async (req, res) => {
   // was due at that time anyway, and only once a day.
   if (process.env.CRON_SECRET && req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) return res.status(401).json({ error: 'Not allowed.' });
   if (slot === 'ptm-remarks') {
-    try {
-      return res.json(await runPtmReminders());
-    } catch (e) {
-      return res.status(500).json({ error: e.message });
-    }
+    const out = await everyTeam(() => runPtmReminders());
+    const main = out[MAIN] || {};
+    if (main.error) return res.status(500).json({ error: main.error, teams: out });
+    return res.json({ ...main, teams: out });
   }
   // every team in turn, each in its own data and with its own mailbox
   const out = {};
