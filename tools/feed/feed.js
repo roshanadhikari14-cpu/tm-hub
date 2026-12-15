@@ -7,7 +7,7 @@ const KEY = '__KEY__';
 const HUB = 'https://tm-task-mailer.vercel.app';
 const TEAM = 'dibya';
 const BASE = 'https://backend.uprio.com/api/v2/';
-const CHUNK = 2500000; // characters per upload, under the hub's 4 MB limit
+const CHUNK = 12000000; // characters per piece before gzip (about 1 MB once packed; the hub takes up to 4 MB)
 const who = ((localStorage.getItem('siq_embed') || '').match(/"email":"([^"]+)"/) || [])[1] || '';
 const tok = localStorage.getItem('authToken');
 if (!tok) return 'ERROR: Lighthouse is signed out in this window';
@@ -17,6 +17,14 @@ const send = async (body) => {
   const j = await r.json().catch(() => ({ error: 'HTTP ' + r.status }));
   if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
   return j;
+};
+// gzip + base64, so big answers fit in one upload
+const pack = async (obj) => {
+  const stream = new Blob([JSON.stringify(obj)]).stream().pipeThrough(new CompressionStream('gzip'));
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+  return btoa(bin);
 };
 const one = async (p) => {
   for (let i = 0; i < 2; i++) {
@@ -43,20 +51,26 @@ try {
         fetched++;
       }
     }));
-    // upload in pieces; the last piece builds the data and answers with what is still missing
+    // upload in gzipped pieces; the last piece builds the data and answers with what is still missing
+    const parts = [];
     let part = {};
     let size = 0;
     for (const [k, v] of Object.entries(answers)) {
       const n = JSON.stringify(v).length + k.length;
       if (size && size + n > CHUNK) {
-        await send({ more: true, answers: part });
+        parts.push(part);
         part = {};
         size = 0;
       }
       part[k] = v;
       size += n;
     }
-    res = await send({ answers: part });
+    parts.push(part);
+    for (let i = 0; i < parts.length; i++) {
+      const gz = await pack(parts[i]);
+      if (i < parts.length - 1) await send({ more: true, gz });
+      else res = await send({ gz });
+    }
   }
   if (!res.done) return 'ERROR: still missing ' + ((res.missing || []).length) + ' answers after 15 rounds';
   return 'SENT ' + res.students + ' students, ' + fetched + ' Lighthouse answers' + (res.errors && res.errors.length ? ' | problems: ' + res.errors.join('; ').slice(0, 300) : '');

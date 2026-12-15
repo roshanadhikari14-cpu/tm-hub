@@ -8,7 +8,7 @@ require('dotenv').config({ path: ENV_FILE });
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
 const nodemailer = require('nodemailer');
-const { fetchAll, feedBegin, feedEnd, loadLatest, istDate, addDays, ptmMeetings, ptmRecordings, studentPasscode, studentPtms, lectureIssues, trackerClasses, batchSchools } = require('./lib/lighthouse');
+const { fetchAll, feedBegin, feedEnd, slimStudent, loadLatest, istDate, addDays, ptmMeetings, ptmRecordings, studentPasscode, studentPtms, lectureIssues, trackerClasses, batchSchools } = require('./lib/lighthouse');
 const M = require('./lib/model');
 const { tmEmail, teamEmail, SLOT } = require('./lib/emails');
 const G = require('./lib/google');
@@ -1157,6 +1157,9 @@ async function ptmNoteMeetings() {
 // Each round the browser sends Lighthouse answers; the hub builds the team's data from them and answers with the
 // paths it still needs. When nothing is missing, the data is saved like a normal refresh.
 const FEED_ORIGIN = 'https://lighthouse.uprio.com';
+// the raw Lighthouse fields slimStudent reads (kept under their own names, as it runs again when the data is built)
+const STUDENT_KEYS = [...new Set([...slimStudent.toString().matchAll(/s\.(\w+)/g)].map((m) => m[1]))];
+const rawStudent = (st) => Object.fromEntries(STUDENT_KEYS.filter((k) => st && st[k] !== undefined).map((k) => [k, st[k]]));
 const feedRel = () => path.relative(DATA, path.join(dataDir(), 'feed-cache.json')).split(path.sep).join('/');
 app.options('/api/cron/feed', (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', FEED_ORIGIN);
@@ -1173,6 +1176,14 @@ app.post('/api/cron/feed', express.text({ type: '*/*', limit: '4mb' }), async (r
     return res.status(400).json({ error: 'Send JSON as text.' });
   }
   if (!pcKey(b.key)) return res.status(403).json({ error: 'Wrong key.' });
+  // big answers arrive gzipped (base64), so a TM's 5 MB student list fits in one upload
+  if (b.gz) {
+    try {
+      b.answers = JSON.parse(require('zlib').gunzipSync(Buffer.from(String(b.gz), 'base64')).toString('utf8'));
+    } catch {
+      return res.status(400).json({ error: 'The packed answers could not be read.' });
+    }
+  }
   const cfg = TEAMS().find((t) => t.id === b.team && t.feed === 'browser');
   if (!cfg) return res.status(400).json({ error: 'No such Chrome-fed team.' });
   // the senior TM's own login must be the one sending (never another team's Lighthouse window)
@@ -1183,7 +1194,12 @@ app.post('/api/cron/feed', express.text({ type: '*/*', limit: '4mb' }), async (r
       const file = path.join(DATA, rel);
       if (!b.start) await persist.ensure(rel);
       const answers = b.start ? {} : readJson(file, {});
-      for (const [k, v] of Object.entries(b.answers || {})) if (typeof k === 'string' && k.length < 600) answers[k] = v;
+      for (const [k, v] of Object.entries(b.answers || {})) {
+        if (typeof k !== 'string' || k.length >= 600) continue;
+        // keep only what the hub uses of each student (the raw list is several MB per TM)
+        if (/^student-learning\?tmId=/.test(k) && v && v.data && Array.isArray(v.data.students)) answers[k] = { data: { students: v.data.students.map(rawStudent) } };
+        else answers[k] = v;
+      }
       writeJson(file, answers);
       if (b.more) return { ok: true, held: Object.keys(answers).length };
       const before = fs.existsSync(path.join(dataDir(), 'latest.json')) ? fs.readFileSync(path.join(dataDir(), 'latest.json')) : null;
