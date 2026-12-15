@@ -1753,9 +1753,16 @@ async function students() {
       ${owner ? `<select class="sel" id="stTm"><option value="all">All TMs</option>${tmNames.map((n) => `<option ${stState.tm === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : ''}
       <div class="chipset" id="stChips">${[['all', 'All'], ['ptm', 'PTM done'], ['noptm', 'No PTM in 30 days'], ['long', 'Long call or PTM'], ['nolong', 'No long call or PTM'], ['rep', 'Has report']].map(([k, l]) => `<button class="fchip ${stState.f === k ? 'on' : ''}" data-f="${k}">${l}<span data-n="${k}"></span></button>`).join('')}</div>
       <span style="flex:1"></span>
-      <select class="sel" id="stMonth" title="Month the plan is for">${m.list.map((x) => `<option ${x === m.pick ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
-      <select class="sel" id="stWin" title="How far back to read"><option value="30">Last 30 days</option><option value="60">Last 60 days</option><option value="all">Since joining</option></select>
-      <a class="btn btn-ghost" href="/api/students.csv${owner ? '' : ''}" download>⬇ CSV</a>
+      <div class="st-right">
+        <div class="st-right-row">
+          <select class="sel" id="stMonth" title="Month the plan is for">${m.list.map((x) => `<option ${x === m.pick ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+          <select class="sel" id="stWin" title="How far back to read"><option value="30">Last 30 days</option><option value="60">Last 60 days</option><option value="all">Since joining</option></select>
+        </div>
+        <div class="st-right-row">
+          <a class="btn btn-ghost" href="https://coach.uprio.com/login" target="_blank" rel="noopener noreferrer" title="Opens the student and coach login in a new tab">Student portal ↗</a>
+          <a class="btn btn-ghost" href="/api/students.csv" download>⬇ CSV</a>
+        </div>
+      </div>
     </div>
     <div class="note" style="margin:-6px 0 12px">PTMs done between ${esc(j.from)} and ${esc(j.to)}, with the parent’s time in the meeting. “Long call or PTM” is a call of 4 min 30 sec or more, or a PTM where the parent stayed over 4 minutes. ${j.error ? `<span style="color:var(--red)">PTM data could not load: ${esc(j.error)}</span>` : ''}</div>
     <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl"><thead><tr><th class="num">#</th>${thSort('Student', 'name', stState)}${owner ? thSort('TM', 'tm', stState) : ''}<th>Parent${owner ? ' / phone' : ''}</th>${owner ? '<th>Student passcode</th>' : ''}${thSort('Learning', 'learn', stState)}${thSort('Last parent call', 'call', stState)}${thSort('Last long call or PTM', 'long', stState)}${thSort('PTMs done (30 days)', 'ptm', stState)}${thSort('PTM report', 'rep', stState)}</tr></thead><tbody id="stBody"></tbody></table></div><div class="actions" id="stMore" style="justify-content:center;padding:10px"></div></div>`;

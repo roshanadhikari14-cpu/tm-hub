@@ -554,3 +554,6 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 
 .pc-code { font-family: ui-monospace, Consolas, monospace; letter-spacing: 0.08em; }
 .pc-cell { white-space: nowrap; }
+
+.st-right { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.st-right-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
