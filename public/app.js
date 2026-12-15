@@ -3213,7 +3213,7 @@ const rmCan = (m) => !S.status || !S.status.role || S.status.role === 'owner' ||
 function remarkHtml(m) {
   const r = m.remark;
   const can = rmCan(m) && ptmState(m) !== 'upcoming';
-  const txt = r ? `<div class="rm-text">${esc(r.text)}</div><small class="rm-by">${esc(r.by || '')}${r.at ? ' · ' + esc(new Date(r.at).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) : ''}</small>` : '';
+  const txt = r ? `<div class="rm-text rm-clip" title="Click to show the whole remark">${esc(r.text)}</div><small class="rm-by">${esc(r.by || '')}${r.at ? ' · ' + esc(new Date(r.at).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) : ''}</small>` : '';
   const btn = can ? `<button class="rm-btn" type="button">${r ? '✎ Edit' : '＋ Add remark'}</button>` : r ? '' : '<small style="color:var(--ink-3)">—</small>';
   return txt + btn;
 }
@@ -3598,6 +3598,12 @@ document.addEventListener('click', async (e) => {
   const cell = e.target.closest && e.target.closest('.rm-cell');
   if (cell) {
     const id = cell.dataset.rm;
+    const rt = e.target.closest('.rm-text');
+    if (rt) {
+      rt.classList.toggle('rm-open');
+      rt.title = rt.classList.contains('rm-open') ? 'Click to collapse' : 'Click to show the whole remark';
+      return;
+    }
     if (e.target.closest('.rm-btn')) {
       const cur = (cell.querySelector('.rm-text') || {}).textContent || '';
       rmStore.set(id, cell.innerHTML);
