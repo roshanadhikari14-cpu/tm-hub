@@ -365,7 +365,7 @@ const superAdmins = () => {
 };
 const hubPeers = () => {
   // the teams in this hub (switching sets a cookie), then any other hubs listed in HUB_PEERS
-  const own = TEAMS().map((t) => ({ name: t.name, url: `/team/${t.id}`, team: t.stm || '', id: t.id }));
+  const own = TEAMS().map((t) => ({ name: t.name, url: `/api/team/${t.id}`, team: t.stm || '', id: t.id }));
   try {
     const list = JSON.parse(process.env.HUB_PEERS || '[]');
     return own.concat((Array.isArray(list) ? list : []).filter((p) => p && p.name && /^https:\/\//.test(String(p.url || ''))).map((p) => ({ name: String(p.name), url: String(p.url), team: String(p.team || '') })));
@@ -399,7 +399,7 @@ let lastPull = 0;
 // everything after this runs as the request's team
 app.use((req, res, next) => inTeam(teamOfRequest(req), next));
 // a super admin switches team; the hub then shows that team's dashboard
-app.get('/team/:id', (req, res) => {
+app.get('/api/team/:id', (req, res) => {
   const e = String(auth.user(req) || '').toLowerCase();
   if (GATED && !superAdmins().includes(e)) return res.redirect('/');
   const id = TEAMS().some((t) => t.id === req.params.id) ? req.params.id : MAIN;
