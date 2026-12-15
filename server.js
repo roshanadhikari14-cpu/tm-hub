@@ -1193,6 +1193,11 @@ useSnapshot(() => {
 async function feedExtras() {
   const d = istDate();
   await Promise.allSettled([ptmMeetings(addDays(d, -45), d), lectureMail()]);
+  // fresh recording links (they last 30 minutes) for the PTMs waiting for a report, only once her mailbox is connected
+  if (G.account()) {
+    const jobs = await ptmNoteMeetings().then((list) => PtmNotes.queue(list, PtmNotes.load())).catch(() => []);
+    await Promise.allSettled(jobs.slice(0, 4).map((m) => ptmRecordings(m.slotId)));
+  }
 }
 const SNAP_SKIP = /^(student-learning\?|students\/\d+\/send-passcode)/;
 app.options('/api/cron/feed', (req, res) => {
@@ -1288,6 +1293,13 @@ app.post('/api/cron/ptm-notes', express.text({ type: 'text/plain', limit: '1mb' 
     return res.status(400).json({ error: 'Send JSON as text.' });
   }
   if (!pcKey(b.key)) return res.status(403).json({ error: 'Wrong key.' });
+  // each team's PTMs in its own data, mailed from its own mailbox ("main" when no team is named)
+  const pt = TEAMS().find((t) => t.id === (b.team || MAIN));
+  if (!pt) return res.status(400).json({ error: 'No such team.' });
+  if (pt.id !== MAIN && b.action === 'list' && !inTeam(pt.id, () => G.account())) return res.json({ jobs: [], note: `${pt.owner || 'The senior TM'} has not connected the mailbox yet.` });
+  return inTeam(pt.id, () => ptmNotesAction(b, res));
+});
+async function ptmNotesAction(b, res) {
   try {
     if (b.action === 'list') {
       const jobs = PtmNotes.queue(await ptmNoteMeetings(), PtmNotes.load());
@@ -1297,6 +1309,19 @@ app.post('/api/cron/ptm-notes', express.text({ type: 'text/plain', limit: '1mb' 
     const m = (await ptmNoteMeetings()).find((x) => x.id === String(b.id || ''));
     if (!m) return res.status(404).json({ error: 'No such PTM.' });
     if (b.action === 'recordings') {
+      if (fedByChrome()) {
+        const at = Date.parse(readJson(SNAP_FILE(), {}).at || 0) || 0;
+        const wait = (why) => res.status(409).json({ error: why + ' The next Chrome refresh (every 30 minutes) fetches it.' });
+        if (Date.now() - at > 25 * 60000) return wait('The recording link is older than 25 minutes.');
+        let r;
+        try {
+          r = await ptmRecordings(m.slotId);
+        } catch {
+          return wait('The recording link is not in the Chrome data yet.');
+        }
+        if (!r.ready) return res.status(409).json({ error: 'The recording is not ready yet.' });
+        return res.json({ links: r.links });
+      }
       const r = await ptmRecordings(m.slotId);
       if (!r.ready) return res.status(409).json({ error: 'The recording is not ready yet.' });
       return res.json({ links: r.links });
@@ -1370,7 +1395,7 @@ app.post('/api/cron/ptm-notes', express.text({ type: 'text/plain', limit: '1mb' 
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
-});
+}
 
 // Renewals: the Vantage "Renewal Discussion" list (snapshot). A TM sees only their own students.
 const RENEWALS_FILE = () => path.join(dataDir(), 'renewal-list.json');
@@ -1531,6 +1556,10 @@ app.post('/api/cron/backup', express.text({ type: '*/*', limit: '10kb' }), async
     return res.status(403).json({ error: 'No key.' });
   }
   if (!b.key || keyHash(b.key) !== saved.hash) return res.status(403).json({ error: 'Wrong key.' });
+  // one team per call ("main" when none is named), each from its own data
+  const bt = TEAMS().find((t) => t.id === (b.team || MAIN));
+  if (!bt) return res.status(400).json({ error: 'No such team.' });
+  return inTeam(bt.id, async () => {
   const errors = [];
   const safe = async (name, fn, fallback) => {
     try {
@@ -1541,7 +1570,7 @@ app.post('/api/cron/backup', express.text({ type: '*/*', limit: '10kb' }), async
     }
   };
   let A = loadLatest();
-  if ((!A || A.date !== istNow().date) && (process.env.LIGHTHOUSE_AUTH || process.env.LIGHTHOUSE_COOKIE)) {
+  if (!fedByChrome() && (!A || A.date !== istNow().date) && (process.env.LIGHTHOUSE_AUTH || process.env.LIGHTHOUSE_COOKIE)) {
     await safe('refresh', () => refresh(), null);
     A = loadLatest();
   }
@@ -1574,7 +1603,10 @@ app.post('/api/cron/backup', express.text({ type: '*/*', limit: '10kb' }), async
     tasks: M.TASKS,
     board: board_,
     access: Access.list(),
+    team: bt.id,
+    teamName: bt.name,
     teamTasks: TeamTasks.load(),
+  });
   });
 });
 

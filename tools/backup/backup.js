@@ -70,40 +70,56 @@ document.getElementById('tabs').innerHTML=S.map((s,i)=>'<button data-i="'+i+'">'
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{cur=+b.dataset.i;draw()});document.getElementById('q').oninput=draw;draw();</script></body></html>`;
 }
 
+// Each team in the hub gets its own copy: Roshan's team in the day's folder as before, other teams in a
+// sub-folder of it named after the team. Only a failed main-team copy counts as a failed backup.
+const TEAMS = [{ id: 'main', sub: '' }, { id: 'dibya', sub: "Dibya's team" }];
 (async () => {
   const key = fs.readFileSync(path.join(__dirname, '..', 'vantage', '.key'), 'utf8').trim();
+  let failed = false;
+  for (const t of TEAMS) {
+    const ok = await saveTeam(key, t);
+    if (!ok && t.id === 'main') failed = true;
+  }
+  if (failed) process.exit(1);
+})().catch((e) => {
+  log('FAILED: ' + e.message);
+  process.exit(1);
+});
+
+async function saveTeam(key, team) {
+  const tag = team.sub ? `[${team.sub}] ` : '';
   let res;
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      res = await fetch(HUB + '/api/cron/backup', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ key }), signal: AbortSignal.timeout(90000) });
+      res = await fetch(HUB + '/api/cron/backup', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ key, team: team.id }), signal: AbortSignal.timeout(90000) });
       if (res.ok) break;
       throw new Error('HTTP ' + res.status + ' ' + (await res.text()).slice(0, 150));
     } catch (e) {
       res = null;
-      log(`attempt ${attempt} failed: ${e.message}`);
+      log(`${tag}attempt ${attempt} failed: ${e.message}`);
       if (attempt < 3) await new Promise((r) => setTimeout(r, 60000));
     }
   }
   if (!res) {
-    log('NOT SAVED today. Earlier folders are untouched.');
-    process.exit(1);
+    log(tag + 'NOT SAVED today. Earlier folders are untouched.');
+    return false;
   }
   const d = await res.json();
   if (!d.students || !d.students.length) {
-    log('NOT SAVED: the hub returned no students (' + (d.errors || []).join('; ') + ')');
-    process.exit(1);
+    log(tag + 'NOT SAVED: the hub returned no students (' + (d.errors || []).join('; ') + ')');
+    return false;
   }
-  const dir = path.join(ROOT, d.date);
+  const dir = team.sub ? path.join(ROOT, d.date, team.sub) : path.join(ROOT, d.date);
   fs.mkdirSync(dir, { recursive: true });
   const list = sheets(d);
   for (const [id, , head, rows] of list) fs.writeFileSync(path.join(dir, id + '.csv'), csv(head, rows));
   fs.writeFileSync(path.join(dir, 'Open backup.html'), page(d, list));
   fs.writeFileSync(path.join(dir, 'data.json'), JSON.stringify(d));
-  // keep the last KEEP_DAYS days
+  // keep the last KEEP_DAYS days (other teams' copies are inside the day's folder)
+  if (!team.sub) {
   const days = fs.readdirSync(ROOT).filter((n) => /^\d{4}-\d{2}-\d{2}$/.test(n)).sort();
   for (const old of days.slice(0, Math.max(0, days.length - KEEP_DAYS))) fs.rmSync(path.join(ROOT, old), { recursive: true, force: true });
-  log(`saved ${d.date}: ${list.map(([id, , , rows]) => `${rows.length} ${id}`).join(', ')}${d.errors.length ? ' | problems: ' + d.errors.join('; ') : ''}${d.recovery ? ' | old PTM remarks: ' + d.recovery.state + (d.recovery.added != null ? ' (' + d.recovery.added + ' brought back)' : '') : ''}`);
-})().catch((e) => {
-  log('FAILED: ' + e.message);
-  process.exit(1);
-});
+  }
+  log(`${tag}saved ${d.date}: ${list.map(([id, , , rows]) => `${rows.length} ${id}`).join(', ')}${d.errors.length ? ' | problems: ' + d.errors.join('; ') : ''}${d.recovery ? ' | old PTM remarks: ' + d.recovery.state + (d.recovery.added != null ? ' (' + d.recovery.added + ' brought back)' : '') : ''}`);
+  return true;
+}

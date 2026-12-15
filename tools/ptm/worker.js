@@ -47,7 +47,19 @@ function transcribe(video, out) {
 async function prepare() {
   fs.mkdirSync(WORK, { recursive: true });
   const ready = () => fs.readdirSync(WORK).filter((d) => fs.existsSync(path.join(WORK, d, '.ready'))).length;
-  const { jobs } = await hub({ action: 'list' });
+  // every team in the hub (teams.json); each job remembers its team for the later calls
+  let teams = ['main'];
+  try {
+    teams = JSON.parse(fs.readFileSync(path.join(ROOT, 'teams.json'), 'utf8')).map((t) => t.id);
+  } catch {}
+  const jobs = [];
+  for (const team of teams) {
+    try {
+      jobs.push(...(await hub({ action: 'list', team })).jobs.map((j) => ({ ...j, team })));
+    } catch (e) {
+      console.log(`List for ${team} failed: ${e.message}`);
+    }
+  }
   const skip = held();
   let n = 0;
   for (const job of jobs) {
@@ -58,7 +70,7 @@ async function prepare() {
     fs.mkdirSync(dir, { recursive: true });
     n++;
     try {
-      const { links } = await hub({ action: 'recordings', id: job.id });
+      const { links } = await hub({ action: 'recordings', id: job.id, team: job.team });
       const parts = [];
       for (let i = 0; i < links.length; i++) {
         const video = path.join(dir, `part-${i + 1}.mp4`);
@@ -81,7 +93,7 @@ async function prepare() {
         console.log(`Not ready yet: ${job.student}`);
         continue;
       }
-      await hub({ action: 'fail', id: job.id, note: e.message }).catch(() => {});
+      await hub({ action: 'fail', id: job.id, team: job.team, note: e.message }).catch(() => {});
       console.log(`Failed: ${job.student}: ${e.message}`);
     }
   }
@@ -145,13 +157,17 @@ async function done(id) {
   const dir = dirOf(id);
   const job = readJob(id);
   const r = JSON.parse(fs.readFileSync(path.join(dir, 'report.json'), 'utf8'));
-  const out = await hub({ action: 'done', id, ...compose(job, r) });
+  const out = await hub({ action: 'done', id, team: job.team, ...compose(job, r) });
   fs.rmSync(dir, { recursive: true, force: true });
   console.log(`Done: ${job.student}. ${out.mail && out.mail.sent ? 'Mailed to ' + out.mail.to : 'Mail NOT sent: ' + ((out.mail && out.mail.error) || 'unknown')}.${out.remarkKept ? ' The TM had already written a remark, so it was kept.' : ' Saved as the remark.'}`);
 }
 
 async function fail(id, why) {
-  const out = await hub({ action: 'fail', id, note: why || 'Could not be written up.' });
+  let team;
+  try {
+    team = readJob(id).team;
+  } catch {}
+  const out = await hub({ action: 'fail', id, team, note: why || 'Could not be written up.' });
   fs.rmSync(dirOf(id), { recursive: true, force: true });
   console.log(`Marked failed (${out.tries} tries${out.givenUp ? ', given up' : ''}).`);
 }
