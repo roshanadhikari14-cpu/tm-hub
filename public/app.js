@@ -1792,7 +1792,7 @@ async function loadPasscodes() {
 const passcodeCell = (id) => {
   const v = pcCache.get(id);
   const g = (parentMap[id] || [])[0];
-  const parent = g && g.phone ? `<br><small style="color:var(--ink-3)">Parent ${esc(g.phone)}</small>` : '';
+  const parent = g && g.phone ? `<br><small style="color:var(--ink-3)">Parent ${esc(g.phone)}</small> <button class="btn btn-ghost pc-copy" data-copy="${esc(g.phone)}" title="Copy parent number" style="padding:2px 7px;font-size:11.5px">Copy</button>` : '';
   if (v === undefined) return `<button class="btn btn-ghost pc-show" data-pc="${id}" style="padding:5px 10px;font-size:12.5px">🔑 Show</button>${parent}`;
   if (v === null) return `<small style="color:var(--ink-3)">Not set</small>${parent}`;
   return `<b class="pc-code">${esc(v)}</b> <button class="btn btn-ghost pc-copy" data-pc="${id}" title="Copy" style="padding:3px 8px;font-size:12px">Copy</button>${parent}`;
@@ -1803,7 +1803,12 @@ document.addEventListener('click', async (e) => {
   const id = Number(b.dataset.pc);
   const repaint = () => ['stBody', 'stuBody'].forEach((id) => document.getElementById(id) && document.getElementById(id).dispatchEvent(new Event('repaint')));
   if (b.classList.contains('pc-hide')) { pcCache.delete(id); repaint(); return; }
-  if (b.classList.contains('pc-copy')) { navigator.clipboard && navigator.clipboard.writeText(pcCache.get(id) || ''); toast('Passcode copied', 'ok'); return; }
+  if (b.classList.contains('pc-copy')) {
+    const phone = b.dataset.copy;
+    navigator.clipboard && navigator.clipboard.writeText(phone || pcCache.get(id) || '');
+    toast(phone ? 'Parent number copied' : 'Passcode copied', 'ok');
+    return;
+  }
   b.disabled = true;
   b.textContent = 'Getting…';
   try {
