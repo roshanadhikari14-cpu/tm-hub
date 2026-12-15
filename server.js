@@ -1231,6 +1231,11 @@ app.post('/api/cron/feed', express.text({ type: '*/*', limit: '4mb' }), async (r
       for (const [k, v] of Object.entries(b.answers || {})) {
         if (typeof k !== 'string' || k.length >= 600) continue;
         // keep only what the hub uses of each student (the raw list is several MB per TM)
+        // a read that failed on the network is asked for again in the next round
+        if (v && v.__status === 599) {
+          delete answers[k];
+          continue;
+        }
         if (/^student-learning\?tmId=/.test(k) && v && v.data && Array.isArray(v.data.students)) answers[k] = { data: { students: v.data.students.map(rawStudent) } };
         else answers[k] = v;
       }
@@ -1259,7 +1264,7 @@ app.post('/api/cron/feed', express.text({ type: '*/*', limit: '4mb' }), async (r
       if (A.date === istNow().date) M.ensureBaseline(A, team());
       writeJson(SNAP_FILE(), { at: new Date().toISOString(), answers: Object.fromEntries(Object.entries(answers).filter(([k]) => !SNAP_SKIP.test(k))) });
       await persist.forget(rel);
-      return { ok: true, done: true, at: A.fetchedAt, students: Object.values(A.students || {}).reduce((n, l) => n + l.length, 0), errors: A.errors };
+      return { ok: true, done: true, build: 'extras', at: A.fetchedAt, students: Object.values(A.students || {}).reduce((n, l) => n + l.length, 0), errors: A.errors };
     });
     res.json(out);
   } catch (e) {
