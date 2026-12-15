@@ -8,7 +8,7 @@ require('dotenv').config({ path: ENV_FILE });
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
 const nodemailer = require('nodemailer');
-const { useSnapshot, fetchAll, feedBegin, feedEnd, slimStudent, loadPasscodes, loadLatest, istDate, addDays, ptmMeetings, ptmRecordings, studentPasscode, studentPtms, lectureIssues, trackerClasses, batchSchools } = require('./lib/lighthouse');
+const { useAuth, useSnapshot, fetchAll, feedBegin, feedEnd, slimStudent, loadPasscodes, loadLatest, istDate, addDays, ptmMeetings, ptmRecordings, studentPasscode, studentPtms, lectureIssues, trackerClasses, batchSchools } = require('./lib/lighthouse');
 const M = require('./lib/model');
 const { tmEmail, teamEmail, SLOT } = require('./lib/emails');
 const G = require('./lib/google');
@@ -59,7 +59,16 @@ const TEAMS = () => {
 };
 const teamCfg = (id = teamId()) => TEAMS().find((t) => t.id === id) || TEAMS().find((t) => t.id === MAIN);
 // a team whose Lighthouse data comes from its senior TM's Chrome on the owner's PC, not from the hub's own login
-const fedByChrome = () => teamCfg().feed === 'browser';
+// Another team's own Lighthouse login, pasted by its senior TM in Settings and kept in that team's data (never in
+// the main team's settings). While it works, that team's Refresh reads Lighthouse live; once Lighthouse refuses
+// it, the team goes back to its Chrome data until a fresh login is pasted.
+const TEAM_AUTH = () => path.join(dataDir(), 'lighthouse-auth.json');
+const teamAuth = () => (teamId() === MAIN ? null : readJson(TEAM_AUTH(), null));
+const liveAuth = () => {
+  const a = teamAuth();
+  return a && a.auth && !a.refused && !(a.until && Date.parse(a.until) < Date.now()) ? a.auth : null;
+};
+const fedByChrome = () => teamCfg().feed === 'browser' && !liveAuth();
 const teamFile = (cfg) => path.join(ROOT, (cfg.id === MAIN ? process.env.TEAM_FILE : cfg.teamFile) || 'team.json');
 const team = () => readJson(teamFile(teamCfg()), []);
 
@@ -152,6 +161,11 @@ async function refresh() {
       M.recordHistory(A.date, M.build(A, team(), cfg, M.slotNow(cfg)).rows);
       return A;
     } catch (e) {
+      if (e.auth && id !== MAIN && teamCfg().feed === 'browser') {
+        const A = loadLatest();
+        refreshErrors.set(id, `Lighthouse refused the saved login, so this shows the data from Chrome (every 30 minutes). Paste a fresh login in Settings.`);
+        if (A && A.date === istNow().date) return A;
+      }
       refreshErrors.set(id, e.message);
       throw e;
     } finally {
@@ -529,7 +543,9 @@ const status = (req) => {
     role: req ? req.role || 'owner' : 'owner',
     myTm: req ? req.myTm || '' : '',
     pendingAccess: req && isOwner(req) ? Access.list().pending.length : 0,
-    lighthouse: Boolean(process.env.LIGHTHOUSE_AUTH || process.env.LIGHTHOUSE_COOKIE),
+    lighthouse: teamId() === MAIN ? Boolean(process.env.LIGHTHOUSE_AUTH || process.env.LIGHTHOUSE_COOKIE) : Boolean(liveAuth()),
+    lighthouseRefused: teamId() !== MAIN && Boolean((teamAuth() || {}).refused),
+    lighthouseUntil: teamId() !== MAIN ? (teamAuth() || {}).until || null : null,
     ai: Boolean(process.env.ANTHROPIC_API_KEY),
     reportFolder: loadConfig().reportFolder,
     email: emailConfigured(),
@@ -1178,6 +1194,13 @@ const feedRel = () => path.relative(DATA, path.join(dataDir(), 'feed-cache.json'
 // the 3 PM lecture mail work for that team between feeds (lib/lighthouse.js answers from it, never with another login).
 const SNAP_FILE = () => path.join(dataDir(), 'feed-snapshot.json');
 const snapCache = new Map();
+useAuth(
+  () => (teamId() === MAIN ? null : liveAuth() || false),
+  () => {
+    const a = teamAuth();
+    if (a && a.auth && !a.refused) writeJson(TEAM_AUTH(), { ...a, refused: new Date().toISOString() });
+  }
+);
 useSnapshot(() => {
   if (!fedByChrome()) return null;
   const f = SNAP_FILE();
@@ -2026,6 +2049,21 @@ app.post('/api/login', (req, res) => {
   let v = String((req.body && req.body.auth) || '').trim().replace(/^authorization:\s*/i, '');
   if (!v) return res.status(400).json({ error: 'Paste the Authorization value first.' });
   if (!/^bearer\s/i.test(v) && !v.includes('=')) v = `Bearer ${v}`;
+  // another team keeps its own login in its own data; it never replaces the main team's
+  if (teamId() !== MAIN) {
+    if (!/^bearer\s+\S{20,}$/i.test(v)) return res.status(400).json({ error: 'Paste the authorization value (it starts with Bearer).' });
+    // only the senior TM's own login: a login of anyone else would show their team's data here
+    let who = {};
+    try {
+      who = JSON.parse(Buffer.from(v.replace(/^bearer\s+/i, '').split('.')[1], 'base64url').toString('utf8'));
+    } catch {}
+    const owner = String(teamCfg().owner || '').toLowerCase();
+    if (!owner || String(who.email || '').toLowerCase() !== owner) return res.status(400).json({ error: `This is not ${teamCfg().stm || owner}'s Lighthouse login. Paste the login from ${owner}'s own Lighthouse.` });
+    if (who.exp && who.exp * 1000 < Date.now()) return res.status(400).json({ error: 'This Lighthouse login has already expired. Copy a fresh one.' });
+    writeJson(TEAM_AUTH(), { auth: v, at: new Date().toISOString(), by: req.user || '', until: who.exp ? new Date(who.exp * 1000).toISOString() : null });
+    refreshErrors.delete(teamId());
+    return res.json({ ok: true });
+  }
   saveEnv(/^bearer\s/i.test(v) ? 'LIGHTHOUSE_AUTH' : 'LIGHTHOUSE_COOKIE', v);
   res.json({ ok: true });
 });
