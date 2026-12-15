@@ -299,7 +299,10 @@ function showWho(fromButton) {
 }
 const AVC_TEAM = ['#2b2f8f', '#0f766e', '#c2410c', '#6d28d9', '#be185d', '#0369a1'];
 const ROLE_ROUTES = { tm: ['dashboard', 'tm', 'tasks', 'tracker', 'ptm', 'students', 'renewals', 'tutors', 'papers'], viewer: ['dashboard', 'tutors', 'papers'] };
+// Vantage lists (renewals, tutors) are read from the owner's own Vantage login, so only the main team has them
+const MAIN_ONLY = ['renewals', 'tutors'];
 function roleOK(name) {
+  if (S.status && S.status.team && S.status.team !== 'main' && MAIN_ONLY.includes(name)) return false;
   const role = S.status && S.status.role;
   return !role || role === 'owner' || (ROLE_ROUTES[role] || []).includes(name);
 }

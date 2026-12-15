@@ -6,7 +6,7 @@ const path = require('path');
 
 // keep the test out of the real data folder
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'mail-log-'));
-require.cache[require.resolve('../lib/paths')] = { id: 'paths', filename: 'paths', loaded: true, exports: { DATA, CLOUD: false } };
+require.cache[require.resolve('../lib/paths')] = { id: 'paths', filename: 'paths', loaded: true, exports: { DATA, CLOUD: false, MAIN: 'main', teamId: () => 'main', dataDir: () => DATA, inTeam: (id, fn) => fn() } };
 const MailLog = require('../lib/mailLog');
 
 test.after(() => fs.rmSync(DATA, { recursive: true, force: true }));

@@ -1,0 +1,13 @@
+[
+  { "id": "main", "name": "Roshan's team", "stm": "Roshan Adhikari" },
+  {
+    "id": "dibya",
+    "name": "Dibya's team",
+    "stm": "Dibya Kumari",
+    "owner": "dibya.k@uprio.com",
+    "teamFile": "team-dibya.json",
+    "feed": "browser",
+    "fromName": "Dibya Kumari",
+    "fromTitle": "Senior Tutor Manager · UPRIO"
+  }
+]

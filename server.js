@@ -8,7 +8,7 @@ require('dotenv').config({ path: ENV_FILE });
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
 const nodemailer = require('nodemailer');
-const { fetchAll, loadLatest, istDate, addDays, ptmMeetings, ptmRecordings, studentPasscode, studentPtms, lectureIssues, trackerClasses, batchSchools } = require('./lib/lighthouse');
+const { fetchAll, feedBegin, feedEnd, loadLatest, istDate, addDays, ptmMeetings, ptmRecordings, studentPasscode, studentPtms, lectureIssues, trackerClasses, batchSchools } = require('./lib/lighthouse');
 const M = require('./lib/model');
 const { tmEmail, teamEmail, SLOT } = require('./lib/emails');
 const G = require('./lib/google');
@@ -33,10 +33,10 @@ const Parents = require('./lib/parents');
 const Access = require('./lib/access');
 const Renew = require('./lib/renewState');
 const { otherTeam } = require('./lib/teamGuard');
-const { DATA, CLOUD } = require('./lib/paths');
+const { DATA, CLOUD, MAIN, teamId, dataDir, inTeam } = require('./lib/paths');
 
 const ROOT = __dirname;
-const CONFIG = path.join(DATA, 'config.json');
+const CONFIG = () => path.join(dataDir(), 'config.json');
 const PORT = Number(process.env.HUB_PORT) || 3100;
 const SLOTS = ['morning', 'progress', 'closure'];
 
@@ -51,8 +51,17 @@ const writeJson = (f, v) => {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, JSON.stringify(v, null, 2));
 };
-// Each hub (one per team) reads its own team list: TEAM_FILE, default team.json.
-const team = () => readJson(path.join(ROOT, process.env.TEAM_FILE || 'team.json'), []);
+// One hub, several teams (teams.json): the owner's own team ("main") and, for example, Dibya's. Every request runs
+// as one team (lib/paths.js); that team's TMs, data folder, owner and sender come from its entry here.
+const TEAMS = () => {
+  const list = readJson(path.join(ROOT, 'teams.json'), []);
+  return Array.isArray(list) && list.some((t) => t.id === MAIN) ? list : [{ id: MAIN, name: process.env.HUB_NAME || "Roshan's team" }, ...(Array.isArray(list) ? list : [])];
+};
+const teamCfg = (id = teamId()) => TEAMS().find((t) => t.id === id) || TEAMS().find((t) => t.id === MAIN);
+// a team whose Lighthouse data comes from its senior TM's Chrome on the owner's PC, not from the hub's own login
+const fedByChrome = () => teamCfg().feed === 'browser';
+const teamFile = (cfg) => path.join(ROOT, (cfg.id === MAIN ? process.env.TEAM_FILE : cfg.teamFile) || 'team.json');
+const team = () => readJson(teamFile(teamCfg()), []);
 
 const istNow = () => {
   const d = new Date();
@@ -82,19 +91,19 @@ const DEFAULTS = {
   reportFolder: '1l42P9y5HovlOAsa0wh1JvrjMO4GiMY9W',
 };
 function loadConfig() {
-  const c = readJson(CONFIG, null);
+  const c = readJson(CONFIG(), null);
   if (!c) {
     // First start: slots already past today count as done, so nothing goes
     // out the moment the hub is first opened.
     const now = istNow();
     const fresh = JSON.parse(JSON.stringify(DEFAULTS));
     for (const s of SLOTS) if (mins(now.time) >= mins(fresh.slots[s])) fresh.last[s] = now.date;
-    writeJson(CONFIG, fresh);
+    writeJson(CONFIG(), fresh);
     return fresh;
   }
   return { ...DEFAULTS, ...c, slots: { ...DEFAULTS.slots, ...c.slots }, last: { ...DEFAULTS.last, ...c.last } };
 }
-const saveConfig = (c) => writeJson(CONFIG, c);
+const saveConfig = (c) => writeJson(CONFIG(), c);
 
 // On Vercel there is no .env file to write, so settings saved from the
 // Settings page go into the data folder (and from there to the database).
@@ -120,25 +129,37 @@ function saveEnv(key, value) {
 
 // ---------- Data ----------
 
-let refreshing = null;
-let lastRefreshError = null;
+const refreshing = new Map(); // team -> the refresh running for it
+const refreshErrors = new Map();
 async function refresh() {
-  if (refreshing) return refreshing;
-  refreshing = (async () => {
+  const id = teamId();
+  if (fedByChrome()) {
+    // nothing to fetch here: the data arrives from the senior TM's Chrome (POST /api/cron/feed)
+    const A = loadLatest();
+    if (!A || A.date !== istNow().date) {
+      const e = new Error(`Today's data for ${teamCfg().name} has not arrived from Chrome yet.`);
+      refreshErrors.set(id, e.message);
+      throw e;
+    }
+    return A;
+  }
+  if (refreshing.has(id)) return refreshing.get(id);
+  const run = (async () => {
     try {
       const A = await fetchAll(team());
-      lastRefreshError = null;
+      refreshErrors.delete(id);
       const cfg = loadConfig();
       M.recordHistory(A.date, M.build(A, team(), cfg, M.slotNow(cfg)).rows);
       return A;
     } catch (e) {
-      lastRefreshError = e.message;
+      refreshErrors.set(id, e.message);
       throw e;
     } finally {
-      refreshing = null;
+      refreshing.delete(id);
     }
   })();
-  return refreshing;
+  refreshing.set(id, run);
+  return run;
 }
 
 function board(slot) {
@@ -152,13 +173,17 @@ function board(slot) {
 
 // ---------- Email ----------
 
-const sender = () => ({ name: process.env.FROM_NAME || 'Roshan Adhikari', title: process.env.FROM_TITLE || 'Senior Tutor Manager · UPRIO' });
+const sender = () => {
+  const t = teamCfg();
+  if (t.id !== MAIN) return { name: t.fromName || t.stm || t.name, title: t.fromTitle || 'Senior Tutor Manager · UPRIO' };
+  return { name: process.env.FROM_NAME || 'Roshan Adhikari', title: process.env.FROM_TITLE || 'Senior Tutor Manager · UPRIO' };
+};
 const smtpConfigured = () =>
   Boolean(process.env.SMTP_USER && process.env.SMTP_PASS) && !/your\.name/i.test(process.env.SMTP_USER) && !/^x+$/i.test(process.env.SMTP_PASS);
 // Google sign-in wins when present; the App Password is the fallback.
-const emailConfigured = () => Boolean(G.account()) || smtpConfigured();
+const emailConfigured = () => Boolean(G.account()) || (teamId() === MAIN && smtpConfigured());
 // With another mail server (Postal, a relay) the login name is not an address, so FROM_EMAIL names the sender.
-const senderAddr = () => (G.account() ? G.account().email : process.env.FROM_EMAIL || process.env.SMTP_USER);
+const senderAddr = () => (G.account() ? G.account().email : teamId() === MAIN ? process.env.FROM_EMAIL || process.env.SMTP_USER : '');
 const smtpHost = () => process.env.SMTP_HOST || 'smtp.gmail.com';
 const smtpPort = () => Number(process.env.SMTP_PORT) || 465;
 let transporter = null;
@@ -256,6 +281,8 @@ async function runSlot(slot, manual = false) {
         entry.retry = true;
         throw new Error(`Lighthouse could not be refreshed, will try again shortly: ${e.message}`);
       }
+      // A Chrome-fed team has no older data worth sending: a day without the feed sends nothing.
+      if (fedByChrome()) throw e;
       // Still failing after 25 minutes: send with the last saved data, and say so in the log.
       entry.warning = `Lighthouse refresh failed, used saved data: ${e.message}`;
     }
@@ -323,23 +350,62 @@ app.use(express.json({ limit: '6mb' }));
 // On the internet every data route needs a Google login; on your own PC it does not.
 const GATED = CLOUD || Boolean(process.env.REQUIRE_LOGIN);
 // OWNER_EMAIL may list several people (first = the team's own admin, whose mailbox sends the mails).
-const ownerEmails = () => (process.env.OWNER_EMAIL || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+const mainOwners = () => (process.env.OWNER_EMAIL || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+// another team's own senior TM comes first (their mailbox sends that team's mails); the main owners can manage it too
+const ownerEmails = () => {
+  const t = teamCfg();
+  if (t.id === MAIN) return mainOwners();
+  return [...new Set([String(t.owner || '').trim().toLowerCase(), ...mainOwners()].filter(Boolean))];
+};
 const ownerEmail = () => ownerEmails()[0] || '';
 // Super admins can move between the team hubs listed in HUB_PEERS ("Who's watching?").
-const superAdmins = () => (process.env.SUPER_ADMINS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+const superAdmins = () => {
+  const list = (process.env.SUPER_ADMINS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  return list.length ? list : mainOwners();
+};
 const hubPeers = () => {
+  // the teams in this hub (switching sets a cookie), then any other hubs listed in HUB_PEERS
+  const own = TEAMS().map((t) => ({ name: t.name, url: `/team/${t.id}`, team: t.stm || '', id: t.id }));
   try {
     const list = JSON.parse(process.env.HUB_PEERS || '[]');
-    return (Array.isArray(list) ? list : []).filter((p) => p && p.name && /^https:\/\//.test(String(p.url || ''))).map((p) => ({ name: String(p.name), url: String(p.url), team: String(p.team || '') }));
+    return own.concat((Array.isArray(list) ? list : []).filter((p) => p && p.name && /^https:\/\//.test(String(p.url || ''))).map((p) => ({ name: String(p.name), url: String(p.url), team: String(p.team || '') })));
   } catch {
-    return [];
+    return own;
   }
 };
+// Which team a request belongs to: a super admin's chosen team (cookie), else the team whose senior TM or TM signed in.
+const TEAM_COOKIE = 'hub_team';
+const cookieTeam = (req) => {
+  const m = String(req.headers.cookie || '').match(/(?:^|;\s*)hub_team=([a-z0-9-]{1,24})/);
+  return m && TEAMS().some((t) => t.id === m[1]) ? m[1] : '';
+};
+function teamOfRequest(req) {
+  if (!GATED) return cookieTeam(req) || MAIN;
+  const e = String(auth.user(req) || '').toLowerCase();
+  if (!e) return MAIN;
+  if (superAdmins().includes(e)) return cookieTeam(req) || MAIN;
+  for (const t of TEAMS()) {
+    if (t.id === MAIN) continue;
+    if (String(t.owner || '').toLowerCase() === e) return t.id;
+    if (readJson(teamFile(t), []).some((m) => String(m.email || '').toLowerCase() === e)) return t.id;
+  }
+  return MAIN;
+}
 const extraAllowed = () => (process.env.ALLOWED_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 const accessOf = (email) => Access.roleOf(email, { owner: ownerEmails(), team: team(), extra: extraAllowed() });
 const mayLogin = (email) => G.allowed(email) && accessOf(email).role !== null;
 const isOwner = (req) => !GATED || Boolean(req.user && ownerEmails().includes(req.user));
 let lastPull = 0;
+// everything after this runs as the request's team
+app.use((req, res, next) => inTeam(teamOfRequest(req), next));
+// a super admin switches team; the hub then shows that team's dashboard
+app.get('/team/:id', (req, res) => {
+  const e = String(auth.user(req) || '').toLowerCase();
+  if (GATED && !superAdmins().includes(e)) return res.redirect('/');
+  const id = TEAMS().some((t) => t.id === req.params.id) ? req.params.id : MAIN;
+  res.setHeader('Set-Cookie', `${TEAM_COOKIE}=${id}; Path=/; Max-Age=31536000; SameSite=Lax${CLOUD ? '; Secure' : ''}`);
+  res.redirect('/?from=who#/dashboard');
+});
 app.use(async (req, res, next) => {
   if (!req.path.startsWith('/api/') && !req.path.startsWith('/auth/')) return next();
   res.setHeader('Cache-Control', 'no-store');
@@ -451,7 +517,9 @@ const status = (req) => {
     userName: userName(req),
     version: VERSION,
     owner: req ? isOwner(req) : true,
-    hubName: process.env.HUB_NAME || "Roshan's team",
+    hubName: teamCfg().id === MAIN ? process.env.HUB_NAME || teamCfg().name : teamCfg().name,
+    team: teamId(),
+    fedByChrome: fedByChrome(),
     superAdmin: Boolean(req && req.user && superAdmins().includes(req.user)),
     peers: req && req.user && superAdmins().includes(req.user) ? hubPeers() : [],
     role: req ? req.role || 'owner' : 'owner',
@@ -467,8 +535,8 @@ const status = (req) => {
     fromName: sender().name,
     dataAt: A ? A.fetchedAt : null,
     dataDate: A ? A.date : null,
-    refreshError: lastRefreshError,
-    refreshing: Boolean(refreshing),
+    refreshError: refreshErrors.get(teamId()) || null,
+    refreshing: refreshing.has(teamId()),
     running,
     config: { enabled: c.enabled, talkTargetMin: c.talkTargetMin, slots: c.slots, sendIndividual: c.sendIndividual, sendTeam: c.sendTeam, last: c.last, maskPhones: Boolean(c.maskPhones) },
     log: (c.log || []).slice(0, 20).map((l) => (!req || isOwner(req) ? l : { ...l, to: undefined })),
@@ -547,7 +615,7 @@ app.get('/api/board', async (req, res) => {
   if (CLOUD) {
     // No background timer on Vercel: load today's data the first time someone opens the hub.
     const A = loadLatest();
-    if ((!A || A.date !== istNow().date) && (process.env.LIGHTHOUSE_AUTH || process.env.LIGHTHOUSE_COOKIE)) await refresh().catch(() => {});
+    if (!fedByChrome() && (!A || A.date !== istNow().date) && (process.env.LIGHTHOUSE_AUTH || process.env.LIGHTHOUSE_COOKIE)) await refresh().catch(() => {});
   }
   const b = board(req.query.slot);
   res.json({ status: status(req), tasks: M.TASKS, score: M.SCORE, board: Access.scrubBoard(b, req.role || 'owner', req.myTm) });
@@ -1085,6 +1153,68 @@ async function ptmNoteMeetings() {
   const today = istNow().date;
   return (await ptmMeetings(PtmNotes.FROM > addDays(today, -7) ? PtmNotes.FROM : addDays(today, -7), today)).filter((m) => tmOfHost(m.host));
 }
+// Chrome feed for a team the hub cannot read itself (tools/feed/feed.js runs in that senior TM's Lighthouse tab).
+// Each round the browser sends Lighthouse answers; the hub builds the team's data from them and answers with the
+// paths it still needs. When nothing is missing, the data is saved like a normal refresh.
+const FEED_ORIGIN = 'https://lighthouse.uprio.com';
+const feedRel = () => path.relative(DATA, path.join(dataDir(), 'feed-cache.json')).split(path.sep).join('/');
+app.options('/api/cron/feed', (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', FEED_ORIGIN);
+  res.setHeader('Access-Control-Allow-Methods', 'POST');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.sendStatus(204);
+});
+app.post('/api/cron/feed', express.text({ type: '*/*', limit: '4mb' }), async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', FEED_ORIGIN);
+  let b;
+  try {
+    b = JSON.parse(typeof req.body === 'string' ? req.body : '');
+  } catch {
+    return res.status(400).json({ error: 'Send JSON as text.' });
+  }
+  if (!pcKey(b.key)) return res.status(403).json({ error: 'Wrong key.' });
+  const cfg = TEAMS().find((t) => t.id === b.team && t.feed === 'browser');
+  if (!cfg) return res.status(400).json({ error: 'No such Chrome-fed team.' });
+  // the senior TM's own login must be the one sending (never another team's Lighthouse window)
+  if (cfg.owner && String(b.who || '').toLowerCase() !== String(cfg.owner).toLowerCase()) return res.status(409).json({ error: `This Chrome window is not signed in as ${cfg.owner}.` });
+  try {
+    const out = await inTeam(cfg.id, async () => {
+      const rel = feedRel();
+      const file = path.join(DATA, rel);
+      if (!b.start) await persist.ensure(rel);
+      const answers = b.start ? {} : readJson(file, {});
+      for (const [k, v] of Object.entries(b.answers || {})) if (typeof k === 'string' && k.length < 600) answers[k] = v;
+      writeJson(file, answers);
+      if (b.more) return { ok: true, held: Object.keys(answers).length };
+      const before = fs.existsSync(path.join(dataDir(), 'latest.json')) ? fs.readFileSync(path.join(dataDir(), 'latest.json')) : null;
+      feedBegin(answers);
+      let A = null;
+      let err = null;
+      try {
+        A = await fetchAll(team());
+      } catch (e) {
+        err = e;
+      }
+      const missing = feedEnd();
+      if (missing.length || !A) {
+        // not complete yet: keep the last full data
+        if (before) fs.writeFileSync(path.join(dataDir(), 'latest.json'), before);
+        if (!missing.length) throw err || new Error('The data could not be built.');
+        return { ok: true, missing };
+      }
+      refreshErrors.delete(cfg.id);
+      const c = loadConfig();
+      M.recordHistory(A.date, M.build(A, team(), c, M.slotNow(c)).rows);
+      if (A.date === istNow().date) M.ensureBaseline(A, team());
+      await persist.forget(rel);
+      return { ok: true, done: true, at: A.fetchedAt, students: Object.values(A.students || {}).reduce((n, l) => n + l.length, 0), errors: A.errors };
+    });
+    res.json(out);
+  } catch (e) {
+    res.status(502).json({ error: e.message });
+  }
+});
+
 app.post('/api/cron/ptm-notes', express.text({ type: 'text/plain', limit: '1mb' }), async (req, res) => {
   let b;
   try {
@@ -2192,33 +2322,34 @@ app.get('/api/cron/:slot', async (req, res) => {
       return res.status(500).json({ error: e.message });
     }
   }
+  // every team in turn, each in its own data and with its own mailbox
+  const out = {};
+  for (const t of TEAMS()) out[t.id] = await inTeam(t.id, () => cronSlot(slot)).catch((e) => ({ error: e.message }));
+  const main = out[MAIN] || {};
+  res.status(main.error ? 500 : 200).json({ ...main, teams: out });
+});
+async function cronSlot(slot) {
   const c = loadConfig();
   const now = istNow();
   if (slot === 'baseline') {
     const t = mins(now.time) - mins(BASELINE_AT);
-    if (t < -5 || t > 55) return res.json({ skipped: 'Not the time for the 10 AM refresh.' });
-    if (now.day === 'Sun') return res.json({ skipped: 'Sunday.' });
-    if (c.last.baseline === now.date) return res.json({ skipped: 'Already done today.' });
-    try {
-      await takeBaseline();
-      return res.json({ ok: true });
-    } catch (e) {
-      return res.status(500).json({ error: e.message });
-    }
+    if (t < -5 || t > 55) return { skipped: 'Not the time for the 10 AM refresh.' };
+    if (now.day === 'Sun') return { skipped: 'Sunday.' };
+    if (c.last.baseline === now.date) return { skipped: 'Already done today.' };
+    await takeBaseline();
+    return { ok: true };
   }
-  if (!SLOTS.includes(slot)) return res.status(404).json({ error: 'Unknown slot.' });
+  if (!SLOTS.includes(slot)) return { error: 'Unknown slot.' };
   const late = mins(now.time) - mins(DEFAULTS.slots[slot]);
-  if (late < -5 || late > 180) return res.json({ skipped: 'Not the time for this mail.' });
-  if (!c.enabled) return res.json({ skipped: 'Automatic sending is switched off.' });
-  if (now.day === 'Sun') return res.json({ skipped: 'Sunday.' });
-  if (c.last[slot] === now.date) return res.json({ skipped: 'Already sent today.' });
-  try {
-    const { entry } = await runSlot(slot);
-    res.json({ ok: entry.ok, sent: entry.sent, failed: entry.failed });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
+  if (late < -5 || late > 180) return { skipped: 'Not the time for this mail.' };
+  if (!c.enabled) return { skipped: 'Automatic sending is switched off.' };
+  if (now.day === 'Sun') return { skipped: 'Sunday.' };
+  if (c.last[slot] === now.date) return { skipped: 'Already sent today.' };
+  // a team mails only from its own mailbox
+  if (teamId() !== MAIN && !G.account()) return { skipped: `${teamCfg().owner || 'The senior TM'} has not connected the mailbox yet.` };
+  const { entry } = await runSlot(slot);
+  return { ok: entry.ok, sent: entry.sent, failed: entry.failed };
+}
 
 app.post('/api/google-client', (req, res) => {
   const id = String((req.body && req.body.id) || '').trim();
