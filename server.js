@@ -207,10 +207,12 @@ function mailer() {
 }
 
 // Sends one slot: a mail to each TM, and the team board to everyone (TMs in CC).
-async function sendSlot(slot, { test = false, names = null, includeTeam = true, includeIndividual = true } = {}) {
+async function sendSlot(slot, { test = false, testTo = '', names = null, includeTeam = true, includeIndividual = true } = {}) {
   const b = board(slot);
   if (!b) throw new Error('No Lighthouse data yet. Click Refresh first.');
-  const me = senderAddr();
+  // a test may go to another of the team's owners (a super admin), never to anyone else
+  const testAddr = test && testTo && ownerEmails().includes(String(testTo).toLowerCase()) ? String(testTo).toLowerCase() : '';
+  const me = testAddr || senderAddr();
   const viaGoogle = Boolean(G.account());
   const smtp = viaGoogle ? null : mailer();
   const tx = { sendMail: (m) => (viaGoogle ? G.send({ fromName: sender().name, ...m }) : smtp.sendMail({ from: `"${sender().name}" <${me}>`, ...m })) };
@@ -1988,6 +1990,7 @@ app.post('/api/send', async (req, res) => {
   try {
     const results = await sendSlot(slot, {
       test: Boolean(b.test),
+      testTo: req.role === 'owner' && b.test ? String(b.testTo || '') : '',
       names: Array.isArray(b.names) ? b.names : null,
       includeTeam: b.team !== false,
       includeIndividual: b.individual !== false,
