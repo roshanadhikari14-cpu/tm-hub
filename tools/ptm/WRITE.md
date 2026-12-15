@@ -11,8 +11,8 @@ Run from `C:\Users\MY PC\Lighthouse\ptm-work`.
 
 ```json
 {
-  "points": ["5 to 7 discussion points"],
-  "actions": [{ "action": "what the TM will do", "due": "15 Dec" }],
+  "points": [{ "topic": "Science mock (5 Dec)", "text": "55.5/80; most marks lost in Electricity…" }],
+  "actions": [{ "topic": "Physics revision class", "action": "what the TM will do", "due": "15 Dec" }],
   "check": ["up to 3 details the TM should confirm before sharing"],
   "stmJoined": false
 }
@@ -23,6 +23,8 @@ Run from `C:\Users\MY PC\Lighthouse\ptm-work`.
    `node tools/ptm/worker.js fail <id> "why"` instead.
 
 ## Discussion points
+- Give every point a short `topic` (2 to 5 words, e.g. "Practice sheets", "Maths mock"); it is shown in bold and
+  highlighted. `text` continues the sentence after it. Actions get a topic too.
 - What the parent raised, what the TM/STM observed (classes, practice sheets, evaluations, marks, attendance,
   behaviour), and what was agreed. One plain sentence each, most important first.
 - Say who raised it ("His mother said…", "Tutors reported…"). Use the student's first name.

@@ -104,8 +104,14 @@ const T = (hhmm) => {
 const clean = (v, n) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
 
 function compose(job, r) {
-  const points = (r.points || []).map((p) => clean(p, 400)).filter(Boolean).slice(0, 8);
-  const actions = (r.actions || []).map((a) => ({ action: clean(a.action, 300), due: clean(a.due, 40) })).filter((a) => a.action).slice(0, 3);
+  // each point and action may carry a short topic, shown bold and highlighted in the mail (marked **like this** in the text)
+  const topical = (topic, body) => {
+    const t = clean(topic, 60).replace(/\*/g, '');
+    const b = clean(body, 400).replace(/\*\*/g, '');
+    return { t, b, mail: t ? `**${t}**${/^[:,.;]/.test(b) ? '' : ': '}${b}` : b, plain: t ? `${t}${/^[:,.;]/.test(b) ? '' : ': '}${b}` : b };
+  };
+  const points = (r.points || []).map((p) => (typeof p === 'string' ? topical('', p) : topical(p && p.topic, p && p.text))).filter((p) => p.b).slice(0, 8);
+  const actions = (r.actions || []).map((a) => ({ ...topical(a.topic, a.action), due: clean(a.due, 40) })).filter((a) => a.b).slice(0, 3);
   if (points.length < 2 || !actions.length) throw new Error('report.json needs at least 2 points and 1 action.');
   const first = job.student.trim().split(/\s+/)[0];
   const subject = `PTM Discussion & Action Plan: ${job.student.replace(/\s+/g, ' ')} (${job.studentId}), ${D(job.date)}`;
@@ -122,16 +128,16 @@ function compose(job, r) {
     `Tutoring CRM: ${CRM}/students/view/${encodeURIComponent(job.studentId)}`,
     '',
     'Discussion points',
-    ...points.map((p, i) => `${i + 1}. ${p}`),
+    ...points.map((p, i) => `${i + 1}. ${p.mail}`),
     '',
     `Action plan (owner: ${job.tm})`,
-    ...actions.map((a, i) => `${i + 1}. ${a.action}${a.due ? ` Due: ${a.due}.` : ''}`),
+    ...actions.map((a, i) => `${i + 1}. ${a.mail}${a.due ? ` Due: ${a.due}.` : ''}`),
     '',
     'Regards,',
     job.tm,
     'Tutor Manager, UPRIO',
   ].join('\n');
-  const remark = [`Auto from the PTM recording${r.stmJoined === true ? ' (STM attended)' : ''}.`, 'Discussed:', ...points.map((p) => '• ' + p), `Actions (owner: ${job.tm}):`, ...actions.map((a) => `• ${a.action}${a.due ? ` (due ${a.due})` : ''}`)].join('\n').slice(0, 2000);
+  const remark = [`Auto from the PTM recording${r.stmJoined === true ? ' (STM attended)' : ''}.`, 'Discussed:', ...points.map((p) => '• ' + p.plain), `Actions (owner: ${job.tm}):`, ...actions.map((a) => `• ${a.plain}${a.due ? ` (due ${a.due})` : ''}`)].join('\n').slice(0, 2000);
   const check = (r.check || []).map((c) => clean(c, 200)).filter(Boolean).slice(0, 3);
   return { subject, text, remark, check };
 }
