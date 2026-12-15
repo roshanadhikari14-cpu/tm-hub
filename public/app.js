@@ -1700,7 +1700,35 @@ function noData() {
 // ---------- All students: details, PTMs of the last 30 days, reports ----------
 const stState = { q: '', tm: 'all', f: 'all', col: '', dir: 1, limit: 120 };
 let stRows = [];
+// Passcodes are fetched one student at a time, only when Show is pressed, and forgotten when the page is left.
+const pcCache = new Map();
+const passcodeCell = (id) => {
+  const v = pcCache.get(id);
+  const g = (parentMap[id] || [])[0];
+  const parent = g && g.phone ? `<br><small style="color:var(--ink-3)">Parent ${esc(g.phone)}</small>` : '';
+  if (v === undefined) return `<button class="btn btn-ghost pc-show" data-pc="${id}" style="padding:5px 10px;font-size:12.5px">🔑 Show</button>${parent}`;
+  if (v === null) return `<small style="color:var(--ink-3)">Not set</small>${parent}`;
+  return `<b class="pc-code">${esc(v)}</b> <button class="btn btn-ghost pc-copy" data-pc="${id}" title="Copy" style="padding:3px 8px;font-size:12px">Copy</button> <button class="btn btn-ghost pc-hide" data-pc="${id}" style="padding:3px 8px;font-size:12px">Hide</button>${parent}`;
+};
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest && e.target.closest('.pc-show, .pc-copy, .pc-hide');
+  if (!b) return;
+  const id = Number(b.dataset.pc);
+  const repaint = () => document.getElementById('stBody') && document.getElementById('stBody').dispatchEvent(new Event('repaint'));
+  if (b.classList.contains('pc-hide')) { pcCache.delete(id); repaint(); return; }
+  if (b.classList.contains('pc-copy')) { navigator.clipboard && navigator.clipboard.writeText(pcCache.get(id) || ''); toast('Passcode copied', 'ok'); return; }
+  b.disabled = true;
+  b.textContent = 'Getting…';
+  try {
+    const j = await api(`/api/student-passcode/${id}`);
+    pcCache.set(id, j.passcode || null);
+  } catch (er) {
+    toast(er.message, 'err');
+  }
+  repaint();
+});
 async function students() {
+  pcCache.clear();
   title('All students', 'Details, PTMs done in the last 30 days and saved reports');
   view.innerHTML = loader();
   let j;
@@ -1730,7 +1758,7 @@ async function students() {
       <a class="btn btn-ghost" href="/api/students.csv${owner ? '' : ''}" download>⬇ CSV</a>
     </div>
     <div class="note" style="margin:-6px 0 12px">PTMs done between ${esc(j.from)} and ${esc(j.to)}, with the parent’s time in the meeting. “Long call or PTM” is a call of 4 min 30 sec or more, or a PTM where the parent stayed over 4 minutes. ${j.error ? `<span style="color:var(--red)">PTM data could not load: ${esc(j.error)}</span>` : ''}</div>
-    <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl"><thead><tr><th class="num">#</th>${thSort('Student', 'name', stState)}${owner ? thSort('TM', 'tm', stState) : ''}<th>Parent${owner ? ' / phone' : ''}</th>${thSort('Learning', 'learn', stState)}${thSort('Last parent call', 'call', stState)}${thSort('Last long call or PTM', 'long', stState)}${thSort('PTMs done (30 days)', 'ptm', stState)}${thSort('PTM report', 'rep', stState)}</tr></thead><tbody id="stBody"></tbody></table></div><div class="actions" id="stMore" style="justify-content:center;padding:10px"></div></div>`;
+    <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl"><thead><tr><th class="num">#</th>${thSort('Student', 'name', stState)}${owner ? thSort('TM', 'tm', stState) : ''}<th>Parent${owner ? ' / phone' : ''}</th>${owner ? '<th>Student passcode</th>' : ''}${thSort('Learning', 'learn', stState)}${thSort('Last parent call', 'call', stState)}${thSort('Last long call or PTM', 'long', stState)}${thSort('PTMs done (30 days)', 'ptm', stState)}${thSort('PTM report', 'rep', stState)}</tr></thead><tbody id="stBody"></tbody></table></div><div class="actions" id="stMore" style="justify-content:center;padding:10px"></div></div>`;
   const shortDate = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   const paint = () => {
     const q = stState.q.trim().toLowerCase();
@@ -1757,13 +1785,14 @@ async function students() {
           <td><b>${lhLink(`${CRM}/students/view/${r.id}`, esc(r.name))}</b>${r.lapsed ? ' <span class="tag red">Lapsed</span>' : ''}${r.oneOnOne ? ' <span class="tag">1:1</span>' : ''}<br><small style="color:var(--ink-3)">Class ${esc(r.grade ?? '—')} · ${esc(r.school || '—')}</small></td>
           ${owner ? `<td>${esc(r.tm.split(' ')[0])}</td>` : ''}
           <td class="par-cell">${parentCell(r.id)}</td>
+          ${owner ? `<td class="pc-cell">${passcodeCell(r.id)}</td>` : ''}
           <td style="white-space:nowrap"><small style="color:var(--ink-3)">Green</small> <b>${r.greenPct ?? '—'}${typeof r.greenPct === 'number' ? '%' : ''}</b><br><small style="color:var(--ink-3)">Attendance</small> <b>${r.attPct ?? '—'}${r.attPct != null ? '%' : ''}</b></td>
           <td style="min-width:150px;white-space:nowrap">${lastCallHtml(r.lastCall)}</td>
           <td style="min-width:130px;white-space:nowrap">${longTalkHtml(r)}</td>
           <td>${ptm}</td>
           <td><button class="btn btn-ghost st-rep" data-id="${r.id}" style="padding:6px 10px;font-size:12.5px">📄 Create report</button><div style="margin-top:5px">${reps}</div></td></tr>`;
       })
-      .join('') || '<tr><td colspan="9" class="empty">No student matches</td></tr>';
+      .join('') || '<tr><td colspan="10" class="empty">No student matches</td></tr>';
     $('#stMore').innerHTML = list.length > shown.length ? `<button class="btn btn-ghost" id="stAll">Show all ${list.length}</button>` : `<span class="note">${list.length} student${list.length === 1 ? '' : 's'}</span>`;
     const all = $('#stAll');
     if (all) all.onclick = () => ((stState.limit = 9999), paint());
@@ -2071,7 +2100,7 @@ function parentCell(id) {
   if (!g) return '<span style="color:var(--ink-3)">…</span>';
   if (!g.length) return '<span style="color:var(--ink-3)">Not in Lighthouse</span>';
   return g
-    .slice(0, 2)
+    .slice(0, rnIsOwner() ? 2 : 1)
     .map((x) => `<div class="par"><b>${esc(x.name || '—')}</b>${x.relation ? ` <small style="color:var(--ink-3)">${esc(x.relation)}</small>` : ''}${x.primary ? ' <span class="tag">Primary</span>' : ''}${x.phone ? `<br>${telLink(x.phone, id)}` : ''}${x.email ? `<br>${mailLink(x.email)}` : ''}</div>`)
     .join('');
 }
@@ -3478,6 +3507,29 @@ const dAgo = (iso) => {
   const d = istDaysAgo(iso);
   return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
 };
+const recLink = (id, text) => `<a href="#" class="rec-link" data-rec="${esc(id)}" title="Opens the recording in a new tab">${text}</a>`;
+// asks for a fresh link, then opens it (a blank tab is opened first so the browser does not block it)
+async function openRecording(a) {
+  if (a.dataset.busy) return;
+  a.dataset.busy = 1;
+  const label = a.innerHTML;
+  a.textContent = 'Getting the link…';
+  const w = window.open('about:blank', '_blank');
+  if (w) w.opener = null;
+  try {
+    const j = await api(`/api/ptm/recording/${encodeURIComponent(a.dataset.rec)}`);
+    if (!j.links.length) throw new Error('The recording is not ready yet.');
+    if (w) w.location.href = j.links[0];
+    else window.open(j.links[0], '_blank', 'noopener');
+    // a meeting with several recordings shows the other parts next to the link
+    if (j.links.length > 1) a.insertAdjacentHTML('afterend', j.links.slice(1).map((u, i) => ` <a href="${esc(u)}" target="_blank" rel="noopener">Part ${i + 2} ↗</a>`).join(''));
+  } catch (e) {
+    if (w) w.close();
+    toast(e.message, 'err');
+  }
+  a.innerHTML = label;
+  delete a.dataset.busy;
+}
 const dField = (label, html, full) => `<div class="${full ? 'dfull' : ''}"><small>${esc(label)}</small><b>${html}</b></div>`;
 const dPct = (label, v) => (v == null ? '' : dField(label, `${v}%<div class="dbar"><i style="width:${Math.max(0, Math.min(100, v))}%"></i></div>`));
 const BOOKED_FROM = { student_page: 'student page', task: 'a task', tm_meetings: 'Parent Meetings page' };
@@ -3502,6 +3554,12 @@ async function openPtmPanel(meetingId) {
     <div class="drawer-body">${loader({ small: true })}</div>`;
   document.body.append(bg, dr);
   $('.drawer-x', dr).onclick = closePtmPanel;
+  dr.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-rec]');
+    if (!a) return;
+    e.preventDefault();
+    openRecording(a);
+  });
   document.addEventListener('keydown', ptmEsc);
   let j;
   try {
@@ -3519,6 +3577,7 @@ async function openPtmPanel(meetingId) {
     `<a href="${esc(j.crm)}?activeTab=concernsAndRequests" target="_blank" rel="noopener">Concerns ↗</a>`,
     s.schoolId ? `<a href="https://lighthouse.uprio.com/school-planning/v2/${esc(s.schoolId)}?grade=${esc(s.grade || '')}" target="_blank" rel="noopener">School planning ↗</a>` : '',
     `<a href="${esc(CRM)}/parent-meetings" target="_blank" rel="noopener">Parent Meetings ↗</a>`,
+    m.recording ? recLink(m.id, '▶ Recording ↗') : '',
     `<a href="#" data-report="${esc(m.studentId)}" class="rp-link">📄 Create PTM report</a>`,
   ].join('');
   $('.drawer-head', dr).insertAdjacentHTML(
@@ -3533,7 +3592,7 @@ async function openPtmPanel(meetingId) {
       ${dField('Parent time in meeting', esc(ptmParent(m)))}
       ${dField('Also in the meeting', esc(m.with.join(', ')) || '—', true)}
       ${cur.bookedAt ? dField('Booked', `${esc(dDate(cur.bookedAt))}${cur.bookedFrom ? ` from the ${esc(BOOKED_FROM[cur.bookedFrom] || cur.bookedFrom.replace(/_/g, ' '))}` : ''}`) : ''}
-      ${dField('Recording', m.recording ? 'Available in Lighthouse' : 'None')}
+      ${dField('Recording', m.recording ? `${recLink(m.id, '▶ Watch recording')} <small style="color:var(--ink-3);font-weight:500;text-transform:none;letter-spacing:0">opens in a new tab</small>` : 'None')}
       ${m.agenda ? `<div class="dfull"><small>Agenda</small><div class="dnote">${esc(m.agenda)}</div></div>` : ''}
       ${cur.cancelReason ? `<div class="dfull"><small>Cancel reason</small><div class="dnote">${esc(cur.cancelReason)}</div></div>` : ''}
     </div></div>`;
@@ -3579,7 +3638,7 @@ async function openPtmPanel(meetingId) {
       ? `<div class="dlist">${j.ptms
           .map((p) => {
             const st = { ...p, status: p.status };
-            return `<div class="it ${p.id === m.id ? 'cur' : ''}"><div class="when">${esc(dDate(p.start, { year: '2-digit' }))}<small>${esc(ptmTime(p))}</small></div><div class="what">${ptmTag(st)} <small style="color:var(--ink-3)">with ${esc(p.host)}${p.parent ? ` · parent ${esc(p.parent)}` : ''}${p.parentMinutes ? ` · ${p.parentMinutes} min` : ''}</small>${p.agenda ? `<div style="margin-top:4px">${esc(p.agenda)}</div>` : ''}</div></div>`;
+            return `<div class="it ${p.id === m.id ? 'cur' : ''}"><div class="when">${esc(dDate(p.start, { year: '2-digit' }))}<small>${esc(ptmTime(p))}</small></div><div class="what">${ptmTag(st)} <small style="color:var(--ink-3)">with ${esc(p.host)}${p.parent ? ` · parent ${esc(p.parent)}` : ''}${p.parentMinutes ? ` · ${p.parentMinutes} min` : ''}</small>${p.recording ? `<div style="margin-top:4px">${recLink(p.id, '▶ Recording')}</div>` : ''}${p.agenda ? `<div style="margin-top:4px">${esc(p.agenda)}</div>` : ''}</div></div>`;
           })
           .join('')}</div>`
       : '<p class="note" style="margin:0">No PTMs found.</p>'

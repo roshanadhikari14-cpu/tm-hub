@@ -547,3 +547,10 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 .rm-btn:hover { background: var(--mint, #e8f8ef); }
 .rm-area { width: 100%; min-width: 220px; font: inherit; font-size: 12.5px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line, #cfd8e3); resize: vertical; }
 .rm-act { display: flex; gap: 6px; margin-top: 6px; } .rm-act .btn { padding: 4px 10px; font-size: 12px; }
+
+.rec-link { color: var(--teal-3, #0f766e); font-weight: 700; text-decoration: none; }
+.rec-link:hover { text-decoration: underline; }
+.drawer-head .links a.rec-link { color: #fff; }
+
+.pc-code { font-family: ui-monospace, Consolas, monospace; letter-spacing: 0.08em; }
+.pc-cell { white-space: nowrap; }

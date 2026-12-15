@@ -8,7 +8,7 @@ require('dotenv').config({ path: ENV_FILE });
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
 const nodemailer = require('nodemailer');
-const { fetchAll, loadLatest, istDate, addDays, ptmMeetings, ptmRecordings, studentPtms, lectureIssues, trackerClasses, batchSchools } = require('./lib/lighthouse');
+const { fetchAll, loadLatest, istDate, addDays, ptmMeetings, ptmRecordings, studentPasscode, studentPtms, lectureIssues, trackerClasses, batchSchools } = require('./lib/lighthouse');
 const M = require('./lib/model');
 const { tmEmail, teamEmail, SLOT } = require('./lib/emails');
 const G = require('./lib/google');
@@ -381,7 +381,7 @@ app.use('/api/parents', (req, res, next) => {
 // Parent names for everyone allowed; numbers and e-mails for the owner only.
 const noNumbers = (list) => (list || []).map(({ name, relation, primary }) => ({ name, relation, primary, phone: '' }));
 // What a person gets of a student's parents: the owner the numbers (shortened when hiding is on), others none
-const parentsFor = (role, list) => (role !== 'owner' ? noNumbers(list) : loadConfig().maskPhones ? Parents.maskList(list) : list);
+const parentsFor = (role, list) => (role !== 'owner' ? noNumbers(list).slice(0, 1) : loadConfig().maskPhones ? Parents.maskList(list) : list);
 app.use(['/api/students.csv'], (req, res, next) => {
   if (req.role === 'owner') return next();
   if (req.role === 'tm') {
@@ -927,6 +927,37 @@ app.get('/api/ptm/student/:id', async (req, res) => {
     error = error || e.message;
   }
   res.json({ id, tm: tmName, student, tasks, ptms, parents, error, crm: link });
+});
+
+// A student's passcode, for the owner only and only when asked for that one student (the All students page has a Show button).
+app.get('/api/student-passcode/:id', async (req, res) => {
+  if (req.role !== 'owner') return res.status(403).json({ error: 'Only the owner can see passcodes.' });
+  const id = Number(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Unknown student.' });
+  try {
+    res.json({ passcode: await studentPasscode(id) });
+  } catch (e) {
+    console.log('[passcode] could not read one passcode:', e.message.split(':')[0]);
+    res.status(502).json({ error: 'Lighthouse did not give the passcode. ' + e.message });
+  }
+});
+
+// The recording of one PTM. Lighthouse's links expire quickly, so a fresh one is asked for each time it is clicked.
+// The owner may open any; a TM only the meetings they hosted; viewers none.
+app.get('/api/ptm/recording/:id', async (req, res) => {
+  const id = String(req.params.id || '');
+  const m = [...ptmRanges.values(), ptmCache].flatMap((r) => (r && r.data) || []).find((x) => String(x.id) === id);
+  if (!m || !m.slotId) return res.status(404).json({ error: 'No recording was found for this meeting.' });
+  const host = tmOfHost(m.host);
+  if (req.role !== 'owner' && !(req.role === 'tm' && host && host.name === req.myTm)) return res.status(403).json({ error: 'You can only open recordings of your own meetings.' });
+  try {
+    const r = await ptmRecordings(m.slotId);
+    if (!r.ready) return res.status(409).json({ error: 'The recording is not ready yet. Try again in a few minutes.' });
+    res.json({ links: r.links });
+  } catch (e) {
+    console.log('[ptm-recording]', e.message);
+    res.status(502).json({ error: 'Lighthouse did not give the recording link. ' + e.message });
+  }
 });
 
 // ---------- Create PTM report (4 steps, run one after another by the browser) ----------
@@ -1552,7 +1583,7 @@ app.get('/api/students.csv', async (req, res) => {
   const pct = (a, b) => (b ? Math.round((100 * a) / b) : '');
   const showParents = req.role === 'owner';
   const isTm = req.role === 'tm';
-  const head = ['TM', 'Student ID', 'Student', 'Renewed / yet to renew', ...(showParents ? ['Parent 1 name', 'Parent 1 relation', 'Parent 1 phone', 'Parent 1 email', 'Parent 2 name', 'Parent 2 relation', 'Parent 2 phone', 'Parent 2 email'] : ['Parent 1 name', 'Parent 1 relation', 'Parent 2 name', 'Parent 2 relation']), 'Class', 'School', 'Batch', '1:1', 'Subscription lapsed', 'Joined', 'Regular classes held (month)', 'Regular classes attended (month)', 'Regular attendance %', 'All classes held (month)', 'All classes attended (month)', 'Absent streak (class days)', 'Last attended', 'On holiday today', 'Green %', 'Improvement %', 'IC2 load', 'Last parent contact', 'Last long call or PTM', 'Call or PTM', 'Its length (min:sec)', 'Parent contacts (30d)', 'Next renewal date'];
+  const head = ['TM', 'Student ID', 'Student', 'Renewed / yet to renew', ...(showParents ? ['Parent 1 name', 'Parent 1 relation', 'Parent 1 phone', 'Parent 1 email', 'Parent 2 name', 'Parent 2 relation', 'Parent 2 phone', 'Parent 2 email'] : ['Parent 1 name', 'Parent 1 relation']), 'Class', 'School', 'Batch', '1:1', 'Subscription lapsed', 'Joined', 'Regular classes held (month)', 'Regular classes attended (month)', 'Regular attendance %', 'All classes held (month)', 'All classes attended (month)', 'Absent streak (class days)', 'Last attended', 'On holiday today', 'Green %', 'Improvement %', 'IC2 load', 'Last parent contact', 'Last long call or PTM', 'Call or PTM', 'Its length (min:sec)', 'Parent contacts (30d)', 'Next renewal date'];
   const lines = [head.map(q).join(',')];
   const wanted = team().filter((m) => !req.query.tm || req.query.tm === m.name);
   let P = {};
@@ -1590,7 +1621,7 @@ app.get('/api/students.csv', async (req, res) => {
     for (const s of (A.students && A.students[M.lhName(m)]) || []) {
       const a = s.att || {};
       lines.push(
-        [m.name, s.id, s.name, Renew.label(marks[String(s.id)]), ...par(s, 0), ...par(s, 1), s.grade, s.school, s.batch, s.oneOnOne ? 'Yes' : 'No', s.lapsed ? 'Yes' : 'No', day(s.joinedAt), a.regHeld ?? '', a.regAttended ?? '', a.regHeld ? pct(a.regAttended, a.regHeld) : '', a.allHeld ?? '', a.allAttended ?? '', a.streak ?? '', day(a.lastAttended), a.onHoliday ? 'Yes' : 'No', s.greenPct ?? '', s.improvementPct ?? '', s.liftLoad ?? '', day(s.lastContact), ...longCall(s.id), s.contacts30 ?? '', day(s.renewal)]
+        [m.name, s.id, s.name, Renew.label(marks[String(s.id)]), ...par(s, 0), ...(showParents ? par(s, 1) : []), s.grade, s.school, s.batch, s.oneOnOne ? 'Yes' : 'No', s.lapsed ? 'Yes' : 'No', day(s.joinedAt), a.regHeld ?? '', a.regAttended ?? '', a.regHeld ? pct(a.regAttended, a.regHeld) : '', a.allHeld ?? '', a.allAttended ?? '', a.streak ?? '', day(a.lastAttended), a.onHoliday ? 'Yes' : 'No', s.greenPct ?? '', s.improvementPct ?? '', s.liftLoad ?? '', day(s.lastContact), ...longCall(s.id), s.contacts30 ?? '', day(s.renewal)]
           .map(q)
           .join(',')
       );
