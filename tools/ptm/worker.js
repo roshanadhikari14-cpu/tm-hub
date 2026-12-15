@@ -125,7 +125,6 @@ function compose(job, r) {
     `Student: ${job.student.replace(/\s+/g, ' ')}`,
     `Student ID: ${job.studentId}`,
     ...(job.school ? [`School: ${job.school}`] : []),
-    `Tutoring CRM: ${CRM}/students/view/${encodeURIComponent(job.studentId)}`,
     '',
     'Discussion points',
     ...points.map((p, i) => `${i + 1}. ${p.mail}`),
