@@ -228,7 +228,8 @@ function dur(minutes, unit = ' min') {
 // How one task cell reads for the chosen report time.
 function cellText(t, s, slot) {
   if (slot === 'morning') {
-    if (t.kind === 'talk') return { main: dur(s.yesterday, 'm'), sub: 'yesterday' };
+    // talk time is always today's so far (yesterday's is on the TM page and in the 11 AM mail)
+    if (t.kind === 'talk') return { main: dur(s.minutes, 'm'), sub: 'today' };
     if (t.kind === 'booking') return { main: s.morning, sub: s.flagged ? `${s.flagged} waiting 5+ days` : 'to book' };
     return { main: s.pending, sub: s.flagged ? `${s.flagged} flagged` : 'pending' };
   }
@@ -1866,7 +1867,8 @@ function heatmap(b) {
           .map((r) => {
             const s = r.tasks[t.key];
             const c = cellText(t, s, b.slot);
-            return `<td class="cell ${s.status}" data-go="#/tm/${encodeURIComponent(r.name)}/${t.key}" title="${esc(STATUS_LABEL[s.status])}"><b>${esc(c.main)}</b><small>${esc(c.sub)}</small></td>`;
+            const st = t.kind === 'talk' && s.liveStatus ? s.liveStatus : s.status;
+            return `<td class="cell ${st}" data-go="#/tm/${encodeURIComponent(r.name)}/${t.key}" title="${esc(STATUS_LABEL[st])}"><b>${esc(c.main)}</b><small>${esc(c.sub)}</small></td>`;
           })
           .join('')}</tr>`
     )
@@ -1902,12 +1904,12 @@ async function dashboard() {
     .map((t, i) => {
       const all = (b.teamRows || b.rows).map((r) => r.tasks[t.key]);
       const sum = (k) => all.reduce((a, s) => a + (s[k] || 0), 0);
-      const crit = all.filter((s) => s.status === 'critical').length;
+      const crit = all.filter((s) => (t.kind === 'talk' && s.liveStatus ? s.liveStatus : s.status) === 'critical').length;
       let val, meta, p;
       if (t.kind === 'talk') {
-        const v = b.slot === 'morning' ? sum('yesterday') : sum('minutes');
+        const v = sum('minutes');
         val = v < 60 ? `<span data-count="${v}">0</span><small> min</small>` : `<span>${dur(v)}</span>`;
-        meta = b.slot === 'morning' ? 'team talk time yesterday' : 'team talk time today';
+        meta = 'team talk time today';
         p = (100 * v) / (sum('target') || 1);
       } else if (t.kind === 'booking') {
         val = `<span data-count="${sum('done')}">0</span><small> of ${sum('morning')} booked</small>`;
