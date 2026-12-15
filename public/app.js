@@ -243,6 +243,7 @@ async function load(force) {
   if (S.data && !force) return S.data;
   const j = await api(`/api/board${S.slot ? `?slot=${S.slot}` : ''}`);
   S.status = j.status;
+  paintTeam();
   S.tasks = j.tasks;
   S.score = j.score;
   S.data = j.board;
@@ -251,6 +252,52 @@ async function load(force) {
   paintChrome();
   return S.data;
 }
+// ---------- team name, and "Who's watching?" for super admins who run more than one team hub ----------
+function paintTeam() {
+  const st = S.status || {};
+  const small = document.querySelector('.brand-text small');
+  if (small && st.hubName) small.textContent = st.hubName;
+  const sw = document.getElementById('switchTeam');
+  if (sw) {
+    sw.hidden = !(st.superAdmin && (st.peers || []).length > 1);
+    sw.onclick = () => showWho(true);
+  }
+  // after sign-in a super admin picks a team once per visit; coming from the picker of another hub skips it
+  if (location.search.includes('from=who')) {
+    try { sessionStorage.setItem('whoSeen', '1'); } catch {}
+    history.replaceState(null, '', location.pathname + location.hash);
+  }
+  let seen = false;
+  try { seen = Boolean(sessionStorage.getItem('whoSeen')); } catch {}
+  if (st.superAdmin && (st.peers || []).length > 1 && !seen) showWho(false);
+}
+function showWho(fromButton) {
+  const st = S.status || {};
+  document.getElementById('who')?.remove();
+  const here = (p) => p.name === st.hubName;
+  const tile = (p) => `<button type="button" class="who-card${here(p) ? ' here' : ''}" data-url="${esc(p.url)}" data-name="${esc(p.name)}"><span class="who-av" style="background:${AVC_TEAM[[...p.name].reduce((a, c) => a + c.charCodeAt(0), 0) % AVC_TEAM.length]}">${esc(p.name.trim()[0] || '?')}</span><b>${esc(p.name)}</b><small>${esc(p.team || '')}${here(p) ? (p.team ? ' · ' : '') + 'you are here' : ''}</small></button>`;
+  const el = document.createElement('div');
+  el.id = 'who';
+  el.className = 'who';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-label', "Who's watching?");
+  el.innerHTML = `<div class="who-in"><h2>Who's watching?</h2><div class="who-row">${(st.peers || []).map(tile).join('')}</div>${fromButton ? '<button type="button" class="btn btn-ghost who-x">Cancel</button>' : ''}</div>`;
+  document.body.append(el);
+  const close = () => {
+    try { sessionStorage.setItem('whoSeen', '1'); } catch {}
+    el.remove();
+  };
+  el.querySelectorAll('.who-card').forEach((b) => (b.onclick = () => {
+    if (b.dataset.name === st.hubName) return close();
+    try { sessionStorage.setItem('whoSeen', '1'); } catch {}
+    location.href = b.dataset.url.replace(/\/+$/, '') + '/?from=who#/dashboard';
+  }));
+  const x = el.querySelector('.who-x');
+  if (x) x.onclick = close;
+  el.addEventListener('keydown', (e) => e.key === 'Escape' && fromButton && close());
+  (el.querySelector('.who-card.here') || el.querySelector('.who-card')).focus();
+}
+const AVC_TEAM = ['#2b2f8f', '#0f766e', '#c2410c', '#6d28d9', '#be185d', '#0369a1'];
 const ROLE_ROUTES = { tm: ['dashboard', 'tm', 'tasks', 'tracker', 'ptm', 'students', 'renewals', 'tutors', 'papers'], viewer: ['dashboard', 'tutors', 'papers'] };
 function roleOK(name) {
   const role = S.status && S.status.role;

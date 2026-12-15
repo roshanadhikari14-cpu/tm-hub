@@ -51,7 +51,8 @@ const writeJson = (f, v) => {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, JSON.stringify(v, null, 2));
 };
-const team = () => readJson(path.join(ROOT, 'team.json'), []);
+// Each hub (one per team) reads its own team list: TEAM_FILE, default team.json.
+const team = () => readJson(path.join(ROOT, process.env.TEAM_FILE || 'team.json'), []);
 
 const istNow = () => {
   const d = new Date();
@@ -321,11 +322,23 @@ app.use(express.json({ limit: '6mb' }));
 // ---------- Login gate and cloud storage ----------
 // On the internet every data route needs a Google login; on your own PC it does not.
 const GATED = CLOUD || Boolean(process.env.REQUIRE_LOGIN);
-const ownerEmail = () => (process.env.OWNER_EMAIL || '').trim().toLowerCase();
+// OWNER_EMAIL may list several people (first = the team's own admin, whose mailbox sends the mails).
+const ownerEmails = () => (process.env.OWNER_EMAIL || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+const ownerEmail = () => ownerEmails()[0] || '';
+// Super admins can move between the team hubs listed in HUB_PEERS ("Who's watching?").
+const superAdmins = () => (process.env.SUPER_ADMINS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+const hubPeers = () => {
+  try {
+    const list = JSON.parse(process.env.HUB_PEERS || '[]');
+    return (Array.isArray(list) ? list : []).filter((p) => p && p.name && /^https:\/\//.test(String(p.url || ''))).map((p) => ({ name: String(p.name), url: String(p.url), team: String(p.team || '') }));
+  } catch {
+    return [];
+  }
+};
 const extraAllowed = () => (process.env.ALLOWED_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-const accessOf = (email) => Access.roleOf(email, { owner: ownerEmail(), team: team(), extra: extraAllowed() });
+const accessOf = (email) => Access.roleOf(email, { owner: ownerEmails(), team: team(), extra: extraAllowed() });
 const mayLogin = (email) => G.allowed(email) && accessOf(email).role !== null;
-const isOwner = (req) => !GATED || Boolean(req.user && req.user === ownerEmail());
+const isOwner = (req) => !GATED || Boolean(req.user && ownerEmails().includes(req.user));
 let lastPull = 0;
 app.use(async (req, res, next) => {
   if (!req.path.startsWith('/api/') && !req.path.startsWith('/auth/')) return next();
@@ -438,6 +451,9 @@ const status = (req) => {
     userName: userName(req),
     version: VERSION,
     owner: req ? isOwner(req) : true,
+    hubName: process.env.HUB_NAME || "Roshan's team",
+    superAdmin: Boolean(req && req.user && superAdmins().includes(req.user)),
+    peers: req && req.user && superAdmins().includes(req.user) ? hubPeers() : [],
     role: req ? req.role || 'owner' : 'owner',
     myTm: req ? req.myTm || '' : '',
     pendingAccess: req && isOwner(req) ? Access.list().pending.length : 0,
