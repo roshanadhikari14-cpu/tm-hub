@@ -43,8 +43,8 @@ below and write only `analysis.json` in the job folder. Send nothing to anyone.
       "losses": [{ "kind": "concept", "marks": 1, "what": "Did not know the sector area formula." }],
       "answer": [{ "page": "ans-01", "box": [0.0, 0.18, 1.0, 0.32] }],
       "solution": ["Arc length: l = {θ|360} × 2πr", "Area = {θ|360} × πr² = {lr|2}", "ANS: (D) {lr|2}"],
-      "mistake": "What the student did wrong. Write \"No mistake.\" when full marks.",
-      "better": "What could have been done."
+      "mistake": "Two to four sentences: what the student wrote, what is right or missing in it, and what that cost. Write \"No mistake.\" when full marks.",
+      "better": "Two to four sentences: how to write this answer in the exam, step by step, with the key words or formula to use."
     }
   ],
   "topics": [{ "name": "Mensuration", "advice": "What to practise." }],
@@ -72,10 +72,27 @@ below and write only `analysis.json` in the job folder. Send nothing to anyone.
   describing what the diagram shows. `{a|b}` fractions work here too.
 - `box` is `[left, top, right, bottom]` as fractions of that page image. Give a little margin. Use several entries
   when an answer runs over two pages. `[]` when not attempted.
-- `solution`: one array item per handwritten line, about 60 characters at most, at most 16 lines. `{a|b}` is a
+- `solution`: the full model answer a student could copy and learn from. One array item per handwritten line, about
+  60 characters at most, at most 16 lines, and use the lines: do not stop at a bare final answer. `{a|b}` is a
   fraction, `# ` a sub-heading, `ANS: ` the final answer. Use real symbols (× ÷ √ π ² △ ∠ ⟹ ∴).
 - `figure` (optional): one inline `<svg viewBox="0 0 W H">...</svg>` using only path, line, circle, ellipse, rect,
   polyline, polygon, text and g, with plain attributes (no style, class, fill or links).
+- How detailed to be (this is what parents and TMs asked for: more than a one-line answer):
+  - **Maths and numerical questions**: every step on its own line: the formula, the substitution, the working, the units and the
+    final answer. For a multiple choice question, show the working that decides the option and say in one line why a
+    tempting wrong option fails.
+  - **Theory and science questions** (define, differentiate, explain, give reasons): write the whole answer a full-marks
+    student would write: a definition, each key point with its reason, the examples asked for, and a closing line. A
+    differentiate question gets a point for each side. Cover every part and sub-part (a, b, c) in order.
+  - The `ANS:` line is the short final answer only (for example `ANS: neutralisation; salt and water`). Do not start it with
+    (a) or (b) unless the question is multiple choice, or the report treats it as an option and moves it to the top.
+  - `mistake`: two to four sentences, up to 380 characters. Say what the student wrote (short quote or paraphrase), which
+    part is correct, which part is wrong or missing and why, and how many marks it cost. Name the exact word, step,
+    formula or sign that went wrong. Never only "wrong answer" or "did not know".
+  - `better`: two to four sentences, up to 380 characters. Give the steps to follow next time: what to write first, which
+    formula or key words earn the marks, how to check the answer, and one habit that stops the same slip. Be specific to
+    this question, not general study advice.
+  - Keep every sentence plain enough for a parent. More detail means more useful, not longer words.
 - `losses`: why marks were lost, one entry per reason. `marks` must add up to `max` minus `got`. `kind` is:
   - `concept` (conceptual gap): the idea, formula, method or proof is not understood, or the question was not attempted.
   - `silly` (silly mistake): the student knows it but misread a word, copied wrongly, mixed up a sign or option,
