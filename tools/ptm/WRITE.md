@@ -13,7 +13,8 @@ Run from `C:\Users\MY PC\Lighthouse\ptm-work`.
 {
   "points": ["5 to 7 discussion points"],
   "actions": [{ "action": "what the TM will do", "due": "15 Dec" }],
-  "check": ["up to 3 details the TM should confirm before sharing"]
+  "check": ["up to 3 details the TM should confirm before sharing"],
+  "stmJoined": false
 }
 ```
 
@@ -31,6 +32,13 @@ Run from `C:\Users\MY PC\Lighthouse\ptm-work`.
 - 2 or 3 only. Each is something the TM does (owner is always the TM), concrete and checkable: book a class,
   brief the tutor, track practice sheets weekly, book a counsellor slot, call the parent back.
 - `due` is a short date like `15 Dec`, within about 2 weeks of the meeting date, or `Ongoing`.
+
+## Who attended
+- The TM hosts. Other staff are often only invited, and Lighthouse does not record whether they joined.
+- Set `stmJoined` to true only if the transcript clearly shows a second staff member speaking (for example the TM
+  hands over to someone, or two staff voices address the parent). Otherwise false.
+- Never name staff other than the TM: anyone senior who joined is "the STM". Student ID, school and the CRM link
+  are added for you.
 
 ## Never include
 - Parent phone numbers, email addresses or home details.

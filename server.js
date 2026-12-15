@@ -1226,7 +1226,16 @@ app.post('/api/cron/ptm-notes', express.text({ type: 'text/plain', limit: '1mb' 
   try {
     if (b.action === 'list') {
       const jobs = PtmNotes.queue(await ptmNoteMeetings(), PtmNotes.load());
-      return res.json({ jobs: jobs.map((m) => ({ id: m.id, studentId: m.studentId, student: m.student, tm: tmOfHost(m.host).name, date: m.date, slot: m.slot, minutes: m.parentMinutes, agenda: m.agenda, with: m.with })) });
+      const A = loadLatest() || {};
+      const schoolOf = (id) => {
+        for (const t of team()) {
+          const s = ((A.students && A.students[M.lhName(t)]) || []).find((x) => Number(x.id) === Number(id));
+          if (s) return s.school || '';
+        }
+        return '';
+      };
+      // invitees are not listed: Lighthouse keeps no join record for them, so whether the STM joined is read from the transcript
+      return res.json({ jobs: jobs.map((m) => ({ id: m.id, studentId: m.studentId, student: m.student, school: schoolOf(m.studentId), tm: tmOfHost(m.host).name, date: m.date, slot: m.slot, minutes: m.parentMinutes, agenda: m.agenda })) });
     }
     const m = (await ptmNoteMeetings()).find((x) => x.id === String(b.id || ''));
     if (!m) return res.status(404).json({ error: 'No such PTM.' });
@@ -1251,7 +1260,7 @@ app.post('/api/cron/ptm-notes', express.text({ type: 'text/plain', limit: '1mb' 
       let mail;
       try {
         const check = (Array.isArray(b.check) ? b.check : []).map((c) => String(c).slice(0, 200)).slice(0, 3);
-        const msg = PtmNotes.mail({ tm, student: m.student, date: m.date, subject, text, check, sender: sender() });
+        const msg = PtmNotes.mail({ tm, student: m.student, studentId: m.studentId, date: m.date, subject, text, check, sender: sender() });
         if (!msg.to) throw new Error('The TM has no mail address in the team list.');
         await sendCc(msg);
         mail = { sent: true, to: msg.to, at: new Date().toISOString() };

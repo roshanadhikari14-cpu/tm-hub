@@ -13,6 +13,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const WORK = path.join(ROOT, '..', 'ptm-work');
 const HUB = 'https://tm-task-mailer.vercel.app';
 const PER_RUN = 2;
+const CRM = 'https://lighthouse.uprio.com/tutoring-crm';
 
 const key = () => fs.readFileSync(path.join(ROOT, 'tools', 'vantage', '.key'), 'utf8').trim();
 async function hub(body, ms = 120000) {
@@ -106,14 +107,19 @@ function compose(job, r) {
   const points = (r.points || []).map((p) => clean(p, 400)).filter(Boolean).slice(0, 8);
   const actions = (r.actions || []).map((a) => ({ action: clean(a.action, 300), due: clean(a.due, 40) })).filter((a) => a.action).slice(0, 3);
   if (points.length < 2 || !actions.length) throw new Error('report.json needs at least 2 points and 1 action.');
-  const first = job.student.split(' ')[0];
-  const subject = `PTM Discussion & Action Plan: ${job.student}, ${D(job.date)}`;
+  const first = job.student.trim().split(/\s+/)[0];
+  const subject = `PTM Discussion & Action Plan: ${job.student.replace(/\s+/g, ' ')} (${job.studentId}), ${D(job.date)}`;
   const text = [
     `Subject: ${subject}`,
     '',
     'Hi Team,',
     '',
-    `Sharing the summary of ${first}'s PTM held on ${D(job.date)}${job.slot ? ` (${T(job.slot)})` : ''}.${(job.with || []).length ? ` ${job.with.join(', ')} also attended.` : ''}`,
+    `Sharing the summary of ${first}'s PTM held on ${D(job.date)}${job.slot ? ` (${T(job.slot)})` : ''}.${r.stmJoined === true ? ' The STM also attended.' : ''}`,
+    '',
+    `Student: ${job.student.replace(/\s+/g, ' ')}`,
+    `Student ID: ${job.studentId}`,
+    ...(job.school ? [`School: ${job.school}`] : []),
+    `Tutoring CRM: ${CRM}/students/view/${encodeURIComponent(job.studentId)}`,
     '',
     'Discussion points',
     ...points.map((p, i) => `${i + 1}. ${p}`),
@@ -125,7 +131,7 @@ function compose(job, r) {
     job.tm,
     'Tutor Manager, UPRIO',
   ].join('\n');
-  const remark = ['Auto from the PTM recording.', 'Discussed:', ...points.map((p) => '• ' + p), `Actions (owner: ${job.tm}):`, ...actions.map((a) => `• ${a.action}${a.due ? ` (due ${a.due})` : ''}`)].join('\n').slice(0, 2000);
+  const remark = [`Auto from the PTM recording${r.stmJoined === true ? ' (STM attended)' : ''}.`, 'Discussed:', ...points.map((p) => '• ' + p), `Actions (owner: ${job.tm}):`, ...actions.map((a) => `• ${a.action}${a.due ? ` (due ${a.due})` : ''}`)].join('\n').slice(0, 2000);
   const check = (r.check || []).map((c) => clean(c, 200)).filter(Boolean).slice(0, 3);
   return { subject, text, remark, check };
 }
