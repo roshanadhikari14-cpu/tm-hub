@@ -1748,6 +1748,8 @@ async function route(keepScroll) {
     return;
   }
   $$('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.route === (name === 'tm' ? 'team' : name)));
+  // the 11 AM / 5 PM / 8 PM switch belongs to the Daily Task Reports page only
+  document.getElementById('slotSeg').style.display = name === 'reports' ? '' : 'none';
   if (token !== navToken) return;
   rnLoadMarks();
   try {
