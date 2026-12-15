@@ -929,11 +929,20 @@ app.get('/api/ptm/student/:id', async (req, res) => {
   res.json({ id, tm: tmName, student, tasks, ptms, parents, error, crm: link });
 });
 
-// A student's passcode, for the owner only and only when asked for that one student (the All students page has a Show button).
+// A student's passcode, only when asked for that one student (the All students page has a Show button).
+// The owner may open any; a TM only the students on their own list; viewers none.
 app.get('/api/student-passcode/:id', async (req, res) => {
-  if (req.role !== 'owner') return res.status(403).json({ error: 'Only the owner can see passcodes.' });
   const id = Number(req.params.id);
   if (!id) return res.status(400).json({ error: 'Unknown student.' });
+  if (req.role !== 'owner') {
+    let mine = false;
+    if (req.role === 'tm' && req.myTm) {
+      const A = loadLatest() || {};
+      const tmLh = (team().find((m) => m.name === req.myTm) || {}).lighthouseName || req.myTm;
+      mine = ((A.students || {})[tmLh] || []).some((s) => Number(s.id) === id);
+    }
+    if (!mine) return res.status(403).json({ error: 'You can only see passcodes of your own students.' });
+  }
   try {
     res.json({ passcode: await studentPasscode(id) });
   } catch (e) {
