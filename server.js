@@ -1158,7 +1158,7 @@ async function ptmNoteMeetings() {
 // paths it still needs. When nothing is missing, the data is saved like a normal refresh.
 const FEED_ORIGIN = 'https://lighthouse.uprio.com';
 // the raw Lighthouse fields slimStudent reads (kept under their own names, as it runs again when the data is built)
-const STUDENT_KEYS = [...new Set([...slimStudent.toString().matchAll(/s\.(\w+)/g)].map((m) => m[1]))];
+const STUDENT_KEYS = [...new Set([...slimStudent.toString().matchAll(/bs\.(\w+)/g)].map((m) => m[1]))];
 const rawStudent = (st) => Object.fromEntries(STUDENT_KEYS.filter((k) => st && st[k] !== undefined).map((k) => [k, st[k]]));
 const feedRel = () => path.relative(DATA, path.join(dataDir(), 'feed-cache.json')).split(path.sep).join('/');
 app.options('/api/cron/feed', (req, res) => {
