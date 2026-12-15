@@ -299,10 +299,7 @@ function showWho(fromButton) {
 }
 const AVC_TEAM = ['#2b2f8f', '#0f766e', '#c2410c', '#6d28d9', '#be185d', '#0369a1'];
 const ROLE_ROUTES = { tm: ['dashboard', 'tm', 'tasks', 'tracker', 'ptm', 'students', 'renewals', 'tutors', 'papers'], viewer: ['dashboard', 'tutors', 'papers'] };
-// Vantage lists (renewals, tutors) are read from the owner's own Vantage login, so only the main team has them
-const MAIN_ONLY = ['renewals', 'tutors'];
 function roleOK(name) {
-  if (S.status && S.status.team && S.status.team !== 'main' && MAIN_ONLY.includes(name)) return false;
   const role = S.status && S.status.role;
   return !role || role === 'owner' || (ROLE_ROUTES[role] || []).includes(name);
 }
@@ -1709,7 +1706,10 @@ function tkDraw(j) {
 const routes = { dashboard, team, tm, tasks, tracker, ptm, students, renewals, tutors, papers: papersPage, reports, schedule, settings };
 let navToken = 0;
 async function route(keepScroll) {
-  if (!keepScroll) pcCache.clear(); // shown passcodes are forgotten when you move to another page
+  if (!keepScroll) {
+    pcCache.clear(); // passcodes are read again for each page
+    loadPasscodes();
+  }
   const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
   const name = routes[parts[0]] ? parts[0] : 'dashboard';
   const token = ++navToken;
@@ -1751,15 +1751,23 @@ function noData() {
 // ---------- All students: details, PTMs of the last 30 days, reports ----------
 const stState = { q: '', tm: 'all', f: 'all', col: '', dir: 1, limit: 120 };
 let stRows = [];
-// Passcodes are fetched one student at a time, only when Show is pressed, and forgotten when the page is left.
+// Passcodes: the ones saved at the last refresh are shown at once (only those this person may see); a student
+// with none saved yet has a Show button that asks Lighthouse for that one.
 const pcCache = new Map();
+async function loadPasscodes() {
+  try {
+    const j = await api('/api/passcodes');
+    for (const [id, code] of Object.entries(j.codes || {})) pcCache.set(Number(id), code);
+    ['stBody', 'stuBody'].forEach((x) => document.getElementById(x) && document.getElementById(x).dispatchEvent(new Event('repaint')));
+  } catch {}
+}
 const passcodeCell = (id) => {
   const v = pcCache.get(id);
   const g = (parentMap[id] || [])[0];
   const parent = g && g.phone ? `<br><small style="color:var(--ink-3)">Parent ${esc(g.phone)}</small>` : '';
   if (v === undefined) return `<button class="btn btn-ghost pc-show" data-pc="${id}" style="padding:5px 10px;font-size:12.5px">🔑 Show</button>${parent}`;
   if (v === null) return `<small style="color:var(--ink-3)">Not set</small>${parent}`;
-  return `<b class="pc-code">${esc(v)}</b> <button class="btn btn-ghost pc-copy" data-pc="${id}" title="Copy" style="padding:3px 8px;font-size:12px">Copy</button> <button class="btn btn-ghost pc-hide" data-pc="${id}" style="padding:3px 8px;font-size:12px">Hide</button>${parent}`;
+  return `<b class="pc-code">${esc(v)}</b> <button class="btn btn-ghost pc-copy" data-pc="${id}" title="Copy" style="padding:3px 8px;font-size:12px">Copy</button>${parent}`;
 };
 document.addEventListener('click', async (e) => {
   const b = e.target.closest && e.target.closest('.pc-show, .pc-copy, .pc-hide');
@@ -1780,6 +1788,7 @@ document.addEventListener('click', async (e) => {
 });
 async function students() {
   pcCache.clear();
+  loadPasscodes();
   title('All students', 'Details, PTMs done in the last 30 days and saved reports');
   view.innerHTML = loader();
   let j;

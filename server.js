@@ -8,7 +8,7 @@ require('dotenv').config({ path: ENV_FILE });
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
 const nodemailer = require('nodemailer');
-const { fetchAll, feedBegin, feedEnd, slimStudent, loadLatest, istDate, addDays, ptmMeetings, ptmRecordings, studentPasscode, studentPtms, lectureIssues, trackerClasses, batchSchools } = require('./lib/lighthouse');
+const { fetchAll, feedBegin, feedEnd, slimStudent, loadPasscodes, loadLatest, istDate, addDays, ptmMeetings, ptmRecordings, studentPasscode, studentPtms, lectureIssues, trackerClasses, batchSchools } = require('./lib/lighthouse');
 const M = require('./lib/model');
 const { tmEmail, teamEmail, SLOT } = require('./lib/emails');
 const G = require('./lib/google');
@@ -1009,18 +1009,27 @@ app.get('/api/ptm/student/:id', async (req, res) => {
 
 // A student's passcode, only when asked for that one student (the All students page has a Show button).
 // The owner may open any; a TM only the students on their own list; viewers none.
+// the students whose passcodes this person may see: the owner all of the team's, a TM their own, others none
+function passcodeIds(req) {
+  const A = loadLatest() || {};
+  if (req.role === 'owner') return new Set(Object.values(A.students || {}).flat().map((s) => Number(s.id)));
+  if (req.role !== 'tm' || !req.myTm) return new Set();
+  const tmLh = (team().find((m) => m.name === req.myTm) || {}).lighthouseName || req.myTm;
+  return new Set(((A.students || {})[tmLh] || []).map((s) => Number(s.id)));
+}
+// Every passcode this person may see, as saved by the last refresh (the pages show them without a click)
+app.get('/api/passcodes', (req, res) => {
+  const ids = passcodeIds(req);
+  if (!ids.size) return res.json({ codes: {} });
+  const all = loadPasscodes();
+  res.json({ codes: Object.fromEntries(Object.entries(all).filter(([id]) => ids.has(Number(id)))) });
+});
 app.get('/api/student-passcode/:id', async (req, res) => {
   const id = Number(req.params.id);
   if (!id) return res.status(400).json({ error: 'Unknown student.' });
-  if (req.role !== 'owner') {
-    let mine = false;
-    if (req.role === 'tm' && req.myTm) {
-      const A = loadLatest() || {};
-      const tmLh = (team().find((m) => m.name === req.myTm) || {}).lighthouseName || req.myTm;
-      mine = ((A.students || {})[tmLh] || []).some((s) => Number(s.id) === id);
-    }
-    if (!mine) return res.status(403).json({ error: 'You can only see passcodes of your own students.' });
-  }
+  if (!passcodeIds(req).has(id)) return res.status(403).json({ error: 'You can only see passcodes of your own students.' });
+  const saved = loadPasscodes()[id];
+  if (saved) return res.json({ passcode: saved });
   try {
     res.json({ passcode: await studentPasscode(id) });
   } catch (e) {
@@ -1060,8 +1069,8 @@ const reportStep = (fn) => async (req, res) => {
 app.post('/api/ptm-report/gather', reportStep((b) => PR.gather(b.studentId, loadLatest(), b.window)));
 app.post('/api/ptm-report/read', reportStep((b) => PR.read(b.item, b.kind, b.tag)));
 app.post('/api/ptm-report/write', reportStep((b) => PR.write(b.ctx, b.monthlyText, b.candidates || [], b.month, b.chapters || [])));
-const REPORTS = path.join(DATA, 'reports');
-const repIndex = () => readJson(path.join(REPORTS, 'index.json'), {});
+const REPORTS_DIR = () => path.join(dataDir(), 'reports');
+const repIndex = () => readJson(path.join(REPORTS_DIR(), 'index.json'), {});
 const studentAllowed = (req, studentId) => {
   if (req.role === 'owner') return true;
   if (req.role !== 'tm') return false;
@@ -1076,14 +1085,14 @@ app.post('/api/ptm-report/publish', async (req, res) => {
     // keep a copy in the platform, newest first, five per student
     const sid = String((b.ctx && b.ctx.student && b.ctx.student.id) || '');
     if (sid && out.pdf) {
-      fs.mkdirSync(REPORTS, { recursive: true });
+      fs.mkdirSync(REPORTS_DIR(), { recursive: true });
       const idx = repIndex();
       const id = `${sid}-${Date.now()}`;
-      fs.writeFileSync(path.join(REPORTS, id + '.pdf'), Buffer.from(out.pdf, 'base64'));
+      fs.writeFileSync(path.join(REPORTS_DIR(), id + '.pdf'), Buffer.from(out.pdf, 'base64'));
       const list = [{ id, name: out.name, month: b.month, window: (b.ctx && b.ctx.window) || '30', at: new Date().toISOString(), by: req.user || 'this PC', bytes: out.bytes }, ...(idx[sid] || [])];
       for (const old of list.slice(5)) await persist.forget('reports/' + old.id + '.pdf').catch(() => {});
       idx[sid] = list.slice(0, 5);
-      writeJson(path.join(REPORTS, 'index.json'), idx);
+      writeJson(path.join(REPORTS_DIR(), 'index.json'), idx);
       out.saved = { id, url: '/api/reports/file/' + id };
     }
     res.json(out);
@@ -1097,7 +1106,7 @@ app.get('/api/reports/file/:id', async (req, res) => {
   const sid = id.split('-')[0];
   const rec = (repIndex()[sid] || []).find((r) => r.id === id);
   if (!rec || !studentAllowed(req, sid)) return res.status(404).json({ error: 'Report not found.' });
-  const f = path.join(REPORTS, id + '.pdf');
+  const f = path.join(REPORTS_DIR(), id + '.pdf');
   try {
     await persist.ensure('reports/' + id + '.pdf'); // report PDFs are downloaded only when opened
   } catch (e) {
@@ -1332,8 +1341,11 @@ app.post('/api/cron/ptm-notes', express.text({ type: 'text/plain', limit: '1mb' 
 });
 
 // Renewals: the Vantage "Renewal Discussion" list (snapshot). A TM sees only their own students.
-const RENEWALS_FILE = path.join(DATA, 'renewal-list.json');
+const RENEWALS_FILE = () => path.join(dataDir(), 'renewal-list.json');
 const loadRenewals = Renew.load;
+// A Vantage push says which team it is for ("main" when it does not); the rows' senior TM must match that team.
+const pushTeam = (b) => TEAMS().find((t) => t.id === (b.team || MAIN)) || null;
+const pushStm = (cfg) => (cfg.id === MAIN ? process.env.RENEWALS_STM || 'Roshan' : String(cfg.stm || cfg.name).split(' ')[0]);
 // the list's TM names, as the hub spells them
 function renewalTm() {
   const tms = team();
@@ -1462,15 +1474,20 @@ app.post('/api/cron/renewals-push', express.text({ type: '*/*', limit: '8mb' }),
   if (!b.key || keyHash(b.key) !== saved.hash) return res.status(403).json({ error: 'Wrong key.' });
   const rows = Array.isArray(b.rows) ? b.rows : [];
   if (!rows.length || !rows.every((r) => r && r.id && r.name)) return res.status(400).json({ error: 'No usable rows.' });
-  const wrongTeam = otherTeam(rows, process.env.RENEWALS_STM || 'Roshan');
+  const cfg = pushTeam(b);
+  if (!cfg) return res.status(400).json({ error: 'No such team.' });
+  const wrongTeam = otherTeam(rows, pushStm(cfg));
   if (wrongTeam) return res.status(409).json({ error: wrongTeam });
+  inTeam(cfg.id, () => saveRenewalPush(b, rows, res));
+});
+function saveRenewalPush(b, rows, res) {
   const prev = loadRenewals();
   const before = prev && prev.rows ? prev.rows.length : 0;
   if (before && rows.length < before * 0.7) return res.status(409).json({ error: `Only ${rows.length} rows against ${before} before. Kept the old list.` });
-  fs.mkdirSync(DATA, { recursive: true });
-  fs.writeFileSync(RENEWALS_FILE, JSON.stringify({ at: new Date().toISOString(), source: b.source || 'Vantage · Renewal Discussion', rows }));
-  res.json({ ok: true, count: rows.length });
-});
+  fs.mkdirSync(dataDir(), { recursive: true });
+  fs.writeFileSync(RENEWALS_FILE(), JSON.stringify({ at: new Date().toISOString(), source: b.source || 'Vantage · Renewal Discussion', rows }));
+  res.json({ ok: true, count: rows.length, team: teamId() });
+}
 // Everything the owner would want to look up if the hub is down, for the daily copy on the owner's laptop
 // (tools/backup/backup.js). Same private key as the Vantage push; POST only, so the key is never in an address.
 app.post('/api/cron/backup', express.text({ type: '*/*', limit: '10kb' }), async (req, res) => {
@@ -1535,15 +1552,15 @@ app.post('/api/renewals/import', (req, res) => {
   const b = req.body || {};
   if (!Array.isArray(b.rows) || !b.rows.length || !b.rows.every((r) => r && r.id && r.name)) return res.status(400).json({ error: 'Send {rows:[{id,name,...}]}.' });
   fs.mkdirSync(DATA, { recursive: true });
-  fs.writeFileSync(RENEWALS_FILE, JSON.stringify({ at: new Date().toISOString(), source: b.source || 'Uploaded', rows: b.rows }));
+  fs.writeFileSync(RENEWALS_FILE(), JSON.stringify({ at: new Date().toISOString(), source: b.source || 'Uploaded', rows: b.rows }));
   res.json({ ok: true, count: b.rows.length });
 });
 
 // Tutor Management: the Vantage "Tutor Master Dashboard" list. Owner and TMs can read it (no student data in it); only the owner loads it.
 const TUTORS_SEED = path.join(ROOT, 'seed', 'tutors.json');
-const TUTORS_FILE = path.join(DATA, 'tutors.json');
+const TUTORS_FILE = () => path.join(dataDir(), 'tutors.json');
 function loadTutors() {
-  for (const p of [TUTORS_FILE, TUTORS_SEED]) {
+  for (const p of teamId() === MAIN ? [TUTORS_FILE(), TUTORS_SEED] : [TUTORS_FILE()]) {
     try {
       return JSON.parse(fs.readFileSync(p, 'utf8'));
     } catch {}
@@ -1571,7 +1588,7 @@ app.post('/api/tutors/import', (req, res) => {
   const b = req.body || {};
   if (!goodTutors(b.rows)) return res.status(400).json({ error: 'Send {rows:[{id,name,...}]}.' });
   fs.mkdirSync(DATA, { recursive: true });
-  fs.writeFileSync(TUTORS_FILE, JSON.stringify({ at: new Date().toISOString(), source: b.source || 'Uploaded', rows: b.rows }));
+  fs.writeFileSync(TUTORS_FILE(), JSON.stringify({ at: new Date().toISOString(), source: b.source || 'Uploaded', rows: b.rows }));
   res.json({ ok: true, count: b.rows.length });
 });
 // Twice a week a signed-in browser reads the Vantage dashboard and pushes it here with the same private key as the renewals.
@@ -1590,13 +1607,27 @@ app.post('/api/cron/tutors-push', express.text({ type: '*/*', limit: '8mb' }), (
   }
   if (!b.key || keyHash(b.key) !== saved.hash) return res.status(403).json({ error: 'Wrong key.' });
   if (!goodTutors(b.rows)) return res.status(400).json({ error: 'No usable rows.' });
+  // Vantage exports every senior TM's tutors: the main team keeps the whole list, any other team its own tutors
+  const others = TEAMS().filter((t) => t.id !== MAIN).map((t) => {
+    const want = pushStm(t).toLowerCase();
+    const rows = b.rows.filter((r) => String(r.stm || '').toLowerCase().includes(want));
+    return rows.length ? inTeam(t.id, () => saveTutorPush({ ...b, rows }, null)) : null;
+  });
+  inTeam(MAIN, () => saveTutorPush(b, res, others.filter(Boolean)));
+});
+// saves one team's tutors; with no res it only answers what happened (for the other teams' copies)
+function saveTutorPush(b, res, others) {
   const prev = loadTutors();
   const before = prev && prev.rows ? prev.rows.length : 0;
-  if (before && b.rows.length < before * 0.7) return res.status(409).json({ error: `Only ${b.rows.length} rows against ${before} before. Kept the old list.` });
-  fs.mkdirSync(DATA, { recursive: true });
-  fs.writeFileSync(TUTORS_FILE, JSON.stringify({ at: new Date().toISOString(), source: b.source || 'Vantage · Tutor Master Dashboard', rows: b.rows }));
-  res.json({ ok: true, count: b.rows.length });
-});
+  if (before && b.rows.length < before * 0.7) {
+    const error = `Only ${b.rows.length} rows against ${before} before. Kept the old list.`;
+    return res ? res.status(409).json({ error }) : { team: teamId(), error };
+  }
+  fs.mkdirSync(dataDir(), { recursive: true });
+  fs.writeFileSync(TUTORS_FILE(), JSON.stringify({ at: new Date().toISOString(), source: b.source || 'Vantage · Tutor Master Dashboard', rows: b.rows }));
+  if (!res) return { team: teamId(), count: b.rows.length };
+  res.json({ ok: true, count: b.rows.length, team: teamId(), teams: others || [] });
+}
 
 // Last connected parent calls, read live (the pages draw first and fill this in a moment later)
 app.get('/api/last-calls', async (req, res) => {
