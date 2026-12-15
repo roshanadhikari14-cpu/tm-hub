@@ -1231,6 +1231,14 @@ app.post('/api/cron/feed', express.text({ type: '*/*', limit: '4mb' }), async (r
   }
 });
 
+function ptmSchoolOf(id) {
+  const A = loadLatest() || {};
+  for (const t of team()) {
+    const s = ((A.students && A.students[M.lhName(t)]) || []).find((x) => Number(x.id) === Number(id));
+    if (s) return s.school || '';
+  }
+  return '';
+}
 app.post('/api/cron/ptm-notes', express.text({ type: 'text/plain', limit: '1mb' }), async (req, res) => {
   let b;
   try {
@@ -1242,16 +1250,8 @@ app.post('/api/cron/ptm-notes', express.text({ type: 'text/plain', limit: '1mb' 
   try {
     if (b.action === 'list') {
       const jobs = PtmNotes.queue(await ptmNoteMeetings(), PtmNotes.load());
-      const A = loadLatest() || {};
-      const schoolOf = (id) => {
-        for (const t of team()) {
-          const s = ((A.students && A.students[M.lhName(t)]) || []).find((x) => Number(x.id) === Number(id));
-          if (s) return s.school || '';
-        }
-        return '';
-      };
       // invitees are not listed: Lighthouse keeps no join record for them, so whether the STM joined is read from the transcript
-      return res.json({ jobs: jobs.map((m) => ({ id: m.id, studentId: m.studentId, student: m.student, school: schoolOf(m.studentId), tm: tmOfHost(m.host).name, date: m.date, slot: m.slot, minutes: m.parentMinutes, agenda: m.agenda })) });
+      return res.json({ jobs: jobs.map((m) => ({ id: m.id, studentId: m.studentId, student: m.student, school: ptmSchoolOf(m.studentId), tm: tmOfHost(m.host).name, date: m.date, slot: m.slot, minutes: m.parentMinutes, agenda: m.agenda })) });
     }
     const m = (await ptmNoteMeetings()).find((x) => x.id === String(b.id || ''));
     if (!m) return res.status(404).json({ error: 'No such PTM.' });
@@ -1261,6 +1261,41 @@ app.post('/api/cron/ptm-notes', express.text({ type: 'text/plain', limit: '1mb' 
       return res.json({ links: r.links });
     }
     const note = PtmNotes.load()[m.id];
+    if (b.action === 'info') {
+      return res.json({ id: m.id, studentId: m.studentId, student: m.student, school: ptmSchoolOf(m.studentId), tm: tmOfHost(m.host).name, date: m.date, slot: m.slot, minutes: m.parentMinutes, agenda: m.agenda });
+    }
+    // a corrected report for a PTM already done: mailed again to the TM with the STM in CC; the remark is replaced
+    // only while it is still the automatic one. Each correction (its "fix" id) is sent once.
+    if (b.action === 'resend') {
+      if (!note || note.status !== 'done') return res.status(409).json({ error: 'Only a finished PTM report can be corrected.' });
+      const fix = String(b.fix || '').slice(0, 40);
+      if (!fix) return res.status(400).json({ error: 'Give the correction an id.' });
+      const prev = (note.resent || []).find((x) => x.fix === fix);
+      if (prev) return res.json({ ok: true, mail: prev.mail, again: true });
+      const remark = String(b.remark || '').trim().slice(0, 2000);
+      const text = String(b.text || '').trim().slice(0, 12000);
+      if (!remark || !text) return res.status(400).json({ error: 'The report is empty.' });
+      const tm = tmOfHost(m.host);
+      const cur = Remarks.load()[m.id];
+      const auto = !cur || cur.by === 'Auto (PTM recording)';
+      if (auto) Remarks.set(m.id, remark, 'Auto (PTM recording)', { student: m.student, tm: tm.name });
+      PtmNotes.update(m.id, (n) => Object.assign(n, { resent: [...(n.resent || []), { fix, at: new Date().toISOString(), mail: { sent: false, error: 'sending' } }] }));
+      await persist.push(); // recorded before sending, so a repeated call can never send it twice
+      let mail;
+      try {
+        const check = (Array.isArray(b.check) ? b.check : []).map((c) => String(c).slice(0, 200)).slice(0, 3);
+        const stm = String(ownerEmail() || senderAddr() || '').trim().toLowerCase();
+        const msg = PtmNotes.mail({ tm, student: m.student, studentId: m.studentId, date: m.date, subject: String(b.subject || '').slice(0, 200), text, check, sender: sender(), corrected: true });
+        if (!msg.to) throw new Error('The TM has no mail address in the team list.');
+        if (stm && stm !== msg.to) msg.cc = [stm];
+        await sendCc(msg);
+        mail = { sent: true, to: msg.to, cc: msg.cc, at: new Date().toISOString() };
+      } catch (e) {
+        mail = { sent: false, error: String(e.message || e).slice(0, 200) };
+      }
+      PtmNotes.update(m.id, (n) => Object.assign(n, { resent: (n.resent || []).map((x) => (x.fix === fix ? { ...x, mail } : x)) }));
+      return res.json({ ok: true, mail, remarkReplaced: auto });
+    }
     if (b.action === 'done') {
       if (note && note.status === 'done') return res.json({ ok: true, mail: note.mail || null }); // sent again after a lost reply
       const remark = String(b.remark || '').trim().slice(0, 2000);
