@@ -1,0 +1,157 @@
+// Automatic PTM reports, the part that runs on the owner's PC (see lib/ptmNotes.js for the hub side).
+//   node tools/ptm/worker.js prepare        download + transcribe finished PTMs (no Claude; the watcher runs this)
+//   node tools/ptm/worker.js next           show the next transcribed PTM to write up
+//   node tools/ptm/worker.js done <id>      send report.json back: saved as the remark, mailed to the TM
+//   node tools/ptm/worker.js fail <id> "why"
+// Recordings and transcripts live in ../ptm-work (outside the repository) and are deleted once a PTM is done.
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
+const { Readable } = require('stream');
+
+const ROOT = path.join(__dirname, '..', '..');
+const WORK = path.join(ROOT, '..', 'ptm-work');
+const HUB = 'https://tm-task-mailer.vercel.app';
+const PER_RUN = 2;
+
+const key = () => fs.readFileSync(path.join(ROOT, 'tools', 'vantage', '.key'), 'utf8').trim();
+async function hub(body, ms = 120000) {
+  const res = await fetch(HUB + '/api/cron/ptm-notes', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ key: key(), ...body }), signal: AbortSignal.timeout(ms) });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(j.error || 'Hub: HTTP ' + res.status), { status: res.status });
+  return j;
+}
+const dirOf = (id) => {
+  if (!/^[\w-]{6,80}$/.test(String(id || ''))) throw new Error('Bad PTM id.');
+  return path.join(WORK, id);
+};
+const readJob = (id) => JSON.parse(fs.readFileSync(path.join(dirOf(id), 'job.json'), 'utf8'));
+const held = () => {
+  const f = path.join(WORK, 'hold.json');
+  return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : [];
+};
+
+async function download(url, file) {
+  const r = await fetch(url, { signal: AbortSignal.timeout(20 * 60000) });
+  if (!r.ok) throw new Error('Recording download: HTTP ' + r.status);
+  await new Promise((ok, bad) => Readable.fromWeb(r.body).pipe(fs.createWriteStream(file)).on('finish', ok).on('error', bad));
+}
+
+function transcribe(video, out) {
+  const run = spawnSync('python', [path.join(__dirname, 'tx.py'), video, out], { encoding: 'utf8', timeout: 60 * 60000, windowsHide: true });
+  if (run.status !== 0) throw new Error('Transcription failed: ' + String(run.stderr || run.error || '').trim().slice(-300));
+}
+
+// downloads and transcribes up to PER_RUN waiting PTMs; returns how many are ready to write up
+async function prepare() {
+  fs.mkdirSync(WORK, { recursive: true });
+  const ready = () => fs.readdirSync(WORK).filter((d) => fs.existsSync(path.join(WORK, d, '.ready'))).length;
+  const { jobs } = await hub({ action: 'list' });
+  const skip = held();
+  let n = 0;
+  for (const job of jobs) {
+    if (n >= PER_RUN || skip.includes(job.id)) continue;
+    const dir = dirOf(job.id);
+    if (fs.existsSync(path.join(dir, '.ready'))) continue;
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir, { recursive: true });
+    n++;
+    try {
+      const { links } = await hub({ action: 'recordings', id: job.id });
+      const parts = [];
+      for (let i = 0; i < links.length; i++) {
+        const video = path.join(dir, `part-${i + 1}.mp4`);
+        await download(links[i], video);
+        const txt = path.join(dir, `part-${i + 1}.txt`);
+        transcribe(video, txt);
+        fs.rmSync(video, { force: true });
+        const body = fs.readFileSync(txt, 'utf8').trim();
+        if (body) parts.push(`--- Recording part ${i + 1} ---\n${body}`);
+        fs.rmSync(txt, { force: true });
+      }
+      if (!parts.length) throw new Error('The recording has no speech in it.');
+      fs.writeFileSync(path.join(dir, 'transcript.txt'), parts.join('\n\n'));
+      fs.writeFileSync(path.join(dir, 'job.json'), JSON.stringify(job, null, 1));
+      fs.writeFileSync(path.join(dir, '.ready'), '');
+      console.log(`Ready: ${job.student} (${job.tm}, ${job.date})`);
+    } catch (e) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      if (e.status === 409) {
+        console.log(`Not ready yet: ${job.student}`);
+        continue;
+      }
+      await hub({ action: 'fail', id: job.id, note: e.message }).catch(() => {});
+      console.log(`Failed: ${job.student}: ${e.message}`);
+    }
+  }
+  return ready();
+}
+
+function next() {
+  if (!fs.existsSync(WORK)) return console.log('NOTHING waiting.');
+  const id = fs.readdirSync(WORK).find((d) => fs.existsSync(path.join(WORK, d, '.ready')));
+  if (!id) return console.log('NOTHING waiting.');
+  const job = readJob(id);
+  console.log(JSON.stringify({ ...job, transcript: path.join(WORK, id, 'transcript.txt'), write: path.join(WORK, id, 'report.json') }, null, 1));
+}
+
+const D = (iso) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const T = (hhmm) => {
+  const [h, m] = String(hhmm || '').split(':').map(Number);
+  return Number.isFinite(h) ? `${((h + 11) % 12) + 1}:${String(m || 0).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` : '';
+};
+const clean = (v, n) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
+
+function compose(job, r) {
+  const points = (r.points || []).map((p) => clean(p, 400)).filter(Boolean).slice(0, 8);
+  const actions = (r.actions || []).map((a) => ({ action: clean(a.action, 300), due: clean(a.due, 40) })).filter((a) => a.action).slice(0, 3);
+  if (points.length < 2 || !actions.length) throw new Error('report.json needs at least 2 points and 1 action.');
+  const first = job.student.split(' ')[0];
+  const subject = `PTM Discussion & Action Plan: ${job.student}, ${D(job.date)}`;
+  const text = [
+    `Subject: ${subject}`,
+    '',
+    'Hi Team,',
+    '',
+    `Sharing the summary of ${first}'s PTM held on ${D(job.date)}${job.slot ? ` (${T(job.slot)})` : ''}.${(job.with || []).length ? ` ${job.with.join(', ')} also attended.` : ''}`,
+    '',
+    'Discussion points',
+    ...points.map((p, i) => `${i + 1}. ${p}`),
+    '',
+    `Action plan (owner: ${job.tm})`,
+    ...actions.map((a, i) => `${i + 1}. ${a.action}${a.due ? ` Due: ${a.due}.` : ''}`),
+    '',
+    'Regards,',
+    job.tm,
+    'Tutor Manager, UPRIO',
+  ].join('\n');
+  const remark = ['Auto from the PTM recording.', 'Discussed:', ...points.map((p) => '• ' + p), `Actions (owner: ${job.tm}):`, ...actions.map((a) => `• ${a.action}${a.due ? ` (due ${a.due})` : ''}`)].join('\n').slice(0, 2000);
+  const check = (r.check || []).map((c) => clean(c, 200)).filter(Boolean).slice(0, 3);
+  return { subject, text, remark, check };
+}
+
+async function done(id) {
+  const dir = dirOf(id);
+  const job = readJob(id);
+  const r = JSON.parse(fs.readFileSync(path.join(dir, 'report.json'), 'utf8'));
+  const out = await hub({ action: 'done', id, ...compose(job, r) });
+  fs.rmSync(dir, { recursive: true, force: true });
+  console.log(`Done: ${job.student}. ${out.mail && out.mail.sent ? 'Mailed to ' + out.mail.to : 'Mail NOT sent: ' + ((out.mail && out.mail.error) || 'unknown')}.${out.remarkKept ? ' The TM had already written a remark, so it was kept.' : ' Saved as the remark.'}`);
+}
+
+async function fail(id, why) {
+  const out = await hub({ action: 'fail', id, note: why || 'Could not be written up.' });
+  fs.rmSync(dirOf(id), { recursive: true, force: true });
+  console.log(`Marked failed (${out.tries} tries${out.givenUp ? ', given up' : ''}).`);
+}
+
+module.exports = { prepare, compose, WORK };
+
+if (require.main === module) {
+  const [cmd, id, ...rest] = process.argv.slice(2);
+  const run = cmd === 'prepare' ? prepare().then((n) => console.log(`${n} ready to write up.`)) : cmd === 'next' ? Promise.resolve(next()) : cmd === 'done' ? done(id) : cmd === 'fail' ? fail(id, rest.join(' ')) : Promise.resolve(console.log('Use: prepare | next | done <id> | fail <id> "why"'));
+  run.catch((e) => {
+    console.error(e.message);
+    process.exit(1);
+  });
+}

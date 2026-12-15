@@ -78,19 +78,50 @@ async function freshenDashboard() {
   }
 }
 
+// ---------- automatic PTM reports (tools/ptm) ----------
+// Switched on only while ../ptm-work/.on exists. Downloading and transcribing need no Claude; Claude is started
+// only to write up transcripts that are ready.
+const PTM = require('../ptm/worker');
+const PTM_ON = path.join(PTM.WORK, '.on');
+const PTM_ARGS = CLAUDE_ARGS.map((a) => (a.startsWith('Bash(node ../tm-hub/tools/papers/worker.js') ? 'Bash(node ../tm-hub/tools/ptm/worker.js:*)' : a));
+function ptmPrompt() {
+  const guide = fs
+    .readFileSync(path.join(__dirname, '..', 'ptm', 'WRITE.md'), 'utf8')
+    .replace(/Run from `[^`]*`\./, 'You are already in the working folder.')
+    .replace(/node tools\/ptm\/worker\.js/g, 'node ../tm-hub/tools/ptm/worker.js');
+  return `Write the waiting PTM reports for the TM hub, following the guide below (at most 3).
+Run each worker command on its own, exactly as written: no "cd", pipes or chained commands.
+If the first command prints "NOTHING waiting.", reply with one line and stop.
+Never type or print any key or password. Do not edit code, send mail yourself or open websites.
+End with one short line per PTM: done or failed.
+
+${guide}`;
+}
+async function ptmRun() {
+  if (!fs.existsSync(PTM_ON)) return;
+  const ready = await PTM.prepare();
+  if (!ready) return;
+  log(`PTM: ${ready} transcript(s) ready, starting Claude`);
+  const run = spawnSync(claudeExe(), PTM_ARGS, { cwd: PTM.WORK, input: ptmPrompt(), encoding: 'utf8', timeout: RUN_LIMIT, windowsHide: true, maxBuffer: 20 * 1024 * 1024 });
+  log(`PTM: Claude ended (${run.status}): ${String(run.stdout || run.stderr || run.error || '').trim().slice(-800)}`);
+  if (run.status !== 0) fs.writeFileSync(PAUSE, 'Claude failed, trying again in 30 minutes');
+}
+
 async function main() {
   fs.mkdirSync(WORK, { recursive: true });
   await freshenDashboard();
   if (busy()) return;
   const n = await waiting();
-  if (!n) return;
   fs.writeFileSync(LOCK, String(process.pid));
   try {
-    log(`${n} waiting, starting Claude`);
-    const run = runClaude(prompt());
-    log(`Claude ended (${run.status}): ${String(run.stdout || run.stderr || run.error || '').trim().slice(-800)}`);
-    if (run.status === 0) fs.rmSync(PAUSE, { force: true });
-    else fs.writeFileSync(PAUSE, 'Claude failed, trying again in 30 minutes');
+    if (n) {
+      log(`${n} waiting, starting Claude`);
+      const run = runClaude(prompt());
+      log(`Claude ended (${run.status}): ${String(run.stdout || run.stderr || run.error || '').trim().slice(-800)}`);
+      if (run.status === 0) fs.rmSync(PAUSE, { force: true });
+      else return fs.writeFileSync(PAUSE, 'Claude failed, trying again in 30 minutes');
+    }
+    await ptmRun().catch((e) => log('PTM: ' + e.message));
   } finally {
     fs.rmSync(LOCK, { force: true });
   }

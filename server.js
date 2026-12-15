@@ -8,7 +8,7 @@ require('dotenv').config({ path: ENV_FILE });
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
 const nodemailer = require('nodemailer');
-const { fetchAll, loadLatest, istDate, addDays, ptmMeetings, studentPtms, lectureIssues, trackerClasses, batchSchools } = require('./lib/lighthouse');
+const { fetchAll, loadLatest, istDate, addDays, ptmMeetings, ptmRecordings, studentPtms, lectureIssues, trackerClasses, batchSchools } = require('./lib/lighthouse');
 const M = require('./lib/model');
 const { tmEmail, teamEmail, SLOT } = require('./lib/emails');
 const G = require('./lib/google');
@@ -1018,6 +1018,77 @@ require('./lib/paperRoutes')(app, {
     await sendCc(m);
     return [m.to, ...m.cc];
   },
+});
+
+// Automatic PTM reports (lib/ptmNotes.js): the owner's PC asks for finished PTMs with a recording, transcribes them,
+// and sends back the report; the hub saves it as the remark and mails it to the meeting's TM from the owner's mailbox.
+const PtmNotes = require('./lib/ptmNotes');
+const pcKey = (key) => {
+  try {
+    return Boolean(key) && keyHash(key) === JSON.parse(fs.readFileSync(RENEWAL_KEY_FILE, 'utf8')).hash;
+  } catch {
+    return false;
+  }
+};
+const tmOfHost = (host) => team().find((x) => [x.name, x.lighthouseName, x.oldName].some((n) => n && n.toLowerCase() === String(host || '').toLowerCase())) || null;
+async function ptmNoteMeetings() {
+  const today = istNow().date;
+  return (await ptmMeetings(PtmNotes.FROM > addDays(today, -7) ? PtmNotes.FROM : addDays(today, -7), today)).filter((m) => tmOfHost(m.host));
+}
+app.post('/api/cron/ptm-notes', express.text({ type: 'text/plain', limit: '1mb' }), async (req, res) => {
+  let b;
+  try {
+    b = JSON.parse(typeof req.body === 'string' ? req.body : '');
+  } catch {
+    return res.status(400).json({ error: 'Send JSON as text.' });
+  }
+  if (!pcKey(b.key)) return res.status(403).json({ error: 'Wrong key.' });
+  try {
+    if (b.action === 'list') {
+      const jobs = PtmNotes.queue(await ptmNoteMeetings(), PtmNotes.load());
+      return res.json({ jobs: jobs.map((m) => ({ id: m.id, studentId: m.studentId, student: m.student, tm: tmOfHost(m.host).name, date: m.date, slot: m.slot, minutes: m.parentMinutes, agenda: m.agenda, with: m.with })) });
+    }
+    const m = (await ptmNoteMeetings()).find((x) => x.id === String(b.id || ''));
+    if (!m) return res.status(404).json({ error: 'No such PTM.' });
+    if (b.action === 'recordings') {
+      const r = await ptmRecordings(m.slotId);
+      if (!r.ready) return res.status(409).json({ error: 'The recording is not ready yet.' });
+      return res.json({ links: r.links });
+    }
+    const note = PtmNotes.load()[m.id];
+    if (b.action === 'done') {
+      if (note && note.status === 'done') return res.json({ ok: true, mail: note.mail || null }); // sent again after a lost reply
+      const remark = String(b.remark || '').trim().slice(0, 2000);
+      const text = String(b.text || '').trim().slice(0, 12000);
+      const subject = String(b.subject || '').trim().slice(0, 200) || `PTM Discussion & Action Plan: ${m.student}, ${m.date}`;
+      if (!remark || !text) return res.status(400).json({ error: 'The report is empty.' });
+      const tm = tmOfHost(m.host);
+      // a remark the TM wrote by hand is kept; the automatic one only fills an empty slot
+      const had = Remarks.load()[m.id];
+      if (!had) Remarks.set(m.id, remark, 'Auto (PTM recording)', { student: m.student, tm: tm.name });
+      PtmNotes.update(m.id, (n) => Object.assign(n, { status: 'done', at: new Date().toISOString(), student: m.student, tm: tm.name }));
+      await persist.push(); // saved as done before sending, so a repeated call can never send it twice
+      let mail;
+      try {
+        const check = (Array.isArray(b.check) ? b.check : []).map((c) => String(c).slice(0, 200)).slice(0, 3);
+        const msg = PtmNotes.mail({ tm, student: m.student, date: m.date, subject, text, check, sender: sender() });
+        if (!msg.to) throw new Error('The TM has no mail address in the team list.');
+        await sendCc(msg);
+        mail = { sent: true, to: msg.to, at: new Date().toISOString() };
+      } catch (e) {
+        mail = { sent: false, error: String(e.message || e).slice(0, 200) };
+      }
+      PtmNotes.update(m.id, (n) => Object.assign(n, { mail, remarkKept: Boolean(had) }));
+      return res.json({ ok: true, mail, remarkKept: Boolean(had) });
+    }
+    if (b.action === 'fail') {
+      const n = PtmNotes.update(m.id, (x) => Object.assign(x, { tries: (x.tries || 0) + 1, note: String(b.note || '').slice(0, 300), at: new Date().toISOString() }));
+      return res.json({ ok: true, tries: n.tries, givenUp: n.tries >= PtmNotes.MAX_TRIES });
+    }
+    res.status(400).json({ error: 'Unknown action.' });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
 });
 
 // Renewals: the Vantage "Renewal Discussion" list (snapshot). A TM sees only their own students.
