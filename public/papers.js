@@ -4,6 +4,8 @@ const paState = { qp: [], ans: [], busy: false, jobs: [], part: 0, students: [] 
 let paTimer = null;
 const PA_STATUS = { waiting: ['amber', 'Waiting for the office PC'], working: ['', 'Being analysed'], ready: ['ok', 'Report ready'], failed: ['red', 'Could not analyse'] };
 const paOpen = () => location.hash.startsWith('#/papers');
+// members from other teams: their students are not in the hub, so they type the student's details
+const paMember = () => Boolean(S.status && S.status.role === 'viewer');
 const paWhen = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
 const paSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
 
@@ -83,8 +85,11 @@ function paAdd(kind, list) {
 
 async function paSend() {
   if (paState.busy) return;
-  const id = (($('#paStudent').value || '').match(/\(ID (\d+)\)/) || [])[1];
-  if (!id) return toast('Choose a student from the list', 'err');
+  const member = paMember();
+  const id = member ? '' : (($('#paStudent').value || '').match(/\(ID (\d+)\)/) || [])[1];
+  if (member && !$('#paName').value.trim()) return toast("Write the student's name", 'err');
+  if (member && !(Number($('#paGrade').value) >= 1 && Number($('#paGrade').value) <= 12)) return toast('Write the class, 1 to 12', 'err');
+  if (!member && !id) return toast('Choose a student from the list', 'err');
   if (!$('#paTest').value.trim()) return toast('Write which test this is', 'err');
   if (!paState.qp.length) return toast('Add the question paper', 'err');
   if (!paState.ans.length) return toast('Add the answer sheet', 'err');
@@ -94,7 +99,7 @@ async function paSend() {
   btn.disabled = true;
   let job = null;
   try {
-    job = await api('/api/papers', { body: { studentId: Number(id), subject: $('#paSubject').value, test: $('#paTest').value, files: files.map(([kind, f]) => ({ kind, name: f.name, size: f.size })) } });
+    job = await api('/api/papers', { body: { ...(member ? { studentName: $('#paName').value, grade: $('#paGrade').value, studentId: $('#paSid').value } : { studentId: Number(id) }), subject: $('#paSubject').value, test: $('#paTest').value, files: files.map(([kind, f]) => ({ kind, name: f.name, size: f.size })) } });
     const total = job.files.reduce((t, f) => t + f.parts, 0);
     let sent = 0;
     for (const [n, [, file]] of files.entries()) {
@@ -113,7 +118,8 @@ async function paSend() {
     paState.ans = [];
     paFiles('qp');
     paFiles('ans');
-    $('#paStudent').value = '';
+    if (member) ['#paName', '#paGrade', '#paSid'].forEach((k) => ($(k).value = ''));
+    else $('#paStudent').value = '';
     $('#paTest').value = '';
     toast('Uploaded. The report will appear below once the office PC has made it.', 'ok');
     await paLoad();
@@ -159,7 +165,7 @@ function paPaint() {
     .map((j) => {
       const [cls, label] = PA_STATUS[j.status] || ['', j.status];
       const score = j.report ? ` <b>${j.report.score}/${j.report.max}</b>${j.report.estimated ? ' <small>estimated</small>' : ''}` : '';
-      return `<tr><td><b>${esc(j.student)}</b><br><small>${j.grade ? 'Class ' + esc(j.grade) : ''}</small></td><td>${esc(j.subject)}<br><small>${esc(j.test)}</small></td>${owner ? `<td>${esc((j.tm || '').split(' ')[0])}</td>` : ''}
+      return `<tr><td><b>${esc(j.student)}</b><br><small>${j.grade ? 'Class ' + esc(j.grade) : ''}</small></td><td>${esc(j.subject)}<br><small>${esc(j.test)}</small></td>${owner ? `<td>${j.tm ? esc(j.tm.split(' ')[0]) : `<small>${esc(String(j.by || '').split('@')[0])}</small>`}</td>` : ''}
 <td style="white-space:nowrap">${paWhen(j.at)}</td><td><span class="tag pa-st ${cls}">${j.status === 'waiting' || j.status === 'working' ? '<span class="pa-spin"></span>' : ''}${label}</span>${score}${paProgress(j.status)}${j.mail ? (j.mail.sent ? `<br><small class="pa-when">Mailed to ${esc(j.mail.to.map((e) => e.split('@')[0].split('.')[0]).join(', '))}</small>` : `<br><small class="pa-note">Mail not sent: ${esc(j.mail.error)}</small>`) : ''}${j.note ? `<br><small class="pa-note">${esc(j.note)}</small>` : ''}</td>
 <td class="pa-acts">${j.status === 'ready' ? `<a class="btn btn-primary" href="/api/papers/${j.id}/report" target="_blank" rel="noopener">Open</a><a class="btn btn-ghost" href="/api/papers/${j.id}/report?dl=1">Download</a>` : ''}${j.status === 'failed' ? `<button class="btn btn-ghost" data-retry="${j.id}">Try again</button>` : ''}<button class="btn btn-ghost" data-del="${j.id}" title="Delete" aria-label="Delete this analysis">✕</button></td></tr>`;
     })
@@ -181,15 +187,19 @@ function paDrop(kind, label, hint) {
 async function papersPage() {
   title('Paper Analysis', 'Upload a question paper and the answer sheet, get a report to explain to the parent');
   const owner = !S.status || !S.status.role || S.status.role === 'owner';
+  const member = paMember();
+  const who = member
+    ? `<div class="pa-member"><label>Student name<input id="paName" maxlength="80" placeholder="e.g. Aarav Sharma"></label><label>Class<input id="paGrade" inputmode="numeric" maxlength="2" placeholder="8"></label><label>Lighthouse ID <small>(optional)</small><input id="paSid" inputmode="numeric" maxlength="8" placeholder="55814"></label></div>`
+    : `<div class="pa-student"><label for="paStudent">Student</label><input id="paStudent" placeholder="Type a name and pick it" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="paSug" aria-autocomplete="list"><ul id="paSug" role="listbox" hidden></ul></div>`;
   view.innerHTML = `
 <div class="card pa-new">
   <div class="pa-fields">
-    <div class="pa-student"><label for="paStudent">Student</label><input id="paStudent" placeholder="Type a name and pick it" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="paSug" aria-autocomplete="list"><ul id="paSug" role="listbox" hidden></ul></div>
+    ${who}
     <label>Subject<select id="paSubject" class="sel">${['Maths', 'Science', 'English', 'Social Science', 'Hindi'].map((s) => `<option>${s}</option>`).join('')}</select></label>
     <label>Test<input id="paTest" maxlength="80" placeholder="e.g. Unit Test III"></label>
   </div>
   <div class="pa-drops">${paDrop('qp', '1. Question paper', 'One PDF, or photos in page order')}${paDrop('ans', '2. Answer sheet', 'The checked sheet: one PDF, or photos in page order')}</div>
-  <div class="pa-go"><button class="btn btn-primary" id="paGo">Analyse</button><p class="note">The office PC makes the report, checking every 5 minutes from 10 AM to 9 PM, Monday to Saturday. It is then mailed to the TM and STM, and the question paper and answer sheet are deleted. Please read a report before sharing it with a parent.</p></div>
+  <div class="pa-go"><button class="btn btn-primary" id="paGo">Analyse</button><p class="note">The office PC makes the report, checking every 5 minutes from 10 AM to 9 PM, Monday to Saturday. It is then mailed to ${member ? 'you, with Roshan in CC' : 'the TM and STM'}, and the question paper and answer sheet are deleted. Please read a report before sharing it with a parent.</p></div>
 </div>
 <div class="toolbar"><div class="search"><input id="paQ" placeholder="Search reports by student or test…" autocomplete="off"></div></div>
 <div class="card" style="padding:0"><div class="table-wrap"><table class="tbl"><thead><tr><th>Student</th><th>Test</th>${owner ? '<th>TM</th>' : ''}<th>Uploaded</th><th>Status</th><th></th></tr></thead><tbody id="paBody"><tr><td colspan="6" class="pa-empty"><span class="pa-spin big"></span>Loading reports…</td></tr></tbody></table></div></div>`;
@@ -237,8 +247,8 @@ async function papersPage() {
       toast(err.message, 'err');
     }
   };
-  paSearch();
-  cachedApi('/api/students-all', 600000)
+  if (!member) paSearch();
+  if (!member) cachedApi('/api/students-all', 600000)
     .then((j) => {
       paState.students = j.rows || [];
       const input = $('#paStudent');

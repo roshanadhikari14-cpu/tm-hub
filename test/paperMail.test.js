@@ -19,3 +19,8 @@ test('without a known TM it goes to the STM only; a very large report is linked,
   assert.match(m.html, /too large to attach/);
   assert.equal(Mail.build({ ...job, tm: 'x' }, Buffer.from('x'), { ...opts, stm: '' }), null);
 });
+test('a member’s upload (no TM) goes to the member, with the STM in CC', () => {
+  const m = Mail.build({ ...job, tm: '', by: 'Sakshi.Kumari@example.com' }, Buffer.from('%PDF x'), opts);
+  assert.deepStrictEqual([m.to, m.cc], ['sakshi.kumari@example.com', ['stm@example.com']]);
+  assert.match(m.html, /Hi Sakshi,/);
+});

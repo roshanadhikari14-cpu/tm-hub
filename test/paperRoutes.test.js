@@ -19,6 +19,7 @@ test('upload, analyse and open a report; a TM never sees another TM’s student'
   app.use((req, res, next) => {
     req.role = req.headers['x-role'] || 'owner';
     req.myTm = req.headers['x-tm'] || '';
+    req.user = req.headers['x-user'] || '';
     next();
   });
   routes(app, {
@@ -70,7 +71,9 @@ test('upload, analyse and open a report; a TM never sees another TM’s student'
   assert.equal(fs.existsSync(path.join(DATA, 'papers', id, 'u1-0')), false);
   assert.equal((await (await call('GET', '/api/papers', null, tmA)).json()).jobs[0].status, 'ready');
   assert.deepStrictEqual((await (await call('GET', '/api/papers', null, tmB)).json()).jobs, []);
-  assert.equal((await call('GET', '/api/papers', null, { 'x-role': 'viewer' })).status, 403);
+  assert.deepStrictEqual((await (await call('GET', '/api/papers', null, { 'x-role': 'viewer', 'x-user': 'm1@example.com' })).json()).jobs, []); // members see only their own
+  assert.equal((await call('GET', '/api/papers', null, { 'x-role': 'nobody' })).status, 403);
+  assert.equal((await call('GET', `/api/papers/${id}/report`, null, { 'x-role': 'viewer', 'x-user': 'm1@example.com' })).status, 404);
   assert.equal((await call('GET', `/api/papers/${id}/report`, null, tmB)).status, 404);
   assert.equal(await (await call('GET', `/api/papers/${id}/report`, null, tmA)).text(), report.toString());
   // a corrected report takes the old one's place, and nobody is mailed again
@@ -88,4 +91,33 @@ test('upload, analyse and open a report; a TM never sees another TM’s student'
   assert.equal((await call('DELETE', `/api/papers/${id}`, null, tmA)).status, 200);
   assert.equal(fs.existsSync(path.join(DATA, 'papers', id, 'r1-0')), false);
   assert.deepStrictEqual((await (await call('GET', '/api/papers')).json()).jobs, []);
+});
+
+test('a member from another team types the student, and sees only their own uploads', async (t) => {
+  fs.mkdirSync(DATA, { recursive: true });
+  t.after(() => fs.rmSync(DATA, { recursive: true, force: true }));
+  const app = express();
+  app.use(express.json());
+  app.use((req, res, next) => {
+    req.role = req.headers['x-role'] || 'owner';
+    req.myTm = '';
+    req.user = req.headers['x-user'] || '';
+    next();
+  });
+  routes(app, { studentAllowed: () => false, findStudent: () => null, pcKeyOk: () => false, ownerName: () => 'Owner', notify: async () => [] });
+  const server = app.listen(0);
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (body, user) => fetch(base + '/api/papers', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-role': 'viewer', 'x-user': user }, body: JSON.stringify(body) });
+  const files = [{ kind: 'qp', name: 'q.pdf', size: 10 }, { kind: 'ans', name: 'a.pdf', size: 10 }];
+  assert.equal((await post({ studentName: '', grade: '8', files }, 'm1@example.com')).status, 400);
+  assert.equal((await post({ studentName: 'Made Up', grade: '15', files }, 'm1@example.com')).status, 400);
+  const r = await post({ studentName: 'Made Up', grade: '8', studentId: 'ID 55814', subject: 'Science', test: 'UT', files }, 'M1@example.com');
+  assert.equal(r.status, 200);
+  const { id } = await r.json();
+  const job = require('../lib/papers').load().find((j) => j.id === id);
+  assert.deepStrictEqual([job.student, job.grade, job.studentId, job.tm, job.by], ['Made Up', '8', 55814, '', 'M1@example.com']);
+  const put = (user) => fetch(`${base}/api/papers/${id}/file/0/part/0`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream', 'x-role': 'viewer', 'x-user': user }, body: Buffer.from('%PDF-1.7 x') });
+  assert.equal((await put('m2@example.com')).status, 404); // another member cannot touch it
+  assert.equal((await put('m1@example.com')).status, 200);
 });
