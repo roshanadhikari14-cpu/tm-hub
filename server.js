@@ -382,14 +382,8 @@ app.use('/api/parents', (req, res, next) => {
 const noNumbers = (list) => (list || []).map(({ name, relation, primary }) => ({ name, relation, primary, phone: '' }));
 // What a person gets of a student's parents: the owner the numbers (shortened when hiding is on), others none
 const parentsFor = (role, list) => (role !== 'owner' ? noNumbers(list).slice(0, 1) : loadConfig().maskPhones ? Parents.maskList(list) : list);
-app.use(['/api/students.csv'], (req, res, next) => {
-  if (req.role === 'owner') return next();
-  if (req.role === 'tm') {
-    req.query = { ...req.query, tm: req.myTm };
-    return next();
-  }
-  res.status(403).json({ error: 'Not allowed.' });
-});
+// The students + parents CSV holds every family's contact details: the owner only.
+app.use(['/api/students.csv'], (req, res, next) => (req.role === 'owner' ? next() : res.status(403).json({ error: 'Only the owner can download this.' })));
 app.use('/api/ptm-report', (req, res, next) => (req.role === 'viewer' ? res.status(403).json({ error: 'Not allowed.' }) : next()));
 app.use(express.static(path.join(ROOT, 'public')));
 

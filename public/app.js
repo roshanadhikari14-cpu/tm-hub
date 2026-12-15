@@ -1659,6 +1659,7 @@ function tkDraw(j) {
 const routes = { dashboard, team, tm, tasks, tracker, ptm, students, renewals, tutors, papers: papersPage, reports, schedule, settings };
 let navToken = 0;
 async function route(keepScroll) {
+  if (!keepScroll) pcCache.clear(); // shown passcodes are forgotten when you move to another page
   const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
   const name = routes[parts[0]] ? parts[0] : 'dashboard';
   const token = ++navToken;
@@ -1714,7 +1715,7 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest && e.target.closest('.pc-show, .pc-copy, .pc-hide');
   if (!b) return;
   const id = Number(b.dataset.pc);
-  const repaint = () => document.getElementById('stBody') && document.getElementById('stBody').dispatchEvent(new Event('repaint'));
+  const repaint = () => ['stBody', 'stuBody'].forEach((id) => document.getElementById(id) && document.getElementById(id).dispatchEvent(new Event('repaint')));
   if (b.classList.contains('pc-hide')) { pcCache.delete(id); repaint(); return; }
   if (b.classList.contains('pc-copy')) { navigator.clipboard && navigator.clipboard.writeText(pcCache.get(id) || ''); toast('Passcode copied', 'ok'); return; }
   b.disabled = true;
@@ -1759,8 +1760,8 @@ async function students() {
           <select class="sel" id="stWin" title="How far back to read"><option value="30">Last 30 days</option><option value="60">Last 60 days</option><option value="all">Since joining</option></select>
         </div>
         <div class="st-right-row">
-          <a class="btn btn-ghost" href="https://coach.uprio.com/login" target="_blank" rel="noopener noreferrer" title="Opens the student and coach login in a new tab">Student portal ↗</a>
-          <a class="btn btn-ghost" href="/api/students.csv" download>⬇ CSV</a>
+          <a class="btn btn-ghost st-portal" href="https://coach.uprio.com/login" target="_blank" rel="noopener noreferrer" title="Opens the student and coach login in a new tab">🎓 Student portal ↗</a>
+          ${owner ? '<a class="btn btn-ghost" href="/api/students.csv" download>⬇ CSV</a>' : ''}
         </div>
       </div>
     </div>
@@ -2019,7 +2020,7 @@ async function team() {
       <div class="chipset" id="tmChips">${chips.map(([k, l, n]) => `<button class="fchip ${teamState.filter === k ? 'on' : ''}" data-f="${k}">${l}<span>${n}</span></button>`).join('')}</div>
       <select class="sel" id="tmSort"><option value="score">Sort: Score</option><option value="open">Sort: Open items</option><option value="talk">Sort: Talk time</option><option value="proc">Sort: Maths TM process</option><option value="name">Sort: Name</option></select>
       <div class="seg2" id="tmMode"><button data-m="cards" class="${teamState.mode === 'cards' ? 'on' : ''}" title="Cards">▦ Cards</button><button data-m="rank" class="${teamState.mode === 'rank' ? 'on' : ''}" title="Leaderboard">☰ Ranking</button></div>
-      <span style="flex:1"></span><a class="btn btn-ghost" href="/api/students.csv" download>⬇ All students + parents (CSV)</a>
+      <span style="flex:1"></span>${rnIsOwner() ? '<a class="btn btn-ghost" href="/api/students.csv" download>⬇ All students + parents (CSV)</a>' : ''}
     </div>
     <div id="tmGrid"></div>`;
   $('#tmSort').value = teamState.sort;
@@ -2149,6 +2150,7 @@ function studentRows(students) {
         return `<tr class="${nc || (a && a.streak >= 3) || (typeof s.greenPct === 'number' && s.greenPct < 40) ? 'flag' : ''}"><td class="num">${i + 1}</td>
           <td><b>${lhLink(`${CRM}/students/view/${s.id}`, esc(s.name))}</b>${s.lapsed ? ' <span class="tag red">Lapsed</span>' : ''}${s.oneOnOne ? ' <span class="tag">1:1</span>' : ''}</td>
           ${isOwnerUI() ? `<td class="par-cell" data-par="${s.id}">${parentCell(s.id)}</td>` : ''}
+          <td class="pc-cell">${passcodeCell(s.id)}</td>
           <td class="num">${esc(s.grade ?? '—')}</td>
           <td>${lhLink(s.schoolId ? `https://lighthouse.uprio.com/school-planning/v2/${s.schoolId}?grade=${encodeURIComponent(s.grade ?? '')}` : '', esc(s.school || '—'))}<br><small style="color:var(--ink-3)">${esc((s.batch || '').split('|')[0])}</small></td>
           <td style="white-space:nowrap">${attCell}</td><td style="white-space:nowrap">${absCell}</td>
@@ -2236,17 +2238,18 @@ async function tm([name, focus]) {
         <div class="toolbar"><div class="search"><input id="stuQ" placeholder="Search ${j.students.length} students by name, student ID, school or batch"></div>
           <select class="sel" id="stuF"><option value="all">All students</option><option value="low">Green below 60%</option><option value="nc15">Not contacted 15+ days</option><option value="absent">Absent 3+ class days</option><option value="lowatt">Regular attendance below 70%</option><option value="one">1:1 students</option><option value="lapsed">Subscription lapsed</option></select>
           <span class="note" id="stuN"></span>
-          <a class="btn btn-ghost" href="/api/students.csv?tm=${encodeURIComponent(r.name)}" download>⬇ Download CSV</a></div>
-        <div class="table-wrap" style="max-height:70vh;overflow:auto"><table class="tbl"><thead><tr><th class="num">#</th><th class="sort asc" data-s="name">Student</th>${isOwnerUI() ? '<th>Parent / phone</th>' : ''}<th class="sort num" data-s="grade">Class</th><th>School / batch</th><th class="sort" data-s="att">Regular attendance<br><small style="font-weight:500">${esc(monthLabel)}</small></th><th class="sort" data-s="streak">Absent for</th><th class="sort" data-s="green">Green %</th><th class="sort" data-s="imp">Improvement</th><th class="sort num" data-s="lift">IC2 load</th><th class="sort" data-s="contact">Last contact</th><th class="sort" data-s="renewal">Next renewal</th></tr></thead><tbody id="stuBody"></tbody></table></div>
+          ${rnIsOwner() ? `<a class="btn btn-ghost" href="/api/students.csv?tm=${encodeURIComponent(r.name)}" download>⬇ Download CSV</a>` : ''}</div>
+        <div class="table-wrap" style="max-height:70vh;overflow:auto"><table class="tbl"><thead><tr><th class="num">#</th><th class="sort asc" data-s="name">Student</th>${isOwnerUI() ? '<th>Parent / phone</th>' : ''}<th>Student passcode</th><th class="sort num" data-s="grade">Class</th><th>School / batch</th><th class="sort" data-s="att">Regular attendance<br><small style="font-weight:500">${esc(monthLabel)}</small></th><th class="sort" data-s="streak">Absent for</th><th class="sort" data-s="green">Green %</th><th class="sort" data-s="imp">Improvement</th><th class="sort num" data-s="lift">IC2 load</th><th class="sort" data-s="contact">Last contact</th><th class="sort" data-s="renewal">Next renewal</th></tr></thead><tbody id="stuBody"></tbody></table></div>
       </div>
     </div>`;
 
   const paintStudents = () => {
     const o = studentRows(j.students);
-    $('#stuBody').innerHTML = o.html || '<tr><td colspan="12" class="empty">No students match</td></tr>';
+    $('#stuBody').innerHTML = o.html || '<tr><td colspan="13" class="empty">No students match</td></tr>';
     $('#stuN').textContent = `${o.count} shown`;
   };
   paintStudents();
+  $('#stuBody').addEventListener('repaint', paintStudents);
   if (isOwnerUI()) api(`/api/parents?tm=${encodeURIComponent(r.name)}`).then((p) => { Object.assign(parentMap, p.parents || {}); paintStudents(); }).catch(() => {});
   $('#stuQ').oninput = (e) => ((stuState.q = e.target.value), paintStudents());
   $('#stuF').onchange = (e) => ((stuState.filter = e.target.value), paintStudents());

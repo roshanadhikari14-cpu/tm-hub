@@ -557,3 +557,5 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 
 .st-right { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .st-right-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.btn.st-portal { background: #e8f1ff; color: #0b4fbf; border-color: #b9d3ff; font-weight: 700; }
+.btn.st-portal:hover { background: #d5e6ff; border-color: #8ab8ff; }
