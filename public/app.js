@@ -275,7 +275,7 @@ function showWho(fromButton) {
   const st = S.status || {};
   document.getElementById('who')?.remove();
   const here = (p) => p.name === st.hubName;
-  const tile = (p) => `<button type="button" class="who-card${here(p) ? ' here' : ''}" data-url="${esc(p.url)}" data-name="${esc(p.name)}"><span class="who-av" style="background:${AVC_TEAM[[...p.name].reduce((a, c) => a + c.charCodeAt(0), 0) % AVC_TEAM.length]}">${esc(p.name.trim()[0] || '?')}</span><b>${esc(p.name)}</b><small>${esc(p.team || '')}${here(p) ? (p.team ? ' · ' : '') + 'you are here' : ''}</small></button>`;
+  const tile = (p, i) => `<button type="button" class="who-card${here(p) ? ' here' : ''}" data-url="${esc(p.url)}" data-name="${esc(p.name)}"><span class="who-av anime" style="background:${AVC_TEAM[[...p.name].reduce((a, c) => a + c.charCodeAt(0), 0) % AVC_TEAM.length]}">${animeAvatar(i)}</span><b>${esc(p.name)}</b><small>${esc(p.team || '')}${here(p) ? (p.team ? ' · ' : '') + 'you are here' : ''}</small></button>`;
   const el = document.createElement('div');
   el.id = 'who';
   el.className = 'who';
@@ -298,6 +298,34 @@ function showWho(fromButton) {
   (el.querySelector('.who-card.here') || el.querySelector('.who-card')).focus();
 }
 const AVC_TEAM = ['#2b2f8f', '#0f766e', '#c2410c', '#6d28d9', '#be185d', '#0369a1'];
+// Original anime-style faces for the team tiles (drawn here, not taken from any show): they blink, their hair sways
+// and sparkles twinkle. 0 = spiky-haired boy, 1 = girl with long hair and a ribbon, then they repeat in new colours.
+function animeAvatar(i) {
+  const looks = [
+    { hair: '#2a2350', hair2: '#463b8c', eye: '#3a7bd5', girl: false },
+    { hair: '#5b2a1e', hair2: '#8a4a2f', eye: '#c0398a', girl: true },
+    { hair: '#1f4d3a', hair2: '#2f7a5a', eye: '#2bb3a0', girl: false },
+    { hair: '#7a2f5c', hair2: '#a8457f', eye: '#7b4fd6', girl: true },
+  ];
+  const k = looks[i % looks.length];
+  const eye = (x) => `<g class="an-eye"><ellipse cx="${x}" cy="62" rx="7" ry="9" fill="#fff"/><ellipse cx="${x}" cy="63" rx="5.2" ry="7" fill="${k.eye}"/><circle cx="${x}" cy="64" r="2.6" fill="#141428"/><circle cx="${x - 2}" cy="60" r="2" fill="#fff"/><circle cx="${x + 2}" cy="66" r="1" fill="#fff"/></g>`;
+  const back = k.girl
+    ? `<path class="an-hair-back" d="M22 52 C18 92 24 112 34 118 L86 118 C96 112 102 92 98 52 Z" fill="${k.hair}"/>`
+    : '';
+  const fringe = k.girl
+    ? `<path d="M26 58 C24 32 40 20 60 20 C80 20 96 32 94 58 C88 46 80 40 72 38 C70 46 64 50 60 50 C58 44 52 40 46 40 C40 44 32 50 26 58 Z" fill="${k.hair}"/><path d="M70 22 l10 -10 l4 12 l-14 -2 Z" fill="#ff6b9a"/><circle cx="78" cy="20" r="3" fill="#ffd1e0"/>`
+    : `<path class="an-spikes" d="M24 60 L18 40 L32 44 L30 24 L44 34 L50 14 L60 30 L70 12 L76 32 L90 22 L88 42 L102 40 L96 60 C88 46 76 40 60 40 C44 40 32 46 24 60 Z" fill="${k.hair}"/><path d="M40 36 L48 22 L52 38 Z M64 34 L70 20 L74 36 Z" fill="${k.hair2}"/>`;
+  return `<svg viewBox="0 0 120 120" class="an" aria-hidden="true">
+    <g class="an-spark"><path d="M14 20 l2 6 l6 2 l-6 2 l-2 6 l-2 -6 l-6 -2 l6 -2 Z" fill="#fff6b0"/><path d="M104 84 l1.5 4 l4 1.5 l-4 1.5 l-1.5 4 l-1.5 -4 l-4 -1.5 l4 -1.5 Z" fill="#fff6b0"/></g>
+    <g class="an-bob">${back}
+      <path d="M40 104 C40 92 50 86 60 86 C70 86 80 92 80 104 L84 120 L36 120 Z" fill="#f4f4ff"/><path d="M52 88 L60 98 L68 88" fill="none" stroke="${k.eye}" stroke-width="3"/>
+      <ellipse cx="60" cy="62" rx="31" ry="30" fill="#ffe3cf"/>
+      <ellipse cx="40" cy="74" rx="5" ry="3" fill="#ffb3b3" opacity=".7"/><ellipse cx="80" cy="74" rx="5" ry="3" fill="#ffb3b3" opacity=".7"/>
+      ${eye(47)}${eye(73)}
+      <path d="M55 79 Q60 83 65 79" fill="none" stroke="#a0524a" stroke-width="2.2" stroke-linecap="round"/>
+      <g class="an-hair">${fringe}</g>
+    </g></svg>`;
+}
 const ROLE_ROUTES = { tm: ['dashboard', 'tm', 'tasks', 'tracker', 'ptm', 'students', 'renewals', 'tutors', 'papers'], viewer: ['dashboard', 'tutors', 'papers'] };
 function roleOK(name) {
   const role = S.status && S.status.role;
