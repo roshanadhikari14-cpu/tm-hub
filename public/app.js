@@ -1905,7 +1905,7 @@ async function students() {
           : '<span style="color:var(--ink-3)">None</span>';
         const reps = repChips(r.name, r.reports);
         return `<tr><td class="num">${i + 1}</td>
-          <td><b>${lhLink(`${CRM}/students/view/${r.id}`, esc(r.name))}</b>${r.lapsed ? ' <span class="tag red">Lapsed</span>' : ''}${r.oneOnOne ? ' <span class="tag">1:1</span>' : ''}<br><small style="color:var(--ink-3)">Class ${esc(r.grade ?? '—')} · ${esc(r.school || '—')}</small></td>
+          <td><b>${lhLink(`${CRM}/students/view/${r.id}`, esc(r.name))}</b>${r.lapsed ? ' <span class="tag red">Lapsed</span>' : ''}${r.oneOnOne ? ' <span class="tag">1:1</span>' : ''}<br><small style="color:var(--ink-2)">ID <b>${esc(r.id)}</b></small> <small style="color:var(--ink-3)">· Class ${esc(r.grade ?? '—')} · ${esc(r.school || '—')}</small></td>
           ${owner ? `<td>${esc(r.tm.split(' ')[0])}</td>` : ''}
           <td class="par-cell">${parentCell(r.id)}</td>
           ${mailCol ? `<td class="par-cell">${emailCell(r.id)}</td>` : ''}
