@@ -263,7 +263,7 @@ async function main() {
     fs.copyFileSync(path.join(COPIES, copy), path.join(dir, 'files', '0.pdf'));
     fs.writeFileSync(path.join(dir, 'job.json'), JSON.stringify({ ...job, files: [{ kind: 'ans', name: copy, ext: 'pdf' }], redo: true }, null, 2));
     const pages = await makePages(dir);
-    console.log(JSON.stringify({ id: job.id, student: job.student, grade: job.grade, subject: job.subject, test: job.test, redo: true, source: 'the earlier report: take the questions, marks and the student's handwritten answers (box the answer pictures on these pages) from it', pages: pages.map((p) => path.join(dir, 'pages', p + '.jpg')), write: path.join(dir, 'analysis.json') }, null, 2));
+    console.log(JSON.stringify({ id: job.id, student: job.student, grade: job.grade, subject: job.subject, test: job.test, redo: true, source: 'the earlier report: take the questions, marks and the student’s handwritten answers (box the answer pictures on these pages) from it', pages: pages.map((p) => path.join(dir, 'pages', p + '.jpg')), write: path.join(dir, 'analysis.json') }, null, 2));
   } else if (cmd === 'pages') {
     console.log((await makePages(dirOf(id))).join('\n'));
   } else if (cmd === 'rotate') {
