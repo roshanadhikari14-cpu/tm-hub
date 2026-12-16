@@ -4,6 +4,7 @@
 //   node tools/papers/worker.js preview <id>    check analysis.json, build the report and page pictures to look over
 //   node tools/papers/worker.js publish <id>    build, send to the hub, keep a copy, delete the working files
 //   node tools/papers/worker.js fail <id> "why" tell the TM it could not be done
+//   node tools/papers/worker.js redo <id>       make a finished report again (the new one replaces it, no mail)
 //   node tools/papers/worker.js pages <id>      (testing) make page images from paper-work/<id>/job.json + files/
 // Working files are kept outside the repository, in ../paper-work.
 const fs = require('fs');
@@ -249,6 +250,20 @@ async function main() {
       await hub({ action: 'fail', id: job.id, note: 'The files could not be opened: ' + e.message.slice(0, 200) });
       throw e;
     }
+  } else if (cmd === 'redo') {
+    const { job } = await hub({ action: 'get', id });
+    if (job.status !== 'ready') throw new Error('Only a finished report can be made again.');
+    const dir = dirOf(job.id);
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(path.join(dir, 'files'), { recursive: true });
+    for (const [n, f] of job.files.entries()) {
+      const parts = [];
+      for (let i = 0; i < f.parts; i++) parts.push(Buffer.from((await hub({ action: 'part', id: job.id, n, i })).data, 'base64'));
+      fs.writeFileSync(path.join(dir, 'files', `${n}.${f.ext}`), Buffer.concat(parts));
+    }
+    fs.writeFileSync(path.join(dir, 'job.json'), JSON.stringify({ ...job, redo: true }, null, 2));
+    const pages = await makePages(dir);
+    console.log(JSON.stringify({ id: job.id, student: job.student, grade: job.grade, subject: job.subject, test: job.test, redo: true, pages: pages.map((p) => path.join(dir, 'pages', p + '.jpg')), write: path.join(dir, 'analysis.json') }, null, 2));
   } else if (cmd === 'pages') {
     console.log((await makePages(dirOf(id))).join('\n'));
   } else if (cmd === 'rotate') {
@@ -261,14 +276,16 @@ async function main() {
   } else if (cmd === 'publish') {
     const { dir, job, a, pdf } = await build(id, false);
     const parts = Math.ceil(pdf.length / PART);
-    for (let i = 0; i < parts; i++) await hub({ action: 'report-part', id: job.id, i, data: pdf.subarray(i * PART, (i + 1) * PART).toString('base64') });
     const s = R.stats(a);
     const name = fileName(job, a);
-    await hub({ action: 'done', id: job.id, parts, bytes: pdf.length, name, score: s.got, max: s.max, estimated: a.marksFrom === 'estimated' });
+    // a remade report replaces the finished one quietly; a new one is sent and the TM gets the mail
+    const [partAction, endAction] = job.redo ? ['replace-part', 'replace'] : ['report-part', 'done'];
+    for (let i = 0; i < parts; i++) await hub({ action: partAction, id: job.id, i, data: pdf.subarray(i * PART, (i + 1) * PART).toString('base64') });
+    await hub({ action: endAction, id: job.id, parts, bytes: pdf.length, name, score: s.got, max: s.max, estimated: a.marksFrom === 'estimated' });
     fs.mkdirSync(COPIES, { recursive: true });
     fs.writeFileSync(path.join(COPIES, `${job.id} ${name}`), pdf);
     fs.rmSync(dir, { recursive: true, force: true }); // the question paper and answer sheet are not kept
-    console.log(`Published: ${job.student}, ${s.got}/${s.max}.`);
+    console.log(`${job.redo ? 'Replaced' : 'Published'}: ${job.student}, ${s.got}/${s.max}.`);
   } else if (cmd === 'fail') {
     const dir = dirOf(id);
     await hub({ action: 'fail', id, note: String(note || '') });
