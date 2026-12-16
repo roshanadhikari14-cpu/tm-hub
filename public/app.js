@@ -24,6 +24,24 @@ async function api(path, opts) {
   if (!res.ok) throw new Error(j.error || `Request failed (${res.status})`);
   return j;
 }
+// Several answers arriving together (parents, passcodes, calls) redraw a table once, on the next frame.
+const oneFrame = (fn) => {
+  let q = 0;
+  return () => {
+    if (!q) q = requestAnimationFrame(() => ((q = 0), fn()));
+  };
+};
+// Long tables draw a first screenful and add rows as the person scrolls near their end.
+function growOnScroll(body, state, paint, step = 60) {
+  const wrap = body && body.closest('.table-wrap');
+  if (!wrap || wrap.dataset.grow) return;
+  wrap.dataset.grow = '1';
+  wrap.addEventListener('scroll', () => {
+    if (!(state.total > state.limit) || wrap.scrollTop + wrap.clientHeight < wrap.scrollHeight - 500) return;
+    state.limit += step;
+    paint();
+  }, { passive: true });
+}
 // Short-lived memory of GET answers: pages open instantly, and hovering a TM loads their page early.
 const apiCache = new Map();
 function cachedApi(path, ttl = 120000) {
@@ -517,7 +535,7 @@ async function rnLoadMarks() {
 }
 
 // ---------- Renewals: the Vantage renewal list with filters ----------
-const rnBlank = () => ({ q: '', tm: [], office: [], status: [], at: [], school: [], grade: [], band: [], rtype: [], renew: [], rdate: [], ptm: [], quick: '', rem: false, sort: 'att', col: '', dir: 1, limit: 150 });
+const rnBlank = () => ({ q: '', tm: [], office: [], status: [], at: [], school: [], grade: [], band: [], rtype: [], renew: [], rdate: [], ptm: [], quick: '', rem: false, sort: 'att', col: '', dir: 1, limit: 60 });
 let rnState = rnBlank();
 // tick-box dropdown: pick several values at once
 function rnMs(key, label, options, cur) {
@@ -703,6 +721,7 @@ async function renewals() {
   const paint = () => {
     const l = filtered();
     const shown = l.slice(0, rnState.limit);
+    rnState.total = l.length;
     const base = filtered(true);
     const chip = (k, cls, label, n) => `<button type="button" class="ptag ${cls} rn-chip ${rnState.quick === k ? 'on' : ''}" data-q="${k}" title="Show only these students">${n} ${label}</button>`;
     $('#rnSum').innerHTML =
@@ -718,7 +737,7 @@ async function renewals() {
       chip('remarks', '', 'with remarks', base.filter(QUICK.remarks).length);
     $$('#rnSum .rn-chip').forEach((b) => (b.onclick = () => {
       rnState.quick = b.dataset.q === 'all' || rnState.quick === b.dataset.q ? '' : b.dataset.q;
-      rnState.limit = 150;
+      rnState.limit = 60;
       paint();
     }));
     $('#rnBody').innerHTML = shown.map((r, i) => `<tr>
@@ -738,13 +757,14 @@ async function renewals() {
     if (all) all.onclick = () => ((rnState.limit = 9999), paint());
   };
   paint();
-  $('#rnBody').addEventListener('repaint', () => paint());
+  $('#rnBody').addEventListener('repaint', oneFrame(paint));
+  growOnScroll($('#rnBody'), rnState, paint);
   const bind = (id, key, ev) => {
     const el = $('#' + id);
     if (el) el[ev || 'onchange'] = (e) => {
       if (key === 'sort') rnState.col = '';
       rnState[key] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
-      rnState.limit = 150;
+      rnState.limit = 60;
       paint();
     };
   };
@@ -770,7 +790,7 @@ async function renewals() {
     pop.onclick = (e) => e.stopPropagation();
     box.querySelectorAll('.ms-opt input').forEach((i) => (i.onchange = () => {
       rnState[key] = [...box.querySelectorAll('.ms-opt input:checked')].map((x) => x.value);
-      rnState.limit = 150;
+      rnState.limit = 60;
       msLabel(box);
       paint();
     }));
@@ -812,7 +832,7 @@ async function renewals() {
 }
 // ---------- Tutor Management: the Vantage Tutor Master Dashboard list (owner only) ----------
 const TT_TYPE = { regular: 'Regular', in_training: 'In training', i2_coach: 'I2 coach', one_on_one: 'One on one', co_tutor: 'Co-tutor', demo: 'Demo', olympiad: 'Olympiad', bootcamp_tutor: 'Bootcamp', internal: 'Internal', non_primary_tutor: 'Non-primary' };
-const ttBlank = () => ({ q: '', stm: [], tm: [], type: [], subject: [], grade: [], city: [], lang: [], leave: [], quick: '', sort: 'name', col: '', dir: 1, limit: 150 });
+const ttBlank = () => ({ q: '', stm: [], tm: [], type: [], subject: [], grade: [], city: [], lang: [], leave: [], quick: '', sort: 'name', col: '', dir: 1, limit: 60 });
 let ttState = ttBlank();
 // a Vantage/portal CSV (quoted fields, commas inside) read into rows
 function ttCsv(text) {
@@ -975,6 +995,7 @@ async function tutors() {
   const paint = () => {
     const l = filtered();
     const shown = l.slice(0, ttState.limit);
+    ttState.total = l.length;
     const base = filtered(true);
     const chip = (k, cls, label, n) => `<button type="button" class="ptag ${cls} rn-chip ${ttState.quick === k ? 'on' : ''}" data-q="${k}" title="Show only these tutors">${n} ${label}</button>`;
     $('#ttSum').innerHTML =
@@ -987,7 +1008,7 @@ async function tutors() {
       chip('nomgr', '', 'no tutor manager', base.filter(QUICK.nomgr).length);
     $$('#ttSum .rn-chip').forEach((b) => (b.onclick = () => {
       ttState.quick = b.dataset.q === 'all' || ttState.quick === b.dataset.q ? '' : b.dataset.q;
-      ttState.limit = 150;
+      ttState.limit = 60;
       paint();
     }));
     $('#ttBody').innerHTML = shown.map((r, i) => `<tr>
@@ -1004,10 +1025,11 @@ async function tutors() {
     if ($('#ttAll')) $('#ttAll').onclick = () => ((ttState.limit = 9999), paint());
   };
   paint();
-  $('#ttQ').oninput = (e) => { ttState.q = e.target.value; ttState.limit = 150; paint(); };
+  $('#ttQ').oninput = (e) => { ttState.q = e.target.value; ttState.limit = 60; paint(); };
   $('#ttSort').value = ttState.sort;
   $('#ttSort').onchange = (e) => { ttState.sort = e.target.value; ttState.col = ''; paint(); };
   bindSort($('#ttBody').closest('table'), ttState, () => paint());
+  growOnScroll($('#ttBody'), ttState, paint);
   const msLabel = (box) => {
     const checked = [...box.querySelectorAll('input:checked')].map((i) => i.nextElementSibling.textContent);
     box.querySelector('.ms-btn span').textContent = !checked.length ? box.dataset.label : checked.length <= 2 ? checked.join(', ') : checked.length + ' selected';
@@ -1021,7 +1043,7 @@ async function tutors() {
     pop.onclick = (e) => e.stopPropagation();
     box.querySelectorAll('.ms-opt input').forEach((i) => (i.onchange = () => {
       ttState[key] = [...box.querySelectorAll('.ms-opt input:checked')].map((x) => x.value);
-      ttState.limit = 150; msLabel(box); paint();
+      ttState.limit = 60; msLabel(box); paint();
     }));
     box.querySelector('.ms-clear').onclick = () => { box.querySelectorAll('.ms-opt input').forEach((i) => (i.checked = false)); ttState[key] = []; msLabel(box); paint(); };
     box.querySelector('.ms-done').onclick = () => (pop.hidden = true);
@@ -1781,7 +1803,7 @@ function noData() {
 }
 
 // ---------- All students: details, PTMs of the last 30 days, reports ----------
-const stState = { q: '', tm: 'all', f: 'all', col: '', dir: 1, limit: 120 };
+const stState = { q: '', tm: 'all', f: 'all', col: '', dir: 1, limit: 50 };
 let stRows = [];
 // Passcodes: the ones saved at the last refresh are shown at once (only those this person may see); a student
 // with none saved yet has a Show button that asks Lighthouse for that one.
@@ -1874,6 +1896,7 @@ async function students() {
       list = list.slice().sort((x, y) => stState.dir * cmpVal(key(x), key(y)) || x.name.localeCompare(y.name));
     }
     const shown = list.slice(0, stState.limit);
+    stState.total = list.length;
     $('#stBody').innerHTML = shown
       .map((r, i) => {
         const ptm = r.ptms.length
@@ -1897,11 +1920,12 @@ async function students() {
     if (all) all.onclick = () => ((stState.limit = 9999), paint());
   };
   paint();
-  $('#stBody').addEventListener('repaint', () => paint());
+  $('#stBody').addEventListener('repaint', oneFrame(paint));
+  growOnScroll($('#stBody'), stState, paint);
   bindSort($('#stBody').closest('table'), stState, () => paint());
-  $('#stQ').oninput = (e) => ((stState.q = e.target.value), (stState.limit = 120), paint());
+  $('#stQ').oninput = (e) => ((stState.q = e.target.value), (stState.limit = 50), paint());
   const sel = $('#stTm');
-  if (sel) sel.onchange = (e) => ((stState.tm = e.target.value), (stState.limit = 120), paint());
+  if (sel) sel.onchange = (e) => ((stState.tm = e.target.value), (stState.limit = 50), paint());
   $$('#stChips .fchip').forEach((b) => (b.onclick = () => {
     stState.f = b.dataset.f;
     $$('#stChips .fchip').forEach((x) => x.classList.toggle('on', x === b));
@@ -2334,7 +2358,7 @@ async function tm([name, focus]) {
     $('#stuN').textContent = `${o.count} shown`;
   };
   paintStudents();
-  $('#stuBody').addEventListener('repaint', paintStudents);
+  $('#stuBody').addEventListener('repaint', oneFrame(paintStudents));
   if (isOwnerUI()) api(`/api/parents?tm=${encodeURIComponent(r.name)}`).then((p) => { Object.assign(parentMap, p.parents || {}); paintStudents(); }).catch(() => {});
   $('#stuQ').oninput = (e) => ((stuState.q = e.target.value), paintStudents());
   $('#stuF').onchange = (e) => ((stuState.filter = e.target.value), paintStudents());

@@ -486,3 +486,11 @@ th.sortable:hover { color: var(--ink, #1d2b2c); }
 @keyframes ldGlow { 50% { opacity: 0.55; } }
 @keyframes ldWave { to { transform: translateX(-40px); } }
 @media (prefers-reduced-motion: reduce) { .ld-spin, .ld-beam, .ld-lamp, .ld-wave { animation: none !important; } }
+
+/* Speed: effects that redraw the screen every frame are kept still; only cheap transform/opacity motion runs. */
+.sidebar::after { animation: none !important; }
+.hero-lh .waves { animation: none !important; }
+@keyframes lampPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.8; } }
+.fx-on .rv { transition-duration: 0.2s !important; translate: 0 8px; }
+.fx-on .rv.rv-in { translate: 0 0; }
+.table-wrap { contain: content; }
