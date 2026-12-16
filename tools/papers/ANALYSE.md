@@ -75,6 +75,19 @@ below and write only `analysis.json` in the job folder. Send nothing to anyone.
 - `solution`: the full model answer a student could copy and learn from. One array item per handwritten line, about
   60 characters at most, at most 16 lines, and use the lines: do not stop at a bare final answer. `{a|b}` is a
   fraction, `# ` a sub-heading, `ANS: ` the final answer. Use real symbols (× ÷ √ π ² △ ∠ ⟹ ∴).
+- **Method of the model solution** (parents and TMs compare it with the student's page):
+  - If the student's method is a correct one, solve it the same way, in the same layout, so the student sees their own
+    working done right. Only fix the slip and finish what is missing. Do not switch to a shorter or different method.
+  - If the student used a wrong method or did not attempt it, use the method the question asks for, worked the way
+    Indian school textbooks (NCERT / CBSE / ICSE, Class 6–10) and Indian teachers show it on paper, not a shortcut.
+  - Prime factorisation, HCF and LCM: write the division ladder line by line, one divisor per line, as
+    `2 | 180` then `2 | 90` … down to `| 1` (for two numbers side by side or common division, `2 | 180, 450`). Then
+    write each number as a product of primes with powers (180 = 2² × 3² × 5), then HCF = product of the common primes
+    with the smallest powers and LCM = product of all primes with the greatest powers, then multiply out. Where the
+    question has both, finish with the check HCF × LCM = product of the two numbers.
+  - Other textbook layouts to keep: long division as written in school, the given / to find / formula / solution /
+    ∴ layout for word problems, and `Given`, `To prove`, `Construction`, `Proof` with reasons in brackets for geometry.
+  - A ladder or long division may use up to 20 lines instead of 16.
 - `figure` (optional): one inline `<svg viewBox="0 0 W H">...</svg>` using only path, line, circle, ellipse, rect,
   polyline, polygon, text and g, with plain attributes (no style, class, fill or links).
 - How detailed to be (this is what parents and TMs asked for: more than a one-line answer):
