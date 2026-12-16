@@ -1673,7 +1673,8 @@ function loadTutors() {
 const goodTutors = (rows) => Array.isArray(rows) && rows.length > 0 && rows.every((r) => r && r.id && r.name);
 app.get('/api/tutors', (req, res) => {
   if (!['owner', 'tm', 'viewer'].includes(req.role)) return res.status(403).json({ error: 'Not allowed.' });
-  const d = loadTutors();
+  // every team sees the whole tutor list (the main team's copy has all senior TMs' tutors); a team's own copy is the fallback
+  const d = (teamId() !== MAIN && inTeam(MAIN, loadTutors)) || loadTutors();
   if (!d) return res.status(404).json({ error: 'No tutor data loaded yet.' });
   res.json(d);
 });
