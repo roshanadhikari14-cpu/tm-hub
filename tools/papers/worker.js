@@ -4,7 +4,7 @@
 //   node tools/papers/worker.js preview <id>    check analysis.json, build the report and page pictures to look over
 //   node tools/papers/worker.js publish <id>    build, send to the hub, keep a copy, delete the working files
 //   node tools/papers/worker.js fail <id> "why" tell the TM it could not be done
-//   node tools/papers/worker.js redo <id>       remake a finished report from its saved copy (replaced on the hub, mailed again)
+//   node tools/papers/worker.js redo <id>       remake a finished report from its saved copy (replaced on the hub, mailed again unless 'quiet')
 //   node tools/papers/worker.js pages <id>      (testing) make page images from paper-work/<id>/job.json + files/
 // Working files are kept outside the repository, in ../paper-work.
 const fs = require('fs');
@@ -261,7 +261,7 @@ async function main() {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(path.join(dir, 'files'), { recursive: true });
     fs.copyFileSync(path.join(COPIES, copy), path.join(dir, 'files', '0.pdf'));
-    fs.writeFileSync(path.join(dir, 'job.json'), JSON.stringify({ ...job, files: [{ kind: 'ans', name: copy, ext: 'pdf' }], redo: true }, null, 2));
+    fs.writeFileSync(path.join(dir, 'job.json'), JSON.stringify({ ...job, files: [{ kind: 'ans', name: copy, ext: 'pdf' }], redo: true, quiet: note === 'quiet' }, null, 2));
     const pages = await makePages(dir);
     console.log(JSON.stringify({ id: job.id, student: job.student, grade: job.grade, subject: job.subject, test: job.test, redo: true, source: 'the earlier report: take the questions, marks and the student’s handwritten answers (box the answer pictures on these pages) from it', pages: pages.map((p) => path.join(dir, 'pages', p + '.jpg')), write: path.join(dir, 'analysis.json') }, null, 2));
   } else if (cmd === 'pages') {
@@ -281,13 +281,13 @@ async function main() {
     // a remade report replaces the finished one and is mailed again
     const [partAction, endAction] = job.redo ? ['replace-part', 'replace'] : ['report-part', 'done'];
     for (let i = 0; i < parts; i++) await hub({ action: partAction, id: job.id, i, data: pdf.subarray(i * PART, (i + 1) * PART).toString('base64') });
-    const end = await hub({ action: endAction, id: job.id, parts, bytes: pdf.length, name, score: s.got, max: s.max, estimated: a.marksFrom === 'estimated', resend: Boolean(job.redo) });
+    const end = await hub({ action: endAction, id: job.id, parts, bytes: pdf.length, name, score: s.got, max: s.max, estimated: a.marksFrom === 'estimated', resend: Boolean(job.redo && !job.quiet) });
     if (job.redo) console.log('Mail: ' + JSON.stringify((end && end.mail) || null));
     fs.mkdirSync(COPIES, { recursive: true });
     if (job.redo) for (const f of fs.readdirSync(COPIES)) if (f.startsWith(job.id + ' ')) fs.renameSync(path.join(COPIES, f), path.join(COPIES, 'old ' + f));
     fs.writeFileSync(path.join(COPIES, `${job.id} ${name}`), pdf);
     fs.rmSync(dir, { recursive: true, force: true }); // the question paper and answer sheet are not kept
-    console.log(`${job.redo ? 'Replaced and mailed again' : 'Published'}: ${job.student}, ${s.got}/${s.max}.`);
+    console.log(`${job.redo ? (job.quiet ? 'Replaced' : 'Replaced and mailed again') : 'Published'}: ${job.student}, ${s.got}/${s.max}.`);
   } else if (cmd === 'fail') {
     const dir = dirOf(id);
     await hub({ action: 'fail', id, note: String(note || '') });

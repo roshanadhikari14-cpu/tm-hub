@@ -80,8 +80,10 @@ below and write only `analysis.json` in the job folder. Send nothing to anyone.
     working done right. Only fix the slip and finish what is missing. Do not switch to a shorter or different method.
   - If the student used a wrong method or did not attempt it, use the method the question asks for, worked the way
     Indian school textbooks (NCERT / CBSE / ICSE, Class 6–10) and Indian teachers show it on paper, not a shortcut.
-  - Prime factorisation, HCF and LCM: write the division ladder line by line, one divisor per line, as
-    `2 | 180` then `2 | 90` … down to `| 1` (for two numbers side by side or common division, `2 | 180, 450`). Then
+  - Prime factorisation, HCF and LCM: draw the division ladders with ONE solution line,
+    `LADDER: 180 = 2, 3, 3, 2, 5; 450 = 5, 3, 3, 5, 2` (each number with its divisors in the order the student used;
+    several numbers in one line sit side by side). The report draws the ladders and works out the quotients; stop the
+    divisors at 1 as the student did, or leave the last prime as the textbook picture does. Then
     write each number as a product of primes with powers (180 = 2² × 3² × 5), then HCF = product of the common primes
     with the smallest powers and LCM = product of all primes with the greatest powers, then multiply out. Where the
     question has both, finish with the check HCF × LCM = product of the two numbers.
