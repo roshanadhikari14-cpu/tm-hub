@@ -1879,7 +1879,7 @@ async function students() {
       </div>
     </div>
     <div class="note" style="margin:-6px 0 12px">PTMs done between ${esc(j.from)} and ${esc(j.to)}, with the parent’s time in the meeting. “Long call or PTM” is a call of 4 min 30 sec or more, or a PTM where the parent stayed over 4 minutes. ${j.error ? `<span style="color:var(--red)">PTM data could not load: ${esc(j.error)}</span>` : ''}</div>
-    <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl"><thead><tr><th class="num">#</th>${thSort('Student', 'name', stState)}${owner ? thSort('TM', 'tm', stState) : ''}<th>Parent${owner ? ' / phone' : ''}</th><th>Student passcode</th>${thSort('Learning', 'learn', stState)}${thSort('Last parent call', 'call', stState)}${thSort('Last long call or PTM', 'long', stState)}${thSort('PTMs done (30 days)', 'ptm', stState)}${thSort('PTM report', 'rep', stState)}</tr></thead><tbody id="stBody"></tbody></table></div><div class="actions" id="stMore" style="justify-content:center;padding:10px"></div></div>`;
+    <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl"><thead><tr><th class="num">#</th>${thSort('Student', 'name', stState)}${owner ? thSort('TM', 'tm', stState) : ''}<th>Parent${owner ? ' / phone' : ''}</th>${superUI() ? '<th>Email</th>' : ''}<th>Student passcode</th>${thSort('Learning', 'learn', stState)}${thSort('Last parent call', 'call', stState)}${thSort('Last long call or PTM', 'long', stState)}${thSort('PTMs done (30 days)', 'ptm', stState)}${thSort('PTM report', 'rep', stState)}</tr></thead><tbody id="stBody"></tbody></table></div><div class="actions" id="stMore" style="justify-content:center;padding:10px"></div></div>`;
   const shortDate = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   const paint = () => {
     const q = stState.q.trim().toLowerCase();
@@ -1907,6 +1907,7 @@ async function students() {
           <td><b>${lhLink(`${CRM}/students/view/${r.id}`, esc(r.name))}</b>${r.lapsed ? ' <span class="tag red">Lapsed</span>' : ''}${r.oneOnOne ? ' <span class="tag">1:1</span>' : ''}<br><small style="color:var(--ink-3)">Class ${esc(r.grade ?? '—')} · ${esc(r.school || '—')}</small></td>
           ${owner ? `<td>${esc(r.tm.split(' ')[0])}</td>` : ''}
           <td class="par-cell">${parentCell(r.id)}</td>
+          ${superUI() ? `<td class="par-cell">${emailCell(r.id)}</td>` : ''}
           <td class="pc-cell">${passcodeCell(r.id)}</td>
           <td style="white-space:nowrap"><small style="color:var(--ink-3)">Green</small> <b>${r.greenPct ?? '—'}${typeof r.greenPct === 'number' ? '%' : ''}</b><br><small style="color:var(--ink-3)">Attendance</small> <b>${r.attPct ?? '—'}${r.attPct != null ? '%' : ''}</b></td>
           <td style="min-width:150px;white-space:nowrap">${lastCallHtml(r.lastCall)}</td>
@@ -1914,7 +1915,7 @@ async function students() {
           <td>${ptm}</td>
           <td>${reps || '<span style="color:var(--ink-3)">None</span>'}</td></tr>`;
       })
-      .join('') || '<tr><td colspan="${owner ? 10 : 9}" class="empty">No student matches</td></tr>';
+      .join('') || `<tr><td colspan="${(owner ? 10 : 9) + (superUI() ? 1 : 0)}" class="empty">No student matches</td></tr>`;
     $('#stMore').innerHTML = list.length > shown.length ? `<button class="btn btn-ghost" id="stAll">Show all ${list.length}</button>` : `<span class="note">${list.length} student${list.length === 1 ? '' : 's'}</span>`;
     const all = $('#stAll');
     if (all) all.onclick = () => ((stState.limit = 9999), paint());
@@ -2212,13 +2213,22 @@ const parentMap = {};
 const isOwnerUI = () => true; // parent names show for everyone allowed; numbers only arrive from the server for the owner
 const telLink = (p, id) => (p ? (id ? `<a class="tel" href="${esc(CRM)}/students/view/${esc(id)}" target="_blank" rel="noopener" title="Open in Lighthouse to call">${esc(p)} <span class="ext">↗</span></a>` : String(p).includes('•') ? esc(p) : `<a class="tel" href="tel:${esc(String(p).replace(/[^+0-9]/g, ''))}">${esc(p)}</a>`) : '');
 const mailLink = (v) => `<a class="par-mail" href="mailto:${encodeURIComponent(v).replace('%40', '@')}" title="Write to ${esc(v)}">✉ ${esc(v)}</a>`;
+// parents' mail IDs: only a super admin receives them, so only a super admin sees this column
+const superUI = () => Boolean(S.status && S.status.superAdmin);
+function emailCell(id) {
+  const g = parentMap[id];
+  if (!g) return '<span style="color:var(--ink-3)">…</span>';
+  const mails = g.slice(0, 2).filter((x) => x.email);
+  if (!mails.length) return '<span style="color:var(--ink-3)">—</span>';
+  return mails.map((x) => `<div class="par">${mailLink(x.email)}${x.relation ? ` <small style="color:var(--ink-3)">${esc(x.relation)}</small>` : ''}</div>`).join('');
+}
 function parentCell(id) {
   const g = parentMap[id];
   if (!g) return '<span style="color:var(--ink-3)">…</span>';
   if (!g.length) return '<span style="color:var(--ink-3)">Not in Lighthouse</span>';
   return g
     .slice(0, rnIsOwner() ? 2 : 1)
-    .map((x) => `<div class="par"><b>${esc(x.name || '—')}</b>${x.relation ? ` <small style="color:var(--ink-3)">${esc(x.relation)}</small>` : ''}${x.primary ? ' <span class="tag">Primary</span>' : ''}${x.phone ? `<br>${telLink(x.phone, id)}` : ''}${x.email ? `<br>${mailLink(x.email)}` : ''}</div>`)
+    .map((x) => `<div class="par"><b>${esc(x.name || '—')}</b>${x.relation ? ` <small style="color:var(--ink-3)">${esc(x.relation)}</small>` : ''}${x.primary ? ' <span class="tag">Primary</span>' : ''}${x.phone ? `<br>${telLink(x.phone, id)}` : ''}</div>`)
     .join('');
 }
 function studentRows(students) {

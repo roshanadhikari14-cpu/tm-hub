@@ -490,7 +490,13 @@ const noNumbers = (list) => (list || []).map(({ name, relation, primary }) => ({
 // What a person gets of a student's parents: the owner the numbers (shortened when hiding is on), others none
 // Parent mail IDs are never shown on the pages, to anyone (the owner-only CSV and the laptop backup keep them).
 const noMail = (list) => (list || []).map(({ email, ...rest }) => rest);
-const parentsFor = (role, list) => (role !== 'owner' ? noNumbers(list).slice(0, 1) : noMail(loadConfig().maskPhones ? Parents.maskList(list) : list));
+// parent mail IDs go only to a super admin; owners keep the numbers, everyone else gets one name
+const isSuper = (req) => Boolean(req && req.user && superAdmins().includes(req.user));
+const parentsFor = (role, list, req) => {
+  if (role !== 'owner') return noNumbers(list).slice(0, 1);
+  const shown = loadConfig().maskPhones ? Parents.maskList(list) : list;
+  return isSuper(req) ? shown : noMail(shown);
+};
 // The students + parents CSV holds every family's contact details: the owner only.
 app.use(['/api/students.csv'], (req, res, next) => (req.role === 'owner' ? next() : res.status(403).json({ error: 'Only the owner can download this.' })));
 app.use('/api/ptm-report', (req, res, next) => (req.role === 'viewer' ? res.status(403).json({ error: 'Not allowed.' }) : next()));
@@ -1032,7 +1038,7 @@ app.get('/api/ptm/student/:id', async (req, res) => {
     .sort((a, b) => String(b.start).localeCompare(String(a.start)));
   let parents = [];
   try {
-    parents = parentsFor(req.role, (await Parents.ensure([id]))[id] || []);
+    parents = parentsFor(req.role, (await Parents.ensure([id]))[id] || [], req);
   } catch (e) {
     error = error || e.message;
   }
@@ -1909,7 +1915,7 @@ app.get('/api/parents', async (req, res) => {
     if (!m) return res.status(400).json({ error: 'Unknown TM.' });
     const ids = ((A.students && A.students[M.lhName(m)]) || []).map((s) => s.id);
     const p = await Parents.ensure(ids);
-    res.json({ parents: Object.fromEntries(Object.entries(p).map(([k, v]) => [k, parentsFor(req.role, v)])) });
+    res.json({ parents: Object.fromEntries(Object.entries(p).map(([k, v]) => [k, parentsFor(req.role, v, req)])) });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
