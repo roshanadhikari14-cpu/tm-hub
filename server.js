@@ -485,15 +485,13 @@ app.use('/api/parents', (req, res, next) => {
   }
   res.status(403).json({ error: 'Not allowed.' });
 });
-// Parent names for everyone allowed; numbers and e-mails for the owner only.
-const noNumbers = (list) => (list || []).map(({ name, relation, primary }) => ({ name, relation, primary, phone: '' }));
-// What a person gets of a student's parents: the owner the numbers (shortened when hiding is on), others none
-// Parent mail IDs are never shown on the pages, to anyone (the owner-only CSV and the laptop backup keep them).
+// Parent names and numbers for everyone allowed to see the student (numbers shortened when hiding is on);
+// parent mail IDs only for a super admin (the owner-only CSV and the laptop backup keep them too).
 const noMail = (list) => (list || []).map(({ email, ...rest }) => rest);
-// parent mail IDs go only to a super admin; owners keep the numbers, everyone else gets one name
+// parent numbers go to everyone who may see the student (TMs need them to log in to the student portal);
+// parent mail IDs go only to a super admin
 const isSuper = (req) => Boolean(req && req.user && superAdmins().includes(req.user));
 const parentsFor = (role, list, req) => {
-  if (role !== 'owner') return noNumbers(list).slice(0, 1);
   const shown = loadConfig().maskPhones ? Parents.maskList(list) : list;
   return isSuper(req) ? shown : noMail(shown);
 };
