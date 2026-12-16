@@ -278,7 +278,7 @@ function showWho(fromButton) {
   const tile = (p, i) => `<button type="button" class="who-card${here(p) ? ' here' : ''}" data-url="${esc(p.url)}" data-name="${esc(p.name)}"><span class="who-av anime" style="background:${AVC_TEAM[[...p.name].reduce((a, c) => a + c.charCodeAt(0), 0) % AVC_TEAM.length]}">${p.photo ? photoAvatar(p.photo) : animeAvatar(i)}</span><b>${esc(p.name)}</b><small>${esc(p.team || '')}${here(p) ? (p.team ? ' · ' : '') + 'you are here' : ''}</small></button>`;
   const el = document.createElement('div');
   el.id = 'who';
-  el.className = 'who';
+  el.className = 'who-screen';
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-label', "Who's watching?");
   el.innerHTML = `<div class="who-in"><h2>Who's watching?</h2><div class="who-row">${(st.peers || []).map(tile).join('')}</div>${fromButton ? '<button type="button" class="btn btn-ghost who-x">Cancel</button>' : ''}</div>`;
@@ -2070,7 +2070,7 @@ async function dashboard() {
         }</div></div>
     </div>
     ${ncCard(b)}
-    <div class="section-title"><h2>Team</h2><span>Performance score out of 100</span></div>
+    <div class="section-title"><h2>Team</h2><span>${b.carriedFrom ? "Today's calls and bookings count from today's first refresh · " : ""}Performance score out of 100</span></div>
     <div class="grid g-team">${[...b.rows].sort((a, c) => c.perf.score - a.perf.score).map((r, i) => tmCard(r, i + 11, i === 0)).join('')}</div>`;
 }
 view.addEventListener('click', (e) => {

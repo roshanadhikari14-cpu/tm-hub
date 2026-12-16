@@ -176,13 +176,25 @@ async function refresh() {
   return run;
 }
 
+// Before today's first data arrives, the latest data is from an earlier day. Today's own counts (talk time, calls,
+// IC2 and eval bookings) then start at zero instead of showing that day's; open lists carry over as they were.
+function forToday(A) {
+  const d = istNow().date;
+  if (!A || A.date === d) return A;
+  const fresh = (x) => (x ? { ...x, toBookBooked: 0 } : x);
+  const workDay = {};
+  for (const [k, w] of Object.entries(A.workDay || {})) workDay[k] = { ...w, parents: {}, lift: fresh(w.lift), evalCatchup: fresh(w.evalCatchup) };
+  return { ...A, date: d, workDay, workPrevDay: A.workDay || {}, liftBooked: [], evalBooked: [], carriedFrom: A.date };
+}
 function board(slot) {
-  const A = loadLatest();
+  const A = forToday(loadLatest());
   if (!A) return null;
   const cfg = loadConfig();
   // The baseline is the first data seen today (normally the 11 AM run).
-  if (A.date === istNow().date) M.ensureBaseline(A, team());
-  return M.build(A, team(), cfg, SLOTS.includes(slot) ? slot : M.slotNow(cfg));
+  if (A.date === istNow().date && !A.carriedFrom) M.ensureBaseline(A, team());
+  const b = M.build(A, team(), cfg, SLOTS.includes(slot) ? slot : M.slotNow(cfg));
+  if (A.carriedFrom) b.carriedFrom = A.carriedFrom;
+  return b;
 }
 
 // ---------- Email ----------
