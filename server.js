@@ -1818,7 +1818,7 @@ app.get('/api/students-all', async (req, res) => {
       });
     }
   }
-  res.json({ rows, from: addDays(today, -29), to: today, error: err, role: req.role });
+  res.json({ rows, from: addDays(today, -29), to: today, error: err, role: req.role, superAdmin: isSuper(req) });
 });
 
 // A student's saved reports (history).
