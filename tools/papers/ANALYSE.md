@@ -75,6 +75,7 @@ below and write only `analysis.json` in the job folder. Send nothing to anyone.
 - `solution`: the full model answer a student could copy and learn from. One array item per handwritten line, about
   60 characters at most, at most 16 lines, and use the lines: do not stop at a bare final answer. `{a|b}` is a
   fraction, `# ` a sub-heading, `ANS: ` the final answer. Use real symbols (× ÷ √ π ² △ ∠ ⟹ ∴).
+- **Part and option labels**: start the line with the label, as `# (i)`, `# (ii)`, `ANS: (b) -4 - (-2)` or `(a) -4 - 2 = -6 goes left`. The report moves a leading `(i)`, `(ii)`, `(a)`, `(b)` … into the red margin beside "Ans N.", so never write it in the middle of a line.
 - **Method of the model solution** (parents and TMs compare it with the student's page):
   - If the student's method is a correct one, solve it the same way, in the same layout, so the student sees their own
     working done right. Only fix the slip and finish what is missing. Do not switch to a shorter or different method.

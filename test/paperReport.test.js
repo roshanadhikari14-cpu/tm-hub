@@ -102,3 +102,13 @@ test('the report names the student, shows the score and escapes text', () => {
   assert.doesNotMatch(html, /undefined|NaN/);
   assert.match(R.html(analysis({ marksFrom: 'estimated' }), { student: 'S' }, {}, 'd'), /estimated/i);
 });
+
+test('part and option labels sit in the red margin', () => {
+  const h = R.solutionHtml(['# (i)', 'Pattern: 3, 5, 7', 'ANS: (b) -4 - (-2)', '(a) -4 - 2 = -6', '(-2) × 4 = -8', '(ii) n = 20']);
+  assert.match(h, /<span class="mk">\(i\)<\/span>Pattern: 3, 5, 7/);
+  assert.match(h, /<span class="mk">\(b\)<\/span><span class="ans">-4 - \(-2\)<\/span>/);
+  assert.match(h, /<span class="mk">\(a\)<\/span>-4 - 2 = -6/);
+  assert.match(h, /<div class="l">\(-2\) × 4 = -8<\/div>/);
+  assert.match(h, /<span class="mk">\(ii\)<\/span>n = 20/);
+  assert.doesNotMatch(h, /<span class="h"><\/span>/);
+});
