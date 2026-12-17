@@ -597,3 +597,14 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 @keyframes an-sway { 0%, 100% { transform: rotate(-1.5deg); } 50% { transform: rotate(1.5deg); } }
 @keyframes an-twinkle { 0%, 100% { opacity: 0.2; transform: scale(0.6); } 50% { opacity: 1; transform: scale(1.1); } }
 @media (prefers-reduced-motion: reduce) { .who-av { transition: none; } .an-bob, .an-eye, .an-hair, .an-spark path, .an-buzz, .ph-av img, .ph-shine { animation: none; } .who-card:hover .who-av { transform: none; } }
+
+/* Copy buttons (passcode, parent number): pop + green "Copied", the copied value glows */
+.pc-copy { transition: background-color .2s, color .2s, border-color .2s, transform .1s; min-width: 52px; }
+.pc-copy:active { transform: scale(.92); }
+.pc-copy.copied { background: #16a34a !important; border-color: #16a34a !important; color: #fff !important; animation: pcPop .35s cubic-bezier(.3,1.6,.5,1); }
+.pc-copy.copy-fail { background: #dc2626 !important; border-color: #dc2626 !important; color: #fff !important; animation: pcShake .35s; }
+.copy-glow { animation: pcGlow 1.2s ease-out; border-radius: 4px; }
+@keyframes pcPop { 0% { transform: scale(.85); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+@keyframes pcShake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+@keyframes pcGlow { 0% { background: rgba(22,163,74,.35); box-shadow: 0 0 0 4px rgba(22,163,74,.25); } 100% { background: transparent; box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .pc-copy.copied, .pc-copy.copy-fail, .copy-glow { animation: none; } }

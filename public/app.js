@@ -1828,6 +1828,25 @@ const passcodeCell = (id) => {
   if (v === null) return `<small style="color:var(--ink-3)">Not set</small>${parent}`;
   return `<b class="pc-code">${esc(v)}</b> <button class="btn btn-ghost pc-copy" data-pc="${id}" title="Copy" style="padding:3px 8px;font-size:12px">Copy</button>${parent}`;
 };
+// The Copy button itself answers: it pops, turns green and reads "Copied" for a moment; the value beside it glows
+function copiedFlash(b, ok) {
+  clearTimeout(b._copyT);
+  if (!b.dataset.label) b.dataset.label = b.textContent;
+  b.classList.remove('copied', 'copy-fail');
+  void b.offsetWidth; // restart the animation on a second click
+  b.classList.add(ok ? 'copied' : 'copy-fail');
+  b.textContent = ok ? '✓ Copied' : 'Failed';
+  const v = b.previousElementSibling;
+  if (ok && v) {
+    v.classList.remove('copy-glow');
+    void v.offsetWidth;
+    v.classList.add('copy-glow');
+  }
+  b._copyT = setTimeout(() => {
+    b.classList.remove('copied', 'copy-fail');
+    b.textContent = b.dataset.label;
+  }, 1600);
+}
 document.addEventListener('click', async (e) => {
   const b = e.target.closest && e.target.closest('.pc-show, .pc-copy, .pc-hide');
   if (!b) return;
@@ -1836,8 +1855,23 @@ document.addEventListener('click', async (e) => {
   if (b.classList.contains('pc-hide')) { pcCache.delete(id); repaint(); return; }
   if (b.classList.contains('pc-copy')) {
     const phone = b.dataset.copy;
-    navigator.clipboard && navigator.clipboard.writeText(phone || pcCache.get(id) || '');
-    toast(phone ? 'Parent number copied' : 'Passcode copied', 'ok');
+    const value = String(phone || pcCache.get(id) || '');
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(value);
+      ok = true;
+    } catch {
+      // older browsers or no permission: copy through a hidden text box
+      const t = document.createElement('textarea');
+      t.value = value;
+      t.style.cssText = 'position:fixed;opacity:0';
+      document.body.appendChild(t);
+      t.select();
+      try { ok = document.execCommand('copy'); } catch {}
+      t.remove();
+    }
+    copiedFlash(b, ok);
+    toast(ok ? (phone ? 'Parent number copied' : 'Passcode copied') : 'Could not copy. Select the number and press Ctrl+C.', ok ? 'ok' : 'err');
     return;
   }
   b.disabled = true;
