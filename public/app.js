@@ -468,9 +468,14 @@ function lastCallHtml(c) {
   const dur = sec == null ? 'length not available' : sec < 60 ? sec + ' sec' : Math.floor(sec / 60) + ' min ' + (sec % 60 ? (sec % 60) + ' sec' : '');
   return '<b>' + esc(when) + '</b><br><small>' + esc(dur) + (c.incoming ? ' · parent called' : '') + '</small><br><small style="color:' + (days > 7 ? 'var(--red)' : 'var(--ink-3)') + '">' + ago + '</small>';
 }
-// The last real conversation in the 30 days the hub reads: a parent call of 4 min 30 sec or more, or a done PTM where
+// The last real conversation in the last LONG_DAYS days: a parent call of 4 min 30 sec or more, or a done PTM where
 // the parent stayed over 4 minutes (same rule as longTalk in lib/lastCalls.js). A PTM only has a day.
+const LONG_DAYS = 18;
 function longTalk(r) {
+  const t = longTalkAny(r);
+  return t && istDaysAgo(t.at) < LONG_DAYS ? t : null;
+}
+function longTalkAny(r) {
   const call = (r.lastCall && r.lastCall.long) || null;
   let best = null;
   for (const p of r.ptms || []) if (p.minutes > 4 && (!best || p.date > best.date)) best = p;
@@ -479,7 +484,7 @@ function longTalk(r) {
 }
 function longTalkHtml(r) {
   const t = longTalk(r);
-  if (!t) return '<small style="color:var(--red)">None in 30 days</small>';
+  if (!t) return `<small style="color:var(--red)">None in ${LONG_DAYS} days</small>`;
   if (!t.ptm) return lastCallHtml(t);
   const days = istDaysAgo(t.at);
   const when = new Date(t.at).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
@@ -1870,7 +1875,7 @@ async function students() {
     <div class="toolbar team-tools">
       <div class="search"><input id="stQ" placeholder="Search ${stRows.length} students by name, student ID, school or class…" autocomplete="off" value="${esc(stState.q)}"></div>
       ${owner ? `<select class="sel" id="stTm"><option value="all">All TMs</option>${tmNames.map((n) => `<option ${stState.tm === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : ''}
-      <div class="chipset" id="stChips">${[['all', 'All'], ['ptm', 'PTM done'], ['noptm', 'No PTM in 30 days'], ['long', 'Long call or PTM'], ['nolong', 'No long call or PTM'], ['rep', 'Has report']].map(([k, l]) => `<button class="fchip ${stState.f === k ? 'on' : ''}" data-f="${k}">${l}<span data-n="${k}"></span></button>`).join('')}</div>
+      <div class="chipset" id="stChips">${[['all', 'All'], ['ptm', 'PTM done'], ['noptm', 'No PTM in 30 days'], ['long', `Long call or PTM (${LONG_DAYS} days)`], ['nolong', `No long call or PTM (${LONG_DAYS} days)`], ['rep', 'Has report']].map(([k, l]) => `<button class="fchip ${stState.f === k ? 'on' : ''}" data-f="${k}">${l}<span data-n="${k}"></span></button>`).join('')}</div>
       <span style="flex:1"></span>
       <div class="st-right">
         <div class="st-right-row">
@@ -1880,7 +1885,7 @@ async function students() {
       </div>
     </div>
     <div class="note" style="margin:-6px 0 12px">PTMs done between ${esc(j.from)} and ${esc(j.to)}, with the parent’s time in the meeting. “Long call or PTM” is a call of 4 min 30 sec or more, or a PTM where the parent stayed over 4 minutes. ${j.error ? `<span style="color:var(--red)">PTM data could not load: ${esc(j.error)}</span>` : ''}</div>
-    <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl"><thead><tr><th class="num">#</th>${thSort('Student', 'name', stState)}${owner ? thSort('TM', 'tm', stState) : ''}<th>Parent / phone</th>${mailCol ? '<th>Email</th>' : ''}<th>Student passcode</th>${thSort('Learning', 'learn', stState)}${thSort('Last parent call', 'call', stState)}${thSort('Last long call or PTM', 'long', stState)}${thSort('PTMs done (30 days)', 'ptm', stState)}${thSort('PTM report', 'rep', stState)}</tr></thead><tbody id="stBody"></tbody></table></div><div class="actions" id="stMore" style="justify-content:center;padding:10px"></div></div>`;
+    <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl"><thead><tr><th class="num">#</th>${thSort('Student', 'name', stState)}${owner ? thSort('TM', 'tm', stState) : ''}<th>Parent / phone</th>${mailCol ? '<th>Email</th>' : ''}<th>Student passcode</th>${thSort('Learning', 'learn', stState)}${thSort('Last parent call', 'call', stState)}${thSort(`Last long call (4:30 min+) or PTM, ${LONG_DAYS} days`, 'long', stState)}${thSort('PTMs done (30 days)', 'ptm', stState)}${thSort('PTM report', 'rep', stState)}</tr></thead><tbody id="stBody"></tbody></table></div><div class="actions" id="stMore" style="justify-content:center;padding:10px"></div></div>`;
   const shortDate = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   const paint = () => {
     const q = stState.q.trim().toLowerCase();
