@@ -2747,6 +2747,8 @@ async function settings() {
     <div class="card rise" id="mbCard" style="margin-bottom:18px"><h3>✉ TM mailboxes</h3><div id="mbBox" class="note">${loader({ small: true })}</div></div>
     <div class="card rise" id="remCard" style="margin-bottom:18px"><h3>⏰ PTM remark reminders</h3><div id="remBox" class="note">${loader({ small: true })}</div></div>
     <div class="card rise" id="accessCard" style="margin-bottom:18px"><h3>🔑 Access</h3><div class="sub">TMs in your team list see their own tasks and students plus overall team numbers. Anyone else with an UPRIO mail asks for access and shows up here (you also get a mail).</div><div id="accessBody" class="note" style="margin-top:10px">Loading…</div></div>
+    ${window.Xmas && window.Xmas.season ? `<div class="card rise" style="margin-bottom:18px"><div class="toolbar"><div><h3>🎄 Christmas theme</h3><div class="sub">Snowfall, twinkling lights, a tree, Santa’s sleigh and a sparkle on every click. Saved for this browser only; ends by itself after 6 Jan.</div></div>
+      <label class="toggle"><input type="checkbox" id="xmasOn" ${window.Xmas.isOn() ? 'checked' : ''}><span class="sw"></span>Christmas theme</label></div></div>` : ''}
     <div class="card rise" style="margin-bottom:18px"><h3>🎙 My voice for hover read-outs</h3><div id="packBox" class="note">${loader({ small: true })}</div></div>
     <div class="card rise" style="margin-bottom:18px"><div class="toolbar"><div><h3>🔊 Speak on hover</h3><div class="sub">Rest the pointer on a TM’s card, photo or row and the site reads out their name and today’s numbers. If a TM has recorded a greeting in their own voice, that plays first.</div></div>
       <label class="toggle"><input type="checkbox" id="voiceOn" ${voiceOn() ? 'checked' : ''}><span class="sw"></span>Speak on hover</label></div>
@@ -2789,6 +2791,8 @@ async function settings() {
           <div><button class="btn btn-ghost" id="saveEm">Save name</button></div>
           <div id="emRes"></div></div></div>
     </div>`;
+  const xo = $('#xmasOn');
+  if (xo) xo.onchange = () => { window.Xmas.set(xo.checked); toast(xo.checked ? 'Christmas theme on 🎄' : 'Christmas theme off'); };
   const paintRem = async () => {
     const box = $('#remBox');
     if (!box) return;
