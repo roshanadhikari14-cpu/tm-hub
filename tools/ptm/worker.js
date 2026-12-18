@@ -32,10 +32,10 @@ const held = () => {
   return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : [];
 };
 
+// Long recordings (100 MB+) often lose the connection part way, so curl retries and carries on from where it stopped.
 async function download(url, file) {
-  const r = await fetch(url, { signal: AbortSignal.timeout(20 * 60000) });
-  if (!r.ok) throw new Error('Recording download: HTTP ' + r.status);
-  await new Promise((ok, bad) => Readable.fromWeb(r.body).pipe(fs.createWriteStream(file)).on('finish', ok).on('error', bad));
+  const run = spawnSync('curl.exe', ['-sS', '-L', '--fail', '--retry', '8', '--retry-all-errors', '--retry-delay', '3', '-C', '-', '--max-time', '1800', '-o', file, url], { encoding: 'utf8', timeout: 32 * 60000, windowsHide: true });
+  if (run.status !== 0) throw new Error('Recording download: ' + String(run.stderr || run.error || 'curl failed').trim().slice(-200));
 }
 
 function transcribe(video, out) {
