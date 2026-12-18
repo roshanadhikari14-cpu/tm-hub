@@ -50,7 +50,7 @@ async function prepare() {
   // every team in the hub (teams.json); each job remembers its team for the later calls
   let teams = ['main'];
   try {
-    teams = JSON.parse(fs.readFileSync(path.join(ROOT, 'teams.json'), 'utf8')).map((t) => t.id);
+    teams = JSON.parse(fs.readFileSync(path.join(ROOT, 'teams.json'), 'utf8')).filter((t) => !t.paused).map((t) => t.id); // a paused team gets no PTM reports
   } catch {}
   const jobs = [];
   for (const team of teams) {

@@ -28,11 +28,15 @@ Run from `C:\Users\MY PC\Lighthouse\ptm-work`.
 - What the parent raised, what the TM/STM observed (classes, practice sheets, evaluations, marks, attendance,
   behaviour), and what was agreed. One plain sentence each, most important first.
 - Say who raised it ("His mother said…", "Tutors reported…"). Use the student's first name.
+- **Write in the first person, as the TM who sends this report.** The TM's side is "we" or "I": "We discussed…",
+  "We have shared…", "I have explained…", "We agreed…". Never "The TM has discussed…", "The TM said…" or the TM's
+  name. The STM, if they joined, is "the STM" ("The STM and I explained…").
 - Only what was said in the meeting. No guesses; if a number or date is unclear, leave it out or put it in `check`.
 
 ## Actions
 - 2 or 3 only. Each is something the TM does (owner is always the TM), concrete and checkable: book a class,
   brief the tutor, track practice sheets weekly, book a counsellor slot, call the parent back.
+- Write each action in the first person too: "I will book…", "We will share…", never "The TM will…".
 - `due` is a short date like `15 Dec`, within about 2 weeks of the meeting date, or `Ongoing`.
 
 ## Who attended
