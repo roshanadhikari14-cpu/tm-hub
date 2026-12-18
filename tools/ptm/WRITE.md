@@ -41,8 +41,9 @@ Run from `C:\Users\MY PC\Lighthouse\ptm-work`.
 
 ## Who attended
 - The TM hosts. Other staff are often only invited, and Lighthouse does not record whether they joined.
-- Set `stmJoined` to true only if the transcript clearly shows a second staff member speaking (for example the TM
-  hands over to someone, or two staff voices address the parent). Otherwise false.
+- Leave `stmJoined` false. A second staff voice is usually another invitee (a co-TM or trainee), not the STM, and
+  saying the STM attended when they did not is wrong. Set it to true only if the transcript names the STM (Roshan)
+  as speaking. Write any other staff member as "we".
 - Never name staff other than the TM: anyone senior who joined is "the STM". Student ID, school and the CRM link
   are added for you.
 
