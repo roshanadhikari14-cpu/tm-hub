@@ -2462,11 +2462,14 @@ function talkLegend(b) {
     ${dot('watch', 'Concerning')} Behind pace, but within 30% of it.
     ${dot('critical', 'Needs attention')} More than 30% behind pace.</div>`;
 }
-// "M 80% · S 99%": TM process done from Student Learning Progress, averaged when several TMs are given
+// TM process done (Maths), from Student Learning Progress: 80%+ on track, 70–79% low, under 70% concerning.
+// Averaged when several TMs are given (the team row).
 function procCell(list) {
-  const avg = (k) => { const v = list.map((x) => x[k]).filter((x) => typeof x === 'number'); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
-  const one = (lbl, v) => (v == null ? `${lbl} —` : `<span style="color:${v >= 80 ? 'var(--green)' : v >= 60 ? 'var(--amber,#b7791f)' : 'var(--red)'}">${lbl} ${v}%</span>`);
-  return `${one('Maths', avg('maths'))}<br>${one('Science', avg('science'))}`;
+  const v = list.map((x) => x.maths).filter((x) => typeof x === 'number');
+  if (!v.length) return '—';
+  const p = Math.round(v.reduce((a, b) => a + b, 0) / v.length);
+  const [cls, label] = p >= 80 ? ['clear', 'On track'] : p >= 70 ? ['watch', 'Low'] : ['critical', 'Concerning'];
+  return `<b>${p}%</b> <span class="pill ${cls}" style="margin-left:6px">${label}</span>`;
 }
 // ---------- Task board ----------
 async function tasks([key]) {
@@ -2495,7 +2498,7 @@ async function tasks([key]) {
     t.kind === 'talk'
       ? '<th class="num">Today</th><th class="num">On calls</th><th class="num">PTM today</th><th class="num">Last day talk time</th><th class="num">Parents connected</th><th class="num">Connected / dialled</th><th class="num">Unique students dialled</th>'
       : '<th class="num">At 10 AM</th><th class="num">' + (t.kind === 'booking' ? 'Booked (work report)' : 'Closed today') + '</th><th class="num">Still open</th><th class="num">Flagged</th>'
-  }<th>Progress</th>${t.key === 'nc15' ? '<th class="num">NC-15 %</th>' : ''}${t.kind === 'booking' ? '<th class="num" title="Student Learning Progress (since last exam): evals that needed a LIFT or catch-up and got it">TM process done</th>' : ''}<th>Status</th><th>Idea / hint</th></tr></thead><tbody>${totalRow()}${b.rows
+  }<th>Progress</th>${t.key === 'nc15' ? '<th class="num">NC-15 %</th>' : ''}${t.kind === 'booking' ? '<th class="num" title="Maths, from Student Learning Progress (since last exam). 80% and above on track, 70 to 79% low, under 70% concerning.">TM process done</th>' : ''}<th>Status</th><th>Idea / hint</th></tr></thead><tbody>${totalRow()}${b.rows
     .map((r) => {
       const s = r.tasks[t.key];
       const st = t.kind === 'talk' && s.liveStatus ? s.liveStatus : s.status;
