@@ -20,7 +20,7 @@
   .xm-bulb::after { content: ''; position: absolute; inset: -7px; border-radius: 50%; background: inherit; filter: blur(7px); opacity: .55; }
   @keyframes xmTw { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
   @keyframes xmSw { 0%,100% { transform: rotate(-6deg) } 50% { transform: rotate(6deg) } }
-  .xm-baubles { position: fixed; top: 0; right: 26px; display: flex; gap: 16px; pointer-events: none; z-index: 19; }
+  .xm-baubles { position: fixed; top: 0; left: calc(var(--side, 240px) + 46%); display: flex; gap: 16px; pointer-events: none; z-index: 19; }
   .xm-bb { position: relative; transform-origin: 50% 0; animation: xmSwing 3.4s ease-in-out infinite; }
   .xm-bb i { display: block; width: 1px; margin: 0 auto; background: #9ca3af; }
   .xm-bb b { display: block; width: 24px; height: 24px; border-radius: 50%; box-shadow: inset -5px -6px 0 rgba(0,0,0,.18), inset 4px 4px 0 rgba(255,255,255,.35); position: relative; }
@@ -33,7 +33,7 @@
   @keyframes xmPop { from { transform: translateY(40px) scale(.6); opacity: 0 } to { transform: none; opacity: 1 } }
   .xm-hat { position: absolute; left: -2px; top: -15px; width: 34px; transform: rotate(-22deg); pointer-events: none; z-index: 2; }
   .brand { position: relative; }
-  .xm-hi { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; padding: 3px 11px; border-radius: 999px; font-size: 12px; font-weight: 700; vertical-align: middle;
+  .xm-hi { display: flex; align-self: flex-start; align-items: center; gap: 6px; margin: -14px 0 0 8px; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; vertical-align: middle;
     color: #fff; background: linear-gradient(90deg,#dc2626,#16a34a,#dc2626); background-size: 200% 100%; animation: xmSlide 4s linear infinite; }
   @keyframes xmSlide { to { background-position: -200% 0 } }
   .xm-sleigh { position: fixed; left: 0; top: 0; width: 250px; pointer-events: none; z-index: 19; will-change: transform; }
@@ -43,7 +43,7 @@
   .xm-sleigh .bob { animation: xmBob .64s ease-in-out infinite alternate; }
   @keyframes xmBob { from { transform: translateY(-2px) } to { transform: translateY(2px) } }
   .xm-spark { position: fixed; pointer-events: none; z-index: 60; font-size: 14px; line-height: 1; will-change: transform, opacity; }
-  @media (max-width: 900px) { .xm-lights { left: 0 } .xm-tree { display: none } .xm-baubles { right: 8px } .xm-sleigh { width: 170px } }
+  @media (max-width: 900px) { .xm-hi { display: none } .xm-lights { left: 0 } .xm-tree { display: none } .xm-baubles { left: 40% } .xm-sleigh { width: 170px } }
   @media print { .xm-layer, .xm-snow, .xm-lights, .xm-baubles, .xm-tree, .xm-sleigh, .xm-hat, .xm-hi { display: none !important } }`;
 
   const treeSvg = `<svg viewBox="0 0 92 120" xmlns="http://www.w3.org/2000/svg">
@@ -186,8 +186,7 @@
   function decorate() {
     const brand = document.querySelector('.brand');
     if (brand && !brand.querySelector('.xm-hat')) brand.appendChild(el('span', 'xm-hat', hatSvg));
-    const crumbs = document.querySelector('.crumbs h1');
-    if (crumbs && !document.querySelector('.xm-hi')) crumbs.insertAdjacentElement('afterend', el('span', 'xm-hi', '🎄 Merry Christmas'));
+    if (brand && !document.querySelector('.xm-hi')) brand.insertAdjacentElement('afterend', el('span', 'xm-hi', '🎄 Merry Christmas'));
   }
   function enable() {
     if (on) return;
