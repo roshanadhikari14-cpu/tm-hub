@@ -1396,7 +1396,7 @@ async function ptmNotesAction(b, res) {
         const stm = String(ownerEmail() || senderAddr() || '').trim().toLowerCase();
         const msg = PtmNotes.mail({ tm, student: m.student, studentId: m.studentId, date: m.date, subject: String(b.subject || '').slice(0, 200), text, check, sender: sender(), corrected: true });
         if (!msg.to) throw new Error('The TM has no mail address in the team list.');
-        if (stm && stm !== msg.to) msg.cc = [stm];
+        if (stm && stm !== msg.to) msg.to = [msg.to, stm]; // the owner is in To as well (owner's ask, 18 Dec)
         await sendCc(msg);
         mail = { sent: true, to: msg.to, cc: msg.cc, at: new Date().toISOString() };
       } catch (e) {
@@ -1422,6 +1422,9 @@ async function ptmNotesAction(b, res) {
         const check = (Array.isArray(b.check) ? b.check : []).map((c) => String(c).slice(0, 200)).slice(0, 3);
         const msg = PtmNotes.mail({ tm, student: m.student, studentId: m.studentId, date: m.date, subject, text, check, sender: sender() });
         if (!msg.to) throw new Error('The TM has no mail address in the team list.');
+        // the owner (STM) is in To with the TM
+        const stm = String(ownerEmail() || senderAddr() || '').trim().toLowerCase();
+        if (stm && stm !== msg.to) msg.to = [msg.to, stm];
         await sendCc(msg);
         mail = { sent: true, to: msg.to, at: new Date().toISOString() };
       } catch (e) {
