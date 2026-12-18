@@ -2421,6 +2421,11 @@ async function runTaskReminders() {
 async function everyTeam(job) {
   const out = {};
   for (const t of TEAMS()) {
+    // a paused team (teams.json "paused": true) gets no mails, reminders or refreshes until it is switched back on
+    if (t.paused) {
+      out[t.id] = { skipped: 'This team is paused.' };
+      continue;
+    }
     out[t.id] = await inTeam(t.id, async () => {
       if (t.id !== MAIN && !G.account()) return { skipped: `${t.owner || 'The senior TM'} has not connected the mailbox yet.` };
       return job();
@@ -2549,7 +2554,7 @@ app.get('/api/cron/:slot', async (req, res) => {
   }
   // every team in turn, each in its own data and with its own mailbox
   const out = {};
-  for (const t of TEAMS()) out[t.id] = await inTeam(t.id, () => cronSlot(slot)).catch((e) => ({ error: e.message }));
+  for (const t of TEAMS()) out[t.id] = t.paused ? { skipped: 'This team is paused.' } : await inTeam(t.id, () => cronSlot(slot)).catch((e) => ({ error: e.message }));
   const main = out[MAIN] || {};
   res.status(main.error ? 500 : 200).json({ ...main, teams: out });
 });

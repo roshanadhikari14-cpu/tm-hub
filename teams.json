@@ -2,6 +2,7 @@
   { "id": "main", "name": "Roshan's team", "stm": "Roshan Adhikari" },
   {
     "id": "dibya",
+    "paused": true,
     "name": "Dibya's team",
     "stm": "Dibya Kumari",
     "owner": "dibya.k@uprio.com",
