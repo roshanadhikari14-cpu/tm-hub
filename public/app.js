@@ -2378,7 +2378,7 @@ async function tm([name, focus]) {
       ${ring(P.score, 'lg')}
     </div>
     <div class="grid g-2" style="margin-top:18px">
-      <div class="card rise" style="--i:1"><h3>Performance card</h3><div class="sub">Each metric scored out of 100, weighted into the overall score</div><div class="metric-rows">${metricRows}</div></div>
+      <div class="card rise" style="--i:1"><h3>Performance card · today</h3><div class="sub">Today's tasks done so far, each out of 100 (talk time against what is due by now), weighted into the score</div><div class="metric-rows">${metricRows}</div></div>
       <div class="card rise" style="--i:2"><h3>Student outcomes</h3><div class="sub">From the All Students tab</div>
         <div class="quality" style="margin-top:14px;grid-template-columns:repeat(2,1fr)">
           <div class="go" data-sf="all|name" title="Show all students"><b><span data-count="${P.students}">0</span></b><span>active students</span></div>
