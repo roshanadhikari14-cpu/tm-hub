@@ -1818,7 +1818,7 @@ app.get('/api/students-all', async (req, res) => {
     for (const s of (A.students && A.students[M.lhName(m)]) || []) {
       const a = s.att || {};
       rows.push({
-        id: s.id, name: s.name, grade: s.grade, school: s.school, batch: s.batch, level: s.level, oneOnOne: s.oneOnOne, lapsed: s.lapsed,
+        id: s.id, name: s.name, grade: s.grade, school: s.school, schoolId: s.schoolId, batch: s.batch, level: s.level, oneOnOne: s.oneOnOne, lapsed: s.lapsed,
         joinedAt: s.joinedAt, renewal: s.renewal, greenPct: s.greenPct, processPct: s.processPct, improvementPct: s.improvementPct,
         lastContact: s.lastContact, lastCall: callOf(s), attPct: a.regHeld ? Math.round((100 * a.regAttended) / a.regHeld) : null, streak: a.streak || 0,
         tm: m.name,
