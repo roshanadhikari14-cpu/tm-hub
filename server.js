@@ -1354,8 +1354,8 @@ async function ptmNotesAction(b, res) {
       const day = /^d{4}-d{2}-d{2}$/.test(b.date || '') ? b.date : istNow().date;
       const db = PtmNotes.load();
       const rem = Remarks.load();
-      const list = (await ptmMeetings(day, day)).filter((m) => tmOfHost(m.host));
-      return res.json({ day, meetings: list.map((m) => { const n = db[m.id] || {}; return { id: m.id, studentId: m.studentId, student: m.student, school: ptmSchoolOf(m.studentId), tm: tmOfHost(m.host).name, date: m.date, slot: m.slot, minutes: m.parentMinutes, agenda: m.agenda, status: m.status, recording: Boolean(m.recording), parentJoined: Boolean(m.parentJoined), note: n.status || '', tries: n.tries || 0, error: n.error || '', mailed: Boolean(n.mail && n.mail.sent), remarkBy: (rem[m.id] && rem[m.id].by) || '' }; }) });
+      const list = (await ptmNoteMeetings()).filter((m) => String(m.date) === day);
+      return res.json({ day, meetings: list.map((m) => { const n = db[m.id] || {}; return { id: m.id, studentId: m.studentId, student: m.student, school: ptmSchoolOf(m.studentId), tm: tmOfHost(m.host).name, date: m.date, slot: m.slot, minutes: m.parentMinutes, agenda: m.agenda, status: m.status, recording: Boolean(m.recording), parentJoined: Boolean(m.parentJoined), note: n.status || '', tries: n.tries || 0, error: n.error || '', mail: n.mail || null, remarkBy: (rem[m.id] && rem[m.id].by) || '' }; }) });
     }
     const m = (await ptmNoteMeetings()).find((x) => x.id === String(b.id || ''));
     if (!m) return res.status(404).json({ error: 'No such PTM.' });
