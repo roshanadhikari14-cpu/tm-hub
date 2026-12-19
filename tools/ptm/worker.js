@@ -12,7 +12,7 @@ const { Readable } = require('stream');
 const ROOT = path.join(__dirname, '..', '..');
 const WORK = path.join(ROOT, '..', 'ptm-work');
 const HUB = 'https://tm-task-mailer.vercel.app';
-const PER_RUN = 2;
+const PER_RUN = 4;
 const CRM = 'https://lighthouse.uprio.com/tutoring-crm';
 
 const key = () => fs.readFileSync(path.join(ROOT, 'tools', 'vantage', '.key'), 'utf8').trim();
@@ -74,10 +74,15 @@ async function prepare() {
       const parts = [];
       for (let i = 0; i < links.length; i++) {
         const video = path.join(dir, `part-${i + 1}.mp4`);
-        await download(links[i], video);
         const txt = path.join(dir, `part-${i + 1}.txt`);
-        transcribe(video, txt);
-        fs.rmSync(video, { force: true });
+        // fast path: ffmpeg reads only the audio straight from the link; if that fails, download the file and retry
+        try {
+          transcribe(links[i], txt);
+        } catch {
+          await download(links[i], video);
+          transcribe(video, txt);
+          fs.rmSync(video, { force: true });
+        }
         const body = fs.readFileSync(txt, 'utf8').trim();
         if (body) parts.push(`--- Recording part ${i + 1} ---\n${body}`);
         fs.rmSync(txt, { force: true });
@@ -105,7 +110,13 @@ function next() {
   const id = fs.readdirSync(WORK).find((d) => fs.existsSync(path.join(WORK, d, '.ready')));
   if (!id) return console.log('NOTHING waiting.');
   const job = readJob(id);
-  console.log(JSON.stringify({ ...job, transcript: path.join(WORK, id, 'transcript.txt'), write: path.join(WORK, id, 'report.json') }, null, 1));
+  // everything needed to write the report in one print: the job, where to write, and the (already compact) transcript
+  const { id: _i, team: _t, ...info } = job;
+  console.log(`ID ${id}
+WRITE ${path.join(WORK, id, 'report.json')}
+${JSON.stringify(info)}
+`);
+  console.log(fs.readFileSync(path.join(WORK, id, 'transcript.txt'), 'utf8'));
 }
 
 const D = (iso) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -141,14 +152,14 @@ function compose(job, r) {
     'Discussion points',
     ...points.map((p, i) => `${i + 1}. ${p.mail}`),
     '',
-    `Action plan (owner: ${job.tm})`,
+    `Action plan`,
     ...actions.map((a, i) => `${i + 1}. ${a.mail}${a.due ? ` Due: ${a.due}.` : ''}`),
     '',
     'Regards,',
     job.tm,
     'Tutor Manager, UPRIO',
   ].join('\n');
-  const remark = [`Auto from the PTM recording${r.stmJoined === true ? ' (STM attended)' : ''}.`, 'Discussed:', ...points.map((p) => '• ' + p.plain), `Actions (owner: ${job.tm}):`, ...actions.map((a) => `• ${a.plain}${a.due ? ` (due ${a.due})` : ''}`)].join('\n').slice(0, 2000);
+  const remark = [`Auto from the PTM recording${r.stmJoined === true ? ' (STM attended)' : ''}.`, 'Discussed:', ...points.map((p) => '• ' + p.plain), `Actions:`, ...actions.map((a) => `• ${a.plain}${a.due ? ` (due ${a.due})` : ''}`)].join('\n').slice(0, 2000);
   const check = (r.check || []).map((c) => clean(c, 200)).filter(Boolean).slice(0, 3);
   return { subject, text, remark, check };
 }
