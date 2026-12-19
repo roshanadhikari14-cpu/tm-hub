@@ -62,8 +62,45 @@
     font: 600 12.5px/1.45 'Plus Jakarta Sans', sans-serif; box-shadow: 0 10px 28px rgba(0,0,0,.2); z-index: 61; cursor: pointer; }
   .xm-hi b { background: rgba(255,255,255,.22); padding: 0 7px; border-radius: 999px; margin-left: 2px; }
   .xm-spark { position: fixed; pointer-events: none; z-index: 60; font-size: 14px; line-height: 1; will-change: transform, opacity; }
-  @media (max-width: 900px) { .xm-hi { display: none } .xm-lights { left: 0 } .xm-tree { display: none } .xm-baubles { left: 40% } .xm-sleigh { width: 170px } }
-  @media print { .xm-bubble, .xm-gift, .xm-tip, .xm-layer, .xm-snow, .xm-lights, .xm-baubles, .xm-tree, .xm-sleigh, .xm-hat, .xm-hi { display: none !important } }`;
+
+  /* gift pile beside the tree: click to open; every task closed adds one */
+  .xm-pile { position: fixed; right: 122px; bottom: 14px; display: flex; align-items: flex-end; gap: 6px; z-index: 17; pointer-events: none; }
+  .xm-box { position: relative; width: 40px; cursor: pointer; pointer-events: auto; transition: transform .2s cubic-bezier(.3,1.6,.5,1); filter: drop-shadow(0 4px 6px rgba(0,0,0,.18)); }
+  .xm-box:nth-child(2n) { width: 34px; } .xm-box:nth-child(3n) { width: 46px; }
+  .xm-box:hover { transform: translateY(-4px) rotate(-4deg); }
+  .xm-box svg { display: block; width: 100%; overflow: visible; }
+  .xm-box .lid { transform-box: fill-box; transform-origin: 50% 100%; }
+  .xm-box.new { animation: xmDrop .7s cubic-bezier(.3,1.6,.5,1) both; }
+  @keyframes xmDrop { from { transform: translateY(-120px) rotate(-30deg); opacity: 0 } to { transform: none; opacity: 1 } }
+  .xm-box.wiggle { animation: xmWig 2.6s ease-in-out infinite; }
+  @keyframes xmWig { 0%,86%,100% { transform: rotate(0) } 89% { transform: rotate(-9deg) } 92% { transform: rotate(8deg) } 95% { transform: rotate(-5deg) } }
+  .xm-count { position: absolute; top: -9px; right: -7px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: #dc2626; color: #fff; font: 700 11px/18px 'Plus Jakarta Sans', sans-serif; text-align: center; border: 2px solid #fff; }
+  .xm-note { position: fixed; z-index: 62; max-width: 250px; padding: 12px 14px 12px; border-radius: 14px; background: #fffbeb; color: #422006; border: 2px dashed #dc2626;
+    font: 600 13px/1.45 'Plus Jakarta Sans', sans-serif; box-shadow: 0 14px 34px rgba(0,0,0,.22); pointer-events: auto; cursor: pointer; }
+  .xm-note b { display: block; font-size: 22px; margin-bottom: 3px; }
+  .xm-note small { display: block; margin-top: 6px; color: #92400e; font-weight: 500; }
+  /* task closed / reopened popup */
+  .xm-pop-bg { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; background: rgba(15,23,42,.35); backdrop-filter: blur(2px); }
+  .xm-pop { position: relative; width: min(340px, 88vw); padding: 22px 22px 18px; border-radius: 22px; text-align: center; color: #fff; overflow: hidden;
+    background: radial-gradient(circle at 50% 0, #ef4444, #991b1b 70%); box-shadow: 0 24px 60px rgba(0,0,0,.35); font-family: 'Plus Jakarta Sans', sans-serif; border: 3px solid #fde047; }
+  .xm-pop.green { background: radial-gradient(circle at 50% 0, #22c55e, #14532d 70%); }
+  .xm-pop .gift { width: 110px; margin: 4px auto 6px; overflow: visible; }
+  .xm-pop .gift .lid { transform-box: fill-box; transform-origin: 50% 100%; animation: xmLid .9s .35s cubic-bezier(.3,1.6,.5,1) both; }
+  .xm-pop .gift .body { transform-origin: 50% 100%; animation: xmShake .4s ease-in-out 1; }
+  .xm-pop .gift .out { animation: xmOut .7s .7s cubic-bezier(.3,1.6,.5,1) both; transform-box: fill-box; transform-origin: 50% 100%; }
+  @keyframes xmLid { to { transform: translate(-26px,-46px) rotate(-38deg); } }
+  @keyframes xmShake { 0%,100% { transform: rotate(0) } 25% { transform: rotate(-6deg) } 75% { transform: rotate(6deg) } }
+  @keyframes xmOut { from { transform: translateY(30px) scale(.2); opacity: 0 } to { transform: none; opacity: 1 } }
+  .xm-pop h2 { margin: 4px 0 6px; font-size: 22px; font-weight: 800; color: #fff; }
+  .xm-pop p { margin: 0 0 12px; font-size: 14px; line-height: 1.45; color: #fef3c7; }
+  .xm-pop .t { display: inline-block; max-width: 100%; margin-bottom: 10px; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,.16); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .xm-pop .streak { font-size: 12px; color: #fde68a; margin-bottom: 12px; }
+  .xm-pop button { border: 0; border-radius: 999px; padding: 9px 22px; font: 700 14px 'Plus Jakarta Sans', sans-serif; color: #7f1d1d; background: #fde047; cursor: pointer; }
+  .xm-pop.green button { color: #14532d; }
+  .xm-pop .fl { position: absolute; color: #fff; opacity: .5; pointer-events: none; animation: xmFall 3s linear infinite; }
+  @keyframes xmFall { from { transform: translateY(-30px) } to { transform: translateY(380px) } }
+  @media (max-width: 900px) { .xm-pile { right: 14px } .xm-hi { display: none } .xm-lights { left: 0 } .xm-tree { display: none } .xm-baubles { left: 40% } .xm-sleigh { width: 170px } }
+  @media print { .xm-pile, .xm-note, .xm-pop-bg, .xm-bubble, .xm-gift, .xm-tip, .xm-layer, .xm-snow, .xm-lights, .xm-baubles, .xm-tree, .xm-sleigh, .xm-hat, .xm-hi { display: none !important } }`;
 
   const treeSvg = `<svg viewBox="0 0 92 120" xmlns="http://www.w3.org/2000/svg">
     <rect x="40" y="98" width="12" height="14" rx="2" fill="#7c4a1e"/>
@@ -279,7 +316,7 @@
   }
   function tipOnce() {
     if (localStorage.getItem('xmasTip')) return;
-    const t = el('div', 'xm-tip', '✨ Psst! Click the tree, the baubles and the lights. Catch gifts from Santa’s sleigh, click the Santa hat to call him, or type <b>snow</b> for a blizzard.');
+    const t = el('div', 'xm-tip', '✨ Psst! Click the tree, the baubles and the lights. Open the gifts beside the tree (every task you close adds one), catch gifts from Santa’s sleigh, click the Santa hat to call him, or type <b>snow</b> for a blizzard.');
     document.body.appendChild(t);
     const close = () => { localStorage.setItem('xmasTip', '1'); t.remove(); };
     t.onclick = close; setTimeout(close, 14000);
@@ -301,6 +338,128 @@
     root.querySelectorAll('.xm-bb').forEach((b) => b.addEventListener('click', (e) => baubleClick(b, e)));
   }
 
+
+  // ---------- gift pile: 3 fresh gifts a day, +1 for every task closed (max 7) ----------
+  const PILE = 'xmasPile';
+  const today = () => new Date().toDateString();
+  function pile() {
+    let p; try { p = JSON.parse(localStorage.getItem(PILE)) || {}; } catch { p = {}; }
+    if (p.day !== today()) p = { day: today(), left: 3, opened: 0, closed: 0 };
+    return p;
+  }
+  const savePile = (p) => localStorage.setItem(PILE, JSON.stringify(p));
+  const WRAPS = [['#dc2626', '#fde047'], ['#16a34a', '#fca5a5'], ['#2563eb', '#fde047'], ['#a855f7', '#fef3c7'], ['#f59e0b', '#dc2626'], ['#0ea5e9', '#fff']];
+  const boxSvg = (c, r, big) => `<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg">
+    <g class="body"><rect x="4" y="16" width="32" height="22" rx="2" fill="${c}"/><rect x="17" y="16" width="6" height="22" fill="${r}"/><rect x="4" y="16" width="32" height="4" fill="rgba(0,0,0,.12)"/></g>
+    ${big ? `<g class="out"><text x="20" y="14" text-anchor="middle" font-size="18">${big}</text></g>` : ''}
+    <g class="lid"><rect x="2" y="10" width="36" height="8" rx="2" fill="${c}"/><rect x="17" y="10" width="6" height="8" fill="${r}"/>
+    <path d="M20 10 C12 1 6 6 13 10 Z M20 10 C28 1 34 6 27 10 Z" fill="${r}" stroke="rgba(0,0,0,.15)" stroke-width=".6"/></g></svg>`;
+  const SURPRISES = [
+    ['🍪', 'A virtual cookie!', 'Stand up and stretch for one minute. Santa insists.'],
+    ['☕', 'Chai coupon', 'Good for one guilt-free chai break today.'],
+    ['🦌', 'Rudolph says', 'One more parent call and your nose will glow too!'],
+    ['🎅', 'Santa joke', 'Why is Santa great at follow-ups? He checks his list twice!'],
+    ['⛄', 'Snowman joke', 'What do snowmen eat for lunch? Brrr-gers! 🍔'],
+    ['🌟', 'Gold star', 'You are on the Nice List this year. Official.'],
+    ['🎶', 'Jingle time', 'Type “jingle” anywhere for a light show.'],
+    ['🧦', 'Lucky sock', 'Your next call will be a happy parent. Try it!'],
+    ['🍫', 'Chocolate!', 'A sweet one for clearing your board. Keep going!'],
+    ['🎄', 'Tree secret', 'Click the tree for a party, type “snow” for a blizzard.'],
+    ['🐧', 'Penguin joke', 'How does a penguin build its house? Igloos it together!'],
+    ['💌', 'A note from Lighthouse', 'Students learn better because of the calls you make. Thank you!'],
+  ];
+  function renderPile(fresh) {
+    if (!root) return;
+    let box = root.querySelector('.xm-pile');
+    if (!box) { box = el('div', 'xm-pile'); root.appendChild(box); }
+    const p = pile(), n = Math.min(p.left, 7);
+    box.innerHTML = '';
+    for (let i = 0; i < n; i++) {
+      const [c, r] = WRAPS[(i + p.opened) % WRAPS.length];
+      const g = el('div', 'xm-box' + (i === n - 1 ? ' wiggle' : '') + (fresh && i === n - 1 ? ' new' : ''), boxSvg(c, r));
+      g.title = 'Open me!';
+      g.style.animationDelay = (i === n - 1 && !fresh) ? '0s' : '';
+      g.addEventListener('click', (e) => openGift(g, e));
+      box.appendChild(g);
+    }
+    if (n) box.lastChild.appendChild(el('span', 'xm-count', String(n)));
+    else {
+      const g = el('div', 'xm-box', boxSvg('#9ca3af', '#e5e7eb'));
+      g.style.opacity = '.55'; g.title = 'No gifts left. Close a task to get one!';
+      g.addEventListener('click', (e) => { e.stopPropagation();giftNote(g, '🎁', 'All opened!', 'Close a task to put a new gift under the tree.'); });
+      box.appendChild(g);
+    }
+  }
+  let noteT = 0;
+  function giftNote(anchor, icon, title, text, foot) {
+    document.querySelectorAll('.xm-note').forEach((x) => x.remove());
+    const r = anchor.getBoundingClientRect();
+    const n = el('div', 'xm-note', `<b>${icon}</b><strong>${title}</strong><br>${text}${foot ? `<small>${foot}</small>` : ''}`);
+    document.body.appendChild(n);
+    const w = n.offsetWidth, h = n.offsetHeight;
+    n.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
+    n.style.top = Math.max(8, r.top - h - 14) + 'px';
+    n.animate([{ transform: 'translateY(20px) scale(.5)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, easing: 'cubic-bezier(.3,1.6,.5,1)' });
+    n.onclick = () => n.remove();
+    clearTimeout(noteT); noteT = setTimeout(() => n.remove(), 6500);
+  }
+  function openGift(g, e) {
+    e.stopPropagation();
+    if (g._busy) return; g._busy = true;
+    g.classList.remove('wiggle');
+    const lid = g.querySelector('.lid');
+    const shake = g.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(-12deg)' }, { transform: 'rotate(12deg)' }, { transform: 'rotate(-8deg)' }, { transform: 'rotate(0)' }], { duration: 420 });
+    shake.onfinish = () => {
+      lid.animate([{ transform: 'none' }, { transform: 'translate(-8px,-26px) rotate(-35deg)', opacity: 1, offset: .6 }, { transform: 'translate(-14px,-34px) rotate(-60deg)', opacity: 0 }], { duration: 650, easing: 'ease-out', fill: 'forwards' });
+      const r = g.getBoundingClientRect();
+      burst({ clientX: r.left + r.width / 2, clientY: r.top + 6 }, 18);
+      [784, 988, 1175].forEach((f, i) => setTimeout(() => chime(f), i * 90));
+      const p = pile(); p.left = Math.max(0, p.left - 1); p.opened++; savePile(p);
+      const [icon, title, text] = SURPRISES[(p.opened * 7 + new Date().getDate()) % SURPRISES.length];
+     giftNote(g, icon, title, text, p.left ? `${p.left} more gift${p.left > 1 ? 's' : ''} waiting 🎁` : 'Close a task to earn another gift!');
+      setTimeout(() => renderPile(false), 700);
+    };
+  }
+
+  // ---------- popup when a task is closed or reopened ----------
+  const CHEERS = [
+    ['Task closed! 🎉', 'Santa just ticked it off his list too.'],
+    ['Ho ho ho! Done! 🎅', 'That’s one more on the Nice List.'],
+    ['Sleigh-ed it! 🛷', 'Reindeer are doing a happy dance.'],
+    ['Jingle bells, task done! 🔔', 'Your board is getting lighter.'],
+    ['Wrapped up! 🎁', 'Neatly tied with a bow.'],
+    ['Snow-tastic! ❄', 'Cool work, keep it rolling.'],
+    ['Elf-level work! 🧝', 'The North Pole is impressed.'],
+  ];
+  function popup(kind, title) {
+    if (!on) return;
+    document.querySelectorAll('.xm-pop-bg').forEach((x) => x.remove());
+    const p = pile();
+    let head, line, extra = '', green = false, big = '⭐';
+    if (kind === 'done') {
+      p.closed++; p.left = Math.min(7, p.left + 1); savePile(p);
+      [head, line] = CHEERS[(p.closed + new Date().getMinutes()) % CHEERS.length];
+      const streak = p.closed === 1 ? 'First task closed today! 🥇' : p.closed === 3 ? 'Hat-trick! 3 tasks closed today 🎩' : p.closed === 5 ? 'High five! 5 tasks closed today ✋' : p.closed >= 10 ? `${p.closed} tasks today. You are Santa’s favourite! 🏆` : `${p.closed} tasks closed today`;
+      extra = `<div class="streak">${streak} · a new gift is under the tree 🎁</div>`;
+      big = ['⭐', '🍬', '🧸', '🍪', '🏆', '🎈'][p.closed % 6];
+    } else {
+      green = true; head = 'Back on Santa’s list 📜'; line = 'Reopened. The elves will keep an eye on it.'; big = '🧝';
+    }
+    const [c, r] = green ? ['#dc2626', '#fde047'] : ['#16a34a', '#fde047'];
+    const flakes = calm ? '' : Array.from({ length: 10 }, (_, i) => `<span class="fl" style="left:${i * 10 + 3}%;top:-20px;animation-delay:${-i * .31}s;font-size:${10 + (i % 3) * 4}px">❄</span>`).join('');
+    const bg = el('div', 'xm-pop-bg', `<div class="xm-pop${green ? ' green' : ''}" role="dialog" aria-live="polite">${flakes}
+      <div class="gift">${boxSvg(c, r, big)}</div><h2>${head}</h2>${title ? `<div class="t">${String(title).replace(/[&<>"]/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]))}</div>` : ''}
+      <p>${line}</p>${extra}<button type="button">${kind === 'done' ? 'Yay! 🎉' : 'On it! 💪'}</button></div>`);
+    document.body.appendChild(bg);
+    renderPile(kind === 'done');
+    const close = () => { bg.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200 }).onfinish = () => bg.remove(); };
+    bg.onclick = close;
+    bg.querySelector('.xm-pop').animate([{ transform: 'scale(.3) rotate(-8deg)', opacity: 0 }, { transform: 'scale(1.06)', opacity: 1, offset: .7 }, { transform: 'none' }], { duration: 520, easing: 'ease-out' });
+    if (kind === 'done') { party(2500); [523, 659, 784, 1047, 1319].forEach((f, i) => setTimeout(() => chime(f), 300 + i * 100)); setTimeout(() => burst({ clientX: innerWidth / 2, clientY: innerHeight / 2 - 60 }, 26), 650); }
+    else [784, 659, 523].forEach((f, i) => setTimeout(() => chime(f), i * 120));
+    setTimeout(close, 5200);
+  }
+
   // ---------- on / off ----------
   function decorate() {
     const brand = document.querySelector('.brand');
@@ -320,7 +479,7 @@
     canvas = el('canvas', 'xm-snow'); ctx = canvas.getContext('2d');
     root.append(canvas, lights(), baubles(), el('div', 'xm-tree', treeSvg));
     document.body.appendChild(root);
-    decorate(); wire(); tipOnce();
+    decorate(); wire(); renderPile(false); tipOnce();
     sizeSnow(); startSnow(); scheduleSleigh(true);
   }
   function disable() {
@@ -328,7 +487,7 @@
     on = false; stopSnow(); clearTimeout(sleighTimer);
     document.body.classList.remove('xmas');
     root && root.remove(); root = null; flakes = [];
-    document.querySelectorAll('.xm-hat,.xm-hi,.xm-spark,.xm-bubble,.xm-gift,.xm-tip').forEach((x) => x.remove());
+    document.querySelectorAll('.xm-hat,.xm-hi,.xm-spark,.xm-bubble,.xm-gift,.xm-tip,.xm-note,.xm-pop-bg').forEach((x) => x.remove());
   }
   function wanted() { return season && localStorage.getItem(KEY) !== 'off'; }
 
@@ -345,6 +504,8 @@
 
   window.Xmas = {
     season, isOn: () => on,
+    taskDone: (title) => popup('done', title),
+    taskReopened: (title) => popup('reopen', title),
     set(v) { localStorage.setItem(KEY, v ? 'on' : 'off'); v && season ? enable() : disable(); },
   };
   const go = () => wanted() && enable();

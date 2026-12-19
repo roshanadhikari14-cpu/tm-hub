@@ -1408,7 +1408,8 @@ function tkDraw(j) {
       tkKeep(next);
       tracker({ show: next });
       tkConfetti(box.left + box.width / 2, box.top + box.height / 2);
-      toast('Marked complete.', 'ok');
+      if (window.Xmas && window.Xmas.isOn()) window.Xmas.taskDone(t.title);
+      else toast('Marked complete.', 'ok');
       api('/api/tracker', { body: { action: 'done', id: t.id, comment } })
         .then(tkDoneMails)
         .catch((err) => {
@@ -1699,7 +1700,7 @@ function tkDraw(j) {
         btn.textContent = btn.textContent.replace(list.hidden ? 'hide' : 'show', list.hidden ? 'show' : 'hide');
       } else if (what === 'notes') popup(t);
       else if (what === 'done') finish(t);
-      else if (what === 'reopen') send({ action: 'reopen', id: t.id }, 'Reopened.');
+      else if (what === 'reopen') send({ action: 'reopen', id: t.id }, 'Reopened.', () => window.Xmas && window.Xmas.isOn() && window.Xmas.taskReopened(t.title));
       else if (what === 'remind') window.confirm('Send the task mail to ' + t.assignee + '?') && send({ action: 'remind', id: t.id }, 'Done.');
       else if (what === 'delete') window.confirm('Delete this task?') && send({ action: 'delete', id: t.id }, 'Deleted.');
       else if (what === 'edit') {
@@ -1748,7 +1749,7 @@ function tkDraw(j) {
         else toast(t.auto ? 'This closes by itself once cleared in Lighthouse.' : 'Only the person it is assigned to can complete it.', 'err');
       }
       else if (lane.dataset.lane !== 'done' && t.lane === 'done') {
-        if (mine(t)) send({ action: 'reopen', id: t.id }, 'Reopened.');
+        if (mine(t)) send({ action: 'reopen', id: t.id }, 'Reopened.', () => window.Xmas && window.Xmas.isOn() && window.Xmas.taskReopened(t.title));
         else toast('Only the person who assigned it can reopen it.', 'err');
       } else if (lane.dataset.lane !== t.lane) toast('The lane follows the due date. Use ✎ to change it.', 'err');
     };
