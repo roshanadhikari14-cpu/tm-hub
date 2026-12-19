@@ -1,4 +1,4 @@
-/* Christmas theme: snowfall, twinkling lights, swinging baubles, a tree, a flying reindeer sleigh and a burst on every click.
+/* Christmas theme (interactive: click the tree, baubles, lights, sleigh and Santa hat; the pointer blows snow; type snow / santa / jingle): snowfall, twinkling lights, swinging baubles, a tree, a flying reindeer sleigh and a burst on every click.
    Light on load: one small canvas for snow (paused when the tab is hidden), everything else is CSS transforms/opacity.
    On from 1 Dec to 6 Jan unless switched off in Settings (saved for this browser). */
 (function () {
@@ -8,6 +8,9 @@
   const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const COLORS = ['#ff3b5c', '#22c55e', '#facc15', '#38bdf8', '#f472b6', '#fb923c', '#a78bfa'];
   let on = false, raf = 0, sleighTimer = 0, canvas, ctx, flakes = [], W = 0, H = 0, root;
+  let mx = -999, my = -999, boost = 0, boostUntil = 0;
+  const GIFTS = 'xmasGifts';
+  const gifts = () => +localStorage.getItem(GIFTS) || 0;
 
   const css = `
   body.xmas .main { padding-top: 40px; }
@@ -42,9 +45,25 @@
   @keyframes xmRun { from { transform: rotate(28deg) } to { transform: rotate(-28deg) } }
   .xm-sleigh .bob { animation: xmBob .64s ease-in-out infinite alternate; }
   @keyframes xmBob { from { transform: translateY(-2px) } to { transform: translateY(2px) } }
+  /* interactive bits */
+  .xm-bulb, .xm-bb, .xm-tree, .xm-sleigh, .xm-hat { pointer-events: auto; cursor: pointer; }
+  .xm-bulb { box-shadow: 0 0 0 7px transparent; }
+  .xm-tree { transition: transform .25s cubic-bezier(.3,1.6,.5,1); }
+  .xm-tree:hover { transform: scale(1.08) rotate(-2deg); }
+  .xm-tree.party .tw { animation-duration: .25s; }
+  .xm-tree.party .star { animation: xmSpin .8s linear 2; }
+  @keyframes xmSpin { to { transform: rotate(360deg) scale(1.3) } }
+  .xm-lights.party .xm-bulb { animation: xmRainbow .5s steps(1) infinite, xmSw .6s ease-in-out infinite; }
+  @keyframes xmRainbow { 0% { background: #ff3b5c } 20% { background: #22c55e } 40% { background: #facc15 } 60% { background: #38bdf8 } 80% { background: #f472b6 } }
+  .xm-bubble { position: fixed; right: 112px; bottom: 96px; max-width: 220px; padding: 9px 13px; border-radius: 14px 14px 4px 14px; background: #fff; color: #14532d;
+    font: 600 13px/1.4 'Plus Jakarta Sans', sans-serif; box-shadow: 0 10px 28px rgba(0,0,0,.16); border: 2px solid #16a34a; pointer-events: none; z-index: 61; }
+  .xm-gift { position: fixed; left: 0; top: 0; font-size: 22px; pointer-events: none; z-index: 61; will-change: transform; }
+  .xm-tip { position: fixed; right: 24px; bottom: 150px; max-width: 240px; padding: 10px 14px; border-radius: 12px; background: linear-gradient(135deg,#b91c1c,#15803d); color: #fff;
+    font: 600 12.5px/1.45 'Plus Jakarta Sans', sans-serif; box-shadow: 0 10px 28px rgba(0,0,0,.2); z-index: 61; cursor: pointer; }
+  .xm-hi b { background: rgba(255,255,255,.22); padding: 0 7px; border-radius: 999px; margin-left: 2px; }
   .xm-spark { position: fixed; pointer-events: none; z-index: 60; font-size: 14px; line-height: 1; will-change: transform, opacity; }
   @media (max-width: 900px) { .xm-hi { display: none } .xm-lights { left: 0 } .xm-tree { display: none } .xm-baubles { left: 40% } .xm-sleigh { width: 170px } }
-  @media print { .xm-layer, .xm-snow, .xm-lights, .xm-baubles, .xm-tree, .xm-sleigh, .xm-hat, .xm-hi { display: none !important } }`;
+  @media print { .xm-bubble, .xm-gift, .xm-tip, .xm-layer, .xm-snow, .xm-lights, .xm-baubles, .xm-tree, .xm-sleigh, .xm-hat, .xm-hi { display: none !important } }`;
 
   const treeSvg = `<svg viewBox="0 0 92 120" xmlns="http://www.w3.org/2000/svg">
     <rect x="40" y="98" width="12" height="14" rx="2" fill="#7c4a1e"/>
@@ -123,9 +142,13 @@
     if (t - last < 30) return; // ~33 fps is plenty for snow
     const dt = Math.min(3, (t - last) / 16.7); last = t;
     ctx.clearRect(0, 0, W, H);
+    boost = t < boostUntil ? 3 : Math.max(0, boost - 0.05 * dt);
     for (const f of flakes) {
-      f.y += f.v * dt; f.s += 0.02 * dt; f.x += Math.sin(f.s) * 0.4 * dt;
-      if (f.y > H + 8) Object.assign(f, flake(false));
+      // the pointer pushes nearby flakes away
+      const ddx = f.x - mx, ddy = f.y - my, d2 = ddx * ddx + ddy * ddy;
+      if (d2 < 8100 && d2 > 1) { const d = Math.sqrt(d2), k = (90 - d) / 90; f.x += (ddx / d) * 4 * k * dt; f.y += (ddy / d) * 2.5 * k * dt; }
+      f.y += f.v * (1 + boost) * dt; f.x += boost * 0.6 * dt; f.s += 0.02 * dt; f.x += Math.sin(f.s) * 0.4 * dt;
+      if (f.y > H + 8 || f.x > W + 20) Object.assign(f, flake(false));
       ctx.globalAlpha = f.o;
       ctx.fillStyle = '#c7d7f5';
       if (f.star) { ctx.font = `${f.r * 4}px sans-serif`; ctx.fillText('❄', f.x, f.y); }
@@ -136,8 +159,8 @@
   function stopSnow() { cancelAnimationFrame(raf); raf = 0; }
 
   // ---------- sleigh ----------
-  function flySleigh() {
-    if (!on || document.hidden || calm) return;
+  function flySleigh(now) {
+    if (!on || document.hidden || (calm && !now)) return;
     const s = el('div', 'xm-sleigh', sleighSvg);
     const ltr = Math.random() < 0.5;
     const y = 50 + Math.random() * 110;
@@ -145,6 +168,7 @@
     s.firstChild.style.transform = ltr ? 'none' : 'scaleX(-1)';
     root.appendChild(s);
     const from = ltr ? -280 : innerWidth + 30, to = ltr ? innerWidth + 30 : -280;
+    s.onclick = (e) => { e.stopPropagation(); dropGifts(s); };
     const a = s.animate([
       { transform: `translate(${from}px, ${y}px)` },
       { transform: `translate(${(from + to) / 2}px, ${y - 40}px)` },
@@ -160,19 +184,20 @@
   // ---------- click burst ----------
   const GLYPHS = ['❄', '★', '✦', '●', '❄', '✶'];
   let lastBurst = 0;
-  function burst(e) {
+  function burst(e, count) {
     if (!on || calm) return;
     const t = performance.now();
-    if (t - lastBurst < 90) return;
+    if (!count && t - lastBurst < 90) return;
     lastBurst = t;
-    for (let i = 0; i < 12; i++) {
+    const n = count || 12;
+    for (let i = 0; i < n; i++) {
       const p = el('span', 'xm-spark');
       p.textContent = GLYPHS[i % GLYPHS.length];
       p.style.left = e.clientX - 7 + 'px'; p.style.top = e.clientY - 7 + 'px';
       p.style.color = COLORS[(i + Math.floor(t)) % COLORS.length];
       p.style.fontSize = 10 + Math.random() * 10 + 'px';
       document.body.appendChild(p);
-      const ang = (i / 12) * 6.283 + Math.random() * 0.4, dist = 40 + Math.random() * 45;
+      const ang = (i / n) * 6.283 + Math.random() * 0.4, dist = 40 + Math.random() * 45;
       const dx = Math.cos(ang) * dist, dy = Math.sin(ang) * dist;
       p.animate([
         { transform: 'translate(0,0) scale(.4) rotate(0)', opacity: 1 },
@@ -182,11 +207,110 @@
     }
   }
 
+  // ---------- interactions ----------
+  let audio;
+  const NOTES = [659, 659, 659, 659, 659, 659, 659, 784, 523, 587, 659]; // the opening bells, one note per click
+  let note = 0;
+  function chime(freq) {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+      o.type = 'triangle'; o.frequency.value = freq || NOTES[note++ % NOTES.length];
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.07, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+      o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.65);
+    } catch {}
+  }
+  const LINES = ['Ho ho ho! 🎅 Great work today!', 'Merry Christmas from Lighthouse! 🎄', 'Every call counts, keep shining ✨', 'Santa saw those bookings. Nice list! 📜',
+    'Hot chocolate break? ☕ You earned it.', 'May your tasks close themselves 🎁', 'Let it snow, let it snow! ❄', 'Jingle all the way to 100% 🔔'];
+  let bubbleT = 0;
+  function say(text) {
+    let b = document.querySelector('.xm-bubble');
+    if (!b) { b = el('div', 'xm-bubble'); document.body.appendChild(b); }
+    b.textContent = text;
+    b.animate([{ transform: 'scale(.4) translateY(14px)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.3,1.6,.5,1)' });
+    clearTimeout(bubbleT); bubbleT = setTimeout(() => b.remove(), 3200);
+  }
+  function party(ms) {
+    const tree = root && root.querySelector('.xm-tree'), l = root && root.querySelector('.xm-lights');
+    tree && tree.classList.add('party'); l && l.classList.add('party');
+    boostUntil = performance.now() + ms;
+    setTimeout(() => { tree && tree.classList.remove('party'); l && l.classList.remove('party'); }, ms);
+  }
+  function treeClick(e) {
+    e.stopPropagation();
+    burst(e, 22);
+    party(3500);
+    say(LINES[Math.floor(Math.random() * LINES.length)]);
+    [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => chime(f), i * 110));
+  }
+  function bulbPop(b) {
+    if (b._busy) return; b._busy = true;
+    b.style.background = COLORS[Math.floor(Math.random() * COLORS.length)];
+    b.animate([{ transform: 'scale(1)', filter: 'brightness(1)' }, { transform: 'scale(1.9)', filter: 'brightness(1.6)' }, { transform: 'scale(1)', filter: 'brightness(1)' }], { duration: 420, easing: 'ease-out' }).onfinish = () => (b._busy = false);
+  }
+  function baubleClick(b, e) {
+    e.stopPropagation();
+    b.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(38deg)' }, { transform: 'rotate(-30deg)' }, { transform: 'rotate(18deg)' }, { transform: 'rotate(-8deg)' }, { transform: 'rotate(0)' }], { duration: 1300, easing: 'ease-out', composite: 'add' });
+    burst(e, 10);
+    chime();
+  }
+  function dropGifts(s) {
+    const r = s.getBoundingClientRect();
+    chime(784); setTimeout(() => chime(1047), 120);
+    for (let i = 0; i < 3; i++) {
+      const g = el('span', 'xm-gift'); g.textContent = ['🎁', '🎀', '🎁'][i];
+      document.body.appendChild(g);
+      const x0 = r.left + r.width * (0.15 + i * 0.12), y0 = r.top + r.height * 0.6, x1 = x0 + (Math.random() - 0.5) * 160, y1 = innerHeight - 40 - Math.random() * 60;
+      g.animate([
+        { transform: `translate(${x0}px,${y0}px) rotate(0)` },
+        { transform: `translate(${(x0 + x1) / 2}px,${y0 - 30}px) rotate(120deg)`, offset: 0.25 },
+        { transform: `translate(${x1}px,${y1}px) rotate(400deg)` },
+      ], { duration: 1300 + i * 180, easing: 'cubic-bezier(.45,0,.9,.6)', fill: 'forwards' }).onfinish = () => {
+        g.remove();
+        burst({ clientX: x1 + 10, clientY: y1 + 10 }, 16);
+        localStorage.setItem(GIFTS, gifts() + 1);
+        paintCount();
+      };
+    }
+  }
+  function paintCount() {
+    const hi = document.querySelector('.xm-hi');
+    if (hi) hi.innerHTML = '🎄 Merry Christmas' + (gifts() ? ` <b title="Gifts caught from Santa's sleigh">🎁 ${gifts()}</b>` : '');
+  }
+  function tipOnce() {
+    if (localStorage.getItem('xmasTip')) return;
+    const t = el('div', 'xm-tip', '✨ Psst! Click the tree, the baubles and the lights. Catch gifts from Santa’s sleigh, click the Santa hat to call him, or type <b>snow</b> for a blizzard.');
+    document.body.appendChild(t);
+    const close = () => { localStorage.setItem('xmasTip', '1'); t.remove(); };
+    t.onclick = close; setTimeout(close, 14000);
+  }
+  // type "snow" for a blizzard, "santa" for the sleigh, "jingle" for a light show (not while typing in a field)
+  let typed = '';
+  function onKey(e) {
+    if (!on || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
+    const tg = e.target; if (tg && (tg.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName))) return;
+    typed = (typed + e.key.toLowerCase()).slice(-8);
+    if (typed.endsWith('snow')) { party(6000); say('Let it snow! ❄❄❄'); typed = ''; }
+    else if (typed.endsWith('santa')) { flySleigh(true); say('Here comes Santa! Click the sleigh 🎁'); typed = ''; }
+    else if (typed.endsWith('jingle')) { party(4000); NOTES.forEach((f, i) => setTimeout(() => chime(f), i * 170)); typed = ''; }
+  }
+  function wire() {
+    root.querySelector('.xm-tree').addEventListener('click', treeClick);
+    root.querySelector('.xm-lights').addEventListener('pointerover', (e) => e.target.classList.contains('xm-bulb') && bulbPop(e.target));
+    root.querySelector('.xm-lights').addEventListener('click', (e) => { if (e.target.classList.contains('xm-bulb')) { bulbPop(e.target); chime(880 + Math.random() * 400); } });
+    root.querySelectorAll('.xm-bb').forEach((b) => b.addEventListener('click', (e) => baubleClick(b, e)));
+  }
+
   // ---------- on / off ----------
   function decorate() {
     const brand = document.querySelector('.brand');
-    if (brand && !brand.querySelector('.xm-hat')) brand.appendChild(el('span', 'xm-hat', hatSvg));
-    if (brand && !document.querySelector('.xm-hi')) brand.insertAdjacentElement('afterend', el('span', 'xm-hi', '🎄 Merry Christmas'));
+    if (brand && !brand.querySelector('.xm-hat')) {
+      const hat = el('span', 'xm-hat', hatSvg);
+      hat.title = 'Call Santa';
+      hat.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); flySleigh(true); say('Here comes Santa! Click the sleigh 🎁'); });
+      brand.appendChild(hat);
+    }
+    if (brand && !document.querySelector('.xm-hi')) { brand.insertAdjacentElement('afterend', el('span', 'xm-hi')); paintCount(); }
   }
   function enable() {
     if (on) return;
@@ -196,7 +320,7 @@
     canvas = el('canvas', 'xm-snow'); ctx = canvas.getContext('2d');
     root.append(canvas, lights(), baubles(), el('div', 'xm-tree', treeSvg));
     document.body.appendChild(root);
-    decorate();
+    decorate(); wire(); tipOnce();
     sizeSnow(); startSnow(); scheduleSleigh(true);
   }
   function disable() {
@@ -204,15 +328,18 @@
     on = false; stopSnow(); clearTimeout(sleighTimer);
     document.body.classList.remove('xmas');
     root && root.remove(); root = null; flakes = [];
-    document.querySelectorAll('.xm-hat,.xm-hi,.xm-spark').forEach((x) => x.remove());
+    document.querySelectorAll('.xm-hat,.xm-hi,.xm-spark,.xm-bubble,.xm-gift,.xm-tip').forEach((x) => x.remove());
   }
   function wanted() { return season && localStorage.getItem(KEY) !== 'off'; }
 
   const style = el('style'); style.textContent = css; document.head.appendChild(style);
-  document.addEventListener('pointerdown', burst, { passive: true });
+  document.addEventListener('pointerdown', (e) => burst(e), { passive: true });
+  document.addEventListener('pointermove', (e) => { mx = e.clientX; my = e.clientY; }, { passive: true });
+  document.addEventListener('pointerleave', () => { mx = my = -999; });
+  document.addEventListener('keydown', onKey);
   document.addEventListener('visibilitychange', () => { if (!on) return; document.hidden ? stopSnow() : startSnow(); });
   let rz = 0;
-  addEventListener('resize', () => { if (!on) return; clearTimeout(rz); rz = setTimeout(() => { sizeSnow(); const l = root.querySelector('.xm-lights'); l.replaceWith(lights()); }, 200); });
+  addEventListener('resize', () => { if (!on) return; clearTimeout(rz); rz = setTimeout(() => { sizeSnow(); const l = root.querySelector('.xm-lights'); const nl = lights(); l.replaceWith(nl); nl.addEventListener('pointerover', (e) => e.target.classList.contains('xm-bulb') && bulbPop(e.target)); }, 200); });
   // the page title is re-rendered on navigation; keep the greeting next to it
   addEventListener('hashchange', () => on && setTimeout(decorate, 50));
 
