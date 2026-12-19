@@ -1174,12 +1174,12 @@ require('./lib/paperRoutes')(app, {
     }
   },
   ownerName: () => ownerEmail() || 'this PC',
-  // the finished report goes to the student's TM, with the STM (owner) in CC
+  // the finished report goes to the student's TM, with the STM (owner) in To as well
   notify: async (job, pdf) => {
     const m = PaperMail.build(job, pdf, { team: team(), stm: ownerEmail() || senderAddr(), url: APP_URL(), sender: sender() });
     if (!m) throw new Error('No mail address to send to.');
     await sendCc(m);
-    return [m.to, ...m.cc];
+    return [].concat(m.to, m.cc);
   },
 });
 
