@@ -1351,7 +1351,7 @@ async function ptmNotesAction(b, res) {
     }
     // read-only: one day's PTMs with what happened to each report (for checking what was never mailed)
     if (b.action === 'day') {
-      const day = /^d{4}-d{2}-d{2}$/.test(b.date || '') ? b.date : istNow().date;
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(b.date || '') ? b.date : istNow().date;
       const db = PtmNotes.load();
       const rem = Remarks.load();
       const list = (await ptmNoteMeetings()).filter((m) => String(m.date) === day);
