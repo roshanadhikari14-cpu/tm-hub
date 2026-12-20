@@ -18,12 +18,19 @@ document.body.insertAdjacentHTML(
 
 // ---------- helpers ----------
 async function api(path, opts) {
-  const res = await fetch(path, opts && opts.body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(opts.body) } : opts);
+  let res;
+  try {
+    res = await fetch(path, opts && opts.body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(opts.body) } : opts);
+  } catch {
+    throw new Error(navigator.onLine === false ? 'You are offline. Check the internet connection and try again.' : 'Could not reach the hub. Please try again in a moment.');
+  }
   const j = await res.json().catch(() => ({}));
   if (res.status === 401 && j.login) showLogin(j);
-  if (!res.ok) throw new Error(j.error || `Request failed (${res.status})`);
+  if (!res.ok) throw new Error(j.error || (res.status >= 500 ? 'The hub is busy right now. Please try again in a minute.' : `Something went wrong (code ${res.status}). Please try again.`));
   return j;
 }
+// 2026-12-20 -> 20 Dec 2026 (anything else is shown as it is)
+const niceDay = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : d || '');
 // Several answers arriving together (parents, passcodes, calls) redraw a table once, on the next frame.
 const oneFrame = (fn) => {
   let q = 0;
@@ -200,7 +207,7 @@ function animate(root = view) {
     const t0 = performance.now();
     const dur = 380;
     const step = (t) => {
-      const p = Math.min(1, (t - t0) / dur);
+      const p = Math.max(0, Math.min(1, (t - t0) / dur));
       el.textContent = Math.round(end * (1 - Math.pow(1 - p, 3)));
       if (p < 1) requestAnimationFrame(step);
     };
@@ -1919,7 +1926,7 @@ async function students() {
         </div>
       </div>
     </div>
-    <div class="note" style="margin:-6px 0 12px">PTMs done between ${esc(j.from)} and ${esc(j.to)}, with the parent’s time in the meeting. “Long call or PTM” is a call of 4 min 30 sec or more, or a PTM where the parent stayed over 4 minutes. ${j.error ? `<span style="color:var(--red)">PTM data could not load: ${esc(j.error)}</span>` : ''}</div>
+    <div class="note" style="margin:-6px 0 12px">PTMs done between ${esc(niceDay(j.from))} and ${esc(niceDay(j.to))}, with the parent’s time in the meeting. “Long call or PTM” is a call of 4 min 30 sec or more, or a PTM where the parent stayed over 4 minutes. ${j.error ? `<span style="color:var(--red)">PTM data could not load: ${esc(j.error)}</span>` : ''}</div>
     <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl"><thead><tr><th class="num">#</th>${thSort('Student', 'name', stState)}${owner ? thSort('TM', 'tm', stState) : ''}<th>Parent / phone</th>${mailCol ? '<th>Email</th>' : ''}<th>Student passcode</th>${thSort('Learning', 'learn', stState)}${thSort('Last parent call', 'call', stState)}${thSort(`Last long call (4:30 min+) or PTM, ${LONG_DAYS} days`, 'long', stState)}${thSort('PTMs done (30 days)', 'ptm', stState)}${thSort('PTM report', 'rep', stState)}</tr></thead><tbody id="stBody"></tbody></table></div><div class="actions" id="stMore" style="justify-content:center;padding:10px"></div></div>`;
   const shortDate = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   const paint = () => {

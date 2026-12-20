@@ -214,7 +214,19 @@ async function build(id, pictures) {
         const sections = await page.$$('section');
         for (const [i, s] of sections.entries()) await s.screenshot({ path: path.join(out, `p-${String(i + 1).padStart(2, '0')}.png`) });
       }
-      return Buffer.from(await page.pdf({ printBackground: true, preferCSSPageSize: true }));
+      const file = Buffer.from(await page.pdf({ printBackground: true, preferCSSPageSize: true }));
+      if (pictures) try {
+        // one overview picture of every page, so a check needs one image instead of one per page
+        const out = path.join(dir, 'preview');
+        const shots = fs.readdirSync(out).filter((f) => /^p-\d+\.png$/.test(f)).sort();
+        const cells = shots.map((f) => `<figure><img src="data:image/png;base64,${fs.readFileSync(path.join(out, f)).toString('base64')}"><figcaption>${f.slice(2, 4)}</figcaption></figure>`).join('');
+        await page.setViewport({ width: 1500, height: 800 });
+        await page.setContent(`<style>body{margin:0;background:#fff;font:600 14px sans-serif}main{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;padding:6px}figure{margin:0;border:1px solid #ccc}img{width:100%;display:block}figcaption{text-align:center;padding:2px}</style><main>${cells}</main>`, { waitUntil: 'load' });
+        await page.screenshot({ path: path.join(out, 'sheet.png'), fullPage: true });
+      } catch (e) {
+        console.log('(No overview picture: ' + e.message + '. Read the single pages instead.)');
+      }
+      return file;
     });
     if (pdf.length <= MAX_REPORT) {
       fs.writeFileSync(path.join(dir, 'report.pdf'), pdf);
@@ -271,7 +283,7 @@ async function main() {
     console.log(`Turned ${note} by ${turn} degrees. Read it again.`);
   } else if (cmd === 'preview') {
     const out = await build(id, true);
-    console.log(`Report: ${path.join(out.dir, 'report.pdf')} (${Math.round(out.pdf.length / 1024)} KB)\nPage pictures: ${path.join(out.dir, 'preview')}`);
+    console.log(`Report: ${path.join(out.dir, 'report.pdf')} (${Math.round(out.pdf.length / 1024)} KB)\nOverview of all pages: ${path.join(out.dir, 'preview', 'sheet.png')} (single pages p-NN.png in the same folder)`);
     if (out.tight.length) console.log('Hard to read, shorten these: ' + out.tight.join(', '));
   } else if (cmd === 'publish') {
     const { dir, job, a, pdf } = await build(id, false);

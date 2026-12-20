@@ -424,6 +424,7 @@ const accessOf = (email) => Access.roleOf(email, { owner: ownerEmails(), team: t
 const mayLogin = (email) => G.allowed(email) && accessOf(email).role !== null;
 const isOwner = (req) => !GATED || Boolean(req.user && ownerEmails().includes(req.user));
 let lastPull = 0;
+let pulling = null;
 // everything after this runs as the request's team
 app.use((req, res, next) => inTeam(teamOfRequest(req), next));
 // a super admin switches team; the hub then shows that team's dashboard
@@ -439,13 +440,18 @@ app.use(async (req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
   if (persist.enabled) {
     try {
-      // Reads reuse a check made in the last 10 seconds; anything that changes data always checks.
+      // Reads reuse a check made in the last 10 seconds; anything that changes data always checks first.
       const t0 = Date.now();
       let checked = false;
-      if (req.method !== 'GET' || req.path.startsWith('/api/cron/') || Date.now() - lastPull > 10000) {
-        await persist.pull();
-        lastPull = Date.now();
-        checked = true;
+      const must = req.method !== 'GET' || req.path.startsWith('/api/cron/') || Date.now() - lastPull > 60000;
+      if (must || Date.now() - lastPull > 10000) {
+        // Changes and cron jobs always wait for the latest data. A plain read on a warm server answers from what it
+        // has (checked within the last minute) and brings itself up to date behind the reply, saving a database trip.
+        if (!pulling) pulling = persist.pull().then(() => (lastPull = Date.now())).finally(() => (pulling = null));
+        if (must) {
+          await pulling;
+          checked = true;
+        } else pulling.catch(() => {});
       }
       // Timing for speed checks: where the server runs and how long the database check took.
       res.setHeader('Server-Timing', `db;dur=${checked ? Date.now() - t0 : 0};desc="${checked ? 'checked' : 'reused'}", fn;desc="${process.env.VERCEL_REGION || 'local'}"`);
