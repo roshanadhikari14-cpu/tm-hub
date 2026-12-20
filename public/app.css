@@ -608,3 +608,8 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 @keyframes pcShake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
 @keyframes pcGlow { 0% { background: rgba(22,163,74,.35); box-shadow: 0 0 0 4px rgba(22,163,74,.25); } 100% { background: transparent; box-shadow: 0 0 0 0 transparent; } }
 @media (prefers-reduced-motion: reduce) { .pc-copy.copied, .pc-copy.copy-fail, .copy-glow { animation: none; } }
+.age-note { background: var(--amber-bg); color: var(--ink, inherit); border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent); border-left: 4px solid var(--amber); border-radius: 12px; padding: 10px 14px; margin: 0 0 12px; font-size: 13px; line-height: 1.5; }
+.age-note b { color: var(--amber); }
+.hero .hero-first { color: inherit; font-weight: 700; text-decoration: underline; text-decoration-color: rgba(255,255,255,.45); text-underline-offset: 3px; }
+.hero .hero-first:hover { text-decoration-color: currentColor; }
+.log .log-sum { display: block; padding: 10px 14px; font-size: 13px; color: var(--muted, #667); border-bottom: 1px solid var(--line, rgba(0,0,0,.06)); }

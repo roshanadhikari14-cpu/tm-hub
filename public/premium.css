@@ -494,3 +494,16 @@ th.sortable:hover { color: var(--ink, #1d2b2c); }
 .fx-on .rv { transition-duration: 0.2s !important; translate: 0 8px; }
 .fx-on .rv.rv-in { translate: 0 0; }
 .table-wrap { contain: content; }
+
+/* Sidebar groups: Daily / Students / Team */
+.nav .nav-group { margin: 14px 14px 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; color: rgba(174, 179, 205, .6); }
+.nav .nav-group:first-child { margin-top: 2px; }
+.nav .nav-group[hidden] { display: none; }
+@media (max-width: 820px) {
+  .nav .nav-group { display: none; }
+  .nav { justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav a { flex: 0 0 auto; min-width: 62px; }
+  .nav a span[data-short] { font-size: 0; }
+  .nav a span[data-short]::after { content: attr(data-short); font-size: 10.5px; }
+}

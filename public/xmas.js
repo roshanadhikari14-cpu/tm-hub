@@ -29,7 +29,7 @@
   .xm-bb b { display: block; width: 24px; height: 24px; border-radius: 50%; box-shadow: inset -5px -6px 0 rgba(0,0,0,.18), inset 4px 4px 0 rgba(255,255,255,.35); position: relative; }
   .xm-bb b::before { content: ''; position: absolute; top: -5px; left: 8px; width: 8px; height: 6px; border-radius: 2px; background: #d4a017; }
   @keyframes xmSwing { 0%,100% { transform: rotate(7deg) } 50% { transform: rotate(-7deg) } }
-  .xm-tree { position: fixed; right: 22px; bottom: 16px; width: 92px; pointer-events: none; z-index: 17; filter: drop-shadow(0 6px 10px rgba(0,0,0,.18)); animation: xmPop .9s cubic-bezier(.3,1.6,.5,1) both; }
+  .xm-tree { position: fixed; right: 22px; bottom: 16px; width: 92px; pointer-events: none; z-index: 17; filter: drop-shadow(0 6px 10px rgba(0,0,0,.18)); animation: xmPop .9s cubic-bezier(.3,1.6,.5,1) backwards; }
   .xm-tree .tw { animation: xmTw 1.3s ease-in-out infinite; }
   .xm-tree .star { transform-origin: 46px 9px; animation: xmStar 2.4s ease-in-out infinite; }
   @keyframes xmStar { 0%,100% { transform: scale(1) rotate(0) } 50% { transform: scale(1.25) rotate(18deg) } }
@@ -99,7 +99,11 @@
   .xm-pop.green button { color: #14532d; }
   .xm-pop .fl { position: absolute; color: #fff; opacity: .5; pointer-events: none; animation: xmFall 3s linear infinite; }
   @keyframes xmFall { from { transform: translateY(-30px) } to { transform: translateY(380px) } }
-  @media (max-width: 900px) { .xm-pile { right: 14px } .xm-hi { display: none } .xm-lights { left: 0 } .xm-tree { display: none } .xm-baubles { left: 40% } .xm-sleigh { width: 170px } }
+  /* keep the tree and gifts clear of the page: room at the bottom, and see-through until the pointer comes near */
+  body.xmas .main { padding-bottom: 150px; }
+  .xm-pile, .xm-tree { opacity: .6; transition: opacity .2s, transform .25s cubic-bezier(.3,1.6,.5,1); }
+  .xm-pile:hover, .xm-tree:hover { opacity: 1; }
+  @media (max-width: 900px) { .xm-pile { right: 10px; bottom: 86px; transform: scale(.8); transform-origin: right bottom } body.xmas .main { padding-bottom: 170px } .xm-hi { display: none } .xm-lights { left: 0 } .xm-tree { display: none } .xm-baubles { left: 40% } .xm-sleigh { width: 170px } }
   @media print { .xm-pile, .xm-note, .xm-pop-bg, .xm-bubble, .xm-gift, .xm-tip, .xm-layer, .xm-snow, .xm-lights, .xm-baubles, .xm-tree, .xm-sleigh, .xm-hat, .xm-hi { display: none !important } }`;
 
   const treeSvg = `<svg viewBox="0 0 92 120" xmlns="http://www.w3.org/2000/svg">
@@ -465,7 +469,7 @@
     const brand = document.querySelector('.brand');
     if (brand && !brand.querySelector('.xm-hat')) {
       const hat = el('span', 'xm-hat', hatSvg);
-      hat.title = 'Call Santa';
+      hat.setAttribute('aria-hidden', 'true');
       hat.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); flySleigh(true); say('Here comes Santa! Click the sleigh 🎁'); });
       brand.appendChild(hat);
     }

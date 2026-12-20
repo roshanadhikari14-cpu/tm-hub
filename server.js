@@ -1482,21 +1482,21 @@ app.get('/api/renewal-status', (req, res) => {
   }
   res.json({ cycle: Renew.cycleName(d), at: d ? d.at : null, marks });
 });
-// PTMs of the last 20 days, one summary per student: done / parent no-show / not marked / scheduled / none.
+// PTMs of the last 30 days (same window as All students), one summary per student: done / parent no-show / not marked / scheduled / none.
 async function renewalPtms() {
   const today = istDate();
-  const from = addDays(today, -19);
+  const from = addDays(today, -29);
   const key = `ren|${from}|${today}`;
   let hit = ptmRanges.get(key);
   const loadIt = async () => {
     const h = { at: Date.now(), key, data: await ptmMeetings(from, today) };
-    DiskCache.put('ptm-renewals', h.data);
+    DiskCache.put('ptm-renewals30', h.data);
     ptmRanges.set(key, h);
     if (ptmRanges.size > 12) ptmRanges.delete(ptmRanges.keys().next().value);
     return h;
   };
   if (!hit) {
-    const saved = DiskCache.get('ptm-renewals'); // a fresh server answers from the last copy
+    const saved = DiskCache.get('ptm-renewals30'); // a fresh server answers from the last copy
     if (saved) ptmRanges.set(key, (hit = { at: saved.at, key, data: saved.data }));
   }
   if (!hit) hit = await loadIt();

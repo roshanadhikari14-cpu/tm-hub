@@ -255,7 +255,7 @@ function cellText(t, s, slot) {
   if (slot === 'morning') {
     // talk time is always today's so far (yesterday's is on the TM page and in the 11 AM mail)
     if (t.kind === 'talk') return { main: dur(s.minutes, 'm'), sub: 'today' };
-    if (t.kind === 'booking') return { main: s.morning, sub: s.flagged ? `${s.flagged} waiting 5+ days` : 'to book' };
+    if (t.kind === 'booking') return { main: s.morning, sub: s.flagged ? `to book · ${s.flagged} waiting 5+ days` : 'to book' };
     return { main: s.pending, sub: s.flagged ? `${s.flagged} flagged` : 'pending' };
   }
   if (t.kind === 'talk') return { main: dur(s.minutes, 'm'), sub: 'today' };
@@ -388,6 +388,12 @@ function paintChrome() {
   if (!st) return;
   const role = st.role || 'owner';
   $$('.nav a[data-route]').forEach((a) => (a.hidden = !roleOK(a.dataset.route)));
+  // a group title shows only when at least one of its pages is open to this user
+  document.querySelectorAll('.nav .nav-group').forEach((g) => {
+    let n = g.nextElementSibling, any = false;
+    while (n && !n.classList.contains('nav-group')) { if (n.matches('a[data-route]') && !n.hidden) any = true; n = n.nextElementSibling; }
+    g.hidden = !any;
+  });
   const nav = $('.nav');
   let mine = $('#navMine');
   if (role === 'tm' && nav) {
@@ -588,7 +594,7 @@ function rnEnsureInput() {
 function rnUpload() {
   rnEnsureInput().click();
 }
-// PTM status of the last 20 days for one student
+// PTM status of the last 30 days for one student
 const RN_PTM = {
   completed: ['PTM done', 'ok'],
   no_show: ['Parent no-show', 'red'],
@@ -610,6 +616,13 @@ const rnDateCell = (r) => {
   if (rnNoPay(r)) return `<b>${esc(r.via)}</b><br><small style="color:var(--ink-3)">Renewed in Vantage · last paid ${esc(rnDay(r.lastPay) || '—')}</small>${r.due ? `<br><small style="color:var(--ink-3)">Due ${esc(rnDay(r.due))}</small>` : ''}`;
   return `${paid ? `<b>${esc(rnDay(r.lastPay))}</b>` : '<small style="color:var(--ink-3)">Not renewed yet</small>'}${note.map((n) => `<br><small style="color:var(--ink-3)">${esc(n)}</small>`).join('')}`;
 };
+// A warning when an uploaded list is a week or more old, so nobody acts on stale numbers.
+function ageNote(at, what) {
+  const d = Math.floor((Date.now() - new Date(at).getTime()) / 86400000);
+  if (!(d >= 7)) return '';
+  const day = new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+  return `<div class="age-note"><b>This ${esc(what)} is ${d} days old</b> (loaded ${day}). Numbers may have changed since then. ${rnIsOwner() ? 'Use ⬆ Upload data to load a newer export.' : 'Ask Roshan to upload a newer export.'}</div>`;
+}
 async function renewals() {
   title('Renewals', 'Students due to renew, with their status and remarks');
   view.innerHTML = loader();
@@ -651,7 +664,7 @@ async function renewals() {
       ${opt('renew', 'Renewed or not', [['renewed', 'Renewed'], ['pending', 'Yet to renew']])}
       ${opt('rtype', 'Any renewal', [['1st', '1st renewal'], ['2nd', '2nd renewal'], ['3rd', '3rd renewal'], ['3rd +', '3rd+ renewal']].filter((v) => rows.some((r) => r.rtype === v[0])))}
       ${opt('rdate', 'Any renewal date', [...[...new Set(rows.map(rnDateKey).filter((k) => k !== 'none'))].sort().reverse().map((k) => [k, rnDay(k)]), ['none', 'Not renewed yet']])}
-      ${opt('ptm', 'Any PTM status', [['completed', 'PTM done'], ['no_show', 'Parent no-show'], ['unmarked', 'Not marked'], ['upcoming', 'Scheduled'], ['none', 'No PTM in 20 days']])}
+      ${opt('ptm', 'Any PTM status', [['completed', 'PTM done'], ['no_show', 'Parent no-show'], ['unmarked', 'Not marked'], ['upcoming', 'Scheduled'], ['none', 'No PTM in 30 days']])}
       ${opt('school', 'All schools', uniq('school'))}
       ${opt('grade', 'All classes', uniq('grade').map((g) => [g, 'Class ' + g]))}
       ${opt('band', 'Any attendance', ['Below 60%', '60% to 79%', '80% and above'])}
@@ -662,9 +675,10 @@ async function renewals() {
       <button class="btn btn-ghost" id="rnClear" type="button">Clear filters</button>
       <button class="btn btn-ghost" id="rnCsv" type="button">⬇ CSV</button>
     </div>
+    ${ageNote(j.at, 'renewal list')}
     <div class="rn-chips" id="rnSum"></div>
-    <div class="note" style="margin:0 0 10px">PTM status covers ${esc(j.ptmFrom || '')} to ${esc(j.ptmTo || '')} (last 20 days). ${j.ptmError ? `<span style="color:var(--red)">PTM data could not load: ${esc(j.ptmError)}</span>` : ''}</div>
-    <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl rn-tbl"><thead><tr><th class="num">#</th>${thSort('Student', 'name', rnState)}${thSort('School', 'school', rnState)}${thSort('TM', 'tm', rnState)}${thSort('Office', 'office', rnState)}${thSort('Status', 'status', rnState)}${thSort('Renewal', 'rtype', rnState)}${thSort('Renewal date', 'rdate', rnState)}${thSort('Last parent call', 'call', rnState)}${thSort('PTM (last 20 days)', 'ptm', rnState)}${thSort('Remarks', 'remarks', rnState)}</tr></thead><tbody id="rnBody"></tbody></table></div></div>
+    <div class="note" style="margin:0 0 10px">PTM status covers ${esc(niceDay(j.ptmFrom))} to ${esc(niceDay(j.ptmTo))} (last 30 days, same as All students). Only students in this renewal cycle are listed, so the count is lower than on All students. ${j.ptmError ? `<span style="color:var(--red)">PTM data could not load: ${esc(j.ptmError)}</span>` : ''}</div>
+    <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl rn-tbl"><thead><tr><th class="num">#</th>${thSort('Student', 'name', rnState)}${thSort('School', 'school', rnState)}${thSort('TM', 'tm', rnState)}${thSort('Office', 'office', rnState)}${thSort('Status', 'status', rnState)}${thSort('Renewal', 'rtype', rnState)}${thSort('Renewal date', 'rdate', rnState)}${thSort('Last parent call', 'call', rnState)}${thSort('PTM (last 30 days)', 'ptm', rnState)}${thSort('Remarks', 'remarks', rnState)}</tr></thead><tbody id="rnBody"></tbody></table></div></div>
     <div id="rnMore" style="margin:12px 0"></div>`;
   const tagOf = (v, kind) => {
     if (!v) return '';
@@ -724,7 +738,7 @@ async function renewals() {
   const ptmCell = (r) => {
     const p = r.ptm;
     if (j.ptmError) return '<small style="color:var(--ink-3)">PTM data unavailable</small>';
-    if (!p || p.state === 'cancelled') return '<span class="ptag">No PTM in 20 days</span>';
+    if (!p || p.state === 'cancelled') return '<span class="ptag">No PTM in 30 days</span>';
     const [label, cls] = RN_PTM[p.state] || ['PTM', ''];
     const d = p.date ? new Date(p.date + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : '';
     const meta = [d, p.state === 'completed' && p.minutes ? dur(p.minutes) : '', p.count > 1 ? p.count + ' meetings' : ''].filter(Boolean).join(' · ');
@@ -833,7 +847,7 @@ async function renewals() {
   };
   $('#rnCsv').onclick = () => {
     const l = filtered();
-    const cols = [['Student ID', (r) => r.id], ['Student', (r) => r.name], ['Renewed / yet to renew', (r) => rnLabel(r.id)], ['School', (r) => r.school], ['Class', (r) => r.grade], ['TM', (r) => r.tm], ['Office', (r) => r.office], ['Sales status', (r) => r.status], ['Academic status', (r) => r.atStatus], ['Renewal', (r) => r.rtype], ['Renewal date', (r) => (rnDateKey(r) === 'none' ? '' : rnDateKey(r))], ['Due date', (r) => rnYmd(r.due)], ['Last payment', (r) => rnYmd(r.lastPay)], ['Attendance %', (r) => r.att], ['Last parent call', (r) => (r.lastCall ? new Date(r.lastCall.at).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata' }) : '')], ['Last call length (sec)', (r) => (r.lastCall && r.lastCall.seconds != null ? r.lastCall.seconds : '')], ['PTM (20 days)', (r) => (r.ptm && r.ptm.state !== 'cancelled' ? (RN_PTM[r.ptm.state] || [''])[0] + ' ' + (r.ptm.date || '') : 'None')], ['PTM remark', (r) => (r.ptm && r.ptm.remark ? r.ptm.remark.text : '')], ['Remarks', (r) => r.remarks]];
+    const cols = [['Student ID', (r) => r.id], ['Student', (r) => r.name], ['Renewed / yet to renew', (r) => rnLabel(r.id)], ['School', (r) => r.school], ['Class', (r) => r.grade], ['TM', (r) => r.tm], ['Office', (r) => r.office], ['Sales status', (r) => r.status], ['Academic status', (r) => r.atStatus], ['Renewal', (r) => r.rtype], ['Renewal date', (r) => (rnDateKey(r) === 'none' ? '' : rnDateKey(r))], ['Due date', (r) => rnYmd(r.due)], ['Last payment', (r) => rnYmd(r.lastPay)], ['Attendance %', (r) => r.att], ['Last parent call', (r) => (r.lastCall ? new Date(r.lastCall.at).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata' }) : '')], ['Last call length (sec)', (r) => (r.lastCall && r.lastCall.seconds != null ? r.lastCall.seconds : '')], ['PTM (30 days)', (r) => (r.ptm && r.ptm.state !== 'cancelled' ? (RN_PTM[r.ptm.state] || [''])[0] + ' ' + (r.ptm.date || '') : 'None')], ['PTM remark', (r) => (r.ptm && r.ptm.remark ? r.ptm.remark.text : '')], ['Remarks', (r) => r.remarks]];
     const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
     const csv = [cols.map((c) => q(c[0])).join(','), ...l.map((r) => cols.map((c) => q(c[1](r))).join(','))].join('\n');
     const a = document.createElement('a');
@@ -956,6 +970,7 @@ async function tutors() {
       <button class="btn btn-ghost" id="ttClear" type="button">Clear filters</button>
       <button class="btn btn-ghost" id="ttCsv" type="button">⬇ CSV</button>
     </div>
+    ${ageNote(j.at, 'tutor list')}
     <div class="rn-chips" id="ttSum"></div>
     <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl rn-tbl"><thead><tr><th class="num">#</th>${thSort('Tutor', 'name', ttState)}<th>Contact</th>${thSort('Subject and classes', 'subject', ttState)}${thSort('City · Language', 'city', ttState)}${thSort('Joined', 'joined', ttState)}${thSort('Tutor manager', 'tm', ttState)}${thSort('Resignation', 'leave', ttState)}${thSort('Leave today', 'lv', ttState)}</tr></thead><tbody id="ttBody"></tbody></table></div></div>
     <div id="ttMore" style="margin:12px 0"></div>`;
@@ -2043,7 +2058,7 @@ function tmCard(r, i, top = false) {
       <div class="mini-stats">
         <div class="go" data-go="#/tasks/talk" title="Talk time done today (calls + PTMs). Click for the task board"><b>${dur(t.talk.minutes, 'm')}</b><span>talk time done</span></div>
         <div class="go" data-go="#/ptm" title="PTMs booked for today. Click for the PTM tab"><b data-ptmcard="${esc(r.name)}">…</b><span data-ptmsub>PTMs today</span></div>
-        <div class="go" data-go="#/tasks/ic2" title="Open IC2 bookings"><b>${t.ic2.done}/${t.ic2.morning}</b><span>IC2 booked</span></div>
+        <div class="go" data-go="#/tasks/ic2" title="Open IC2 bookings"><b>${t.ic2.done}/${t.ic2.morning}</b><span>IC2 booked today</span></div>
         <div class="go" data-go="#/tasks/chapters" title="Open chapter planning"><b>${t.chapters ? t.chapters.pending : 0}</b><span>chapters missing</span></div>
         <div class="go" data-go="#/tasks/approvals" title="Open approvals"><b>${t.approvals ? t.approvals.pending : 0}</b><span>approvals pending</span></div>
         <div title="Student Learning Progress: TM process done (Maths)"><b>${r.perf.metrics.tmprocess && r.perf.metrics.tmprocess.maths != null ? r.perf.metrics.tmprocess.maths + '%' : '—'}</b><span>Maths TM process done</span></div>
@@ -2084,7 +2099,16 @@ function ncCard(b) {
     <div class="table-wrap"><table class="tbl"><thead><tr><th>Tutor Manager</th><th class="num">NC-15 %</th></tr></thead><tbody>
       <tr style="background:var(--soft,#f4f8fc)"><td><b>All TMs (${rows.length})</b></td><td class="num"><b>${rnPct2(c, n)}</b></td></tr>
       ${rows.map((r) => `<tr data-go="#/tm/${encodeURIComponent(r.name)}/nc15" style="cursor:pointer"><td>${esc(r.name)}</td><td class="num">${rnPct2(r.tasks.nc15.share.count, r.tasks.nc15.share.den)}</td></tr>`).join('')}
-    </tbody></table></div></div>`;
+    </tbody></table></div><div class="note" style="margin-top:8px">Counts are as Lighthouse’s TM Performance report has them for this week, so a TM’s total can differ by a few from the student count on the TM cards (active students today).</div></div>`;
+}
+// The hero line names the single most urgent item, so the first click of the day is obvious.
+function firstUp(critTMs, total) {
+  const all = critTMs.flatMap((r) => S.tasks.filter((t) => r.tasks[t.key] && (t.kind === 'talk' && r.tasks[t.key].liveStatus ? r.tasks[t.key].liveStatus : r.tasks[t.key].status) === 'critical').map((t) => ({ r, t, s: r.tasks[t.key] })));
+  const top = all.filter((x) => x.t.kind !== 'talk').sort((x, y) => (y.s.flagged || 0) - (x.s.flagged || 0) || (y.s.pending || 0) - (x.s.pending || 0))[0] || all[0];
+  const rest = `${critTMs.length} of ${total} TMs have something to look at.`;
+  if (!top) return rest;
+  const n = top.s.flagged ? `${top.s.flagged} overdue` : top.t.kind === 'talk' ? 'behind on talk time' : `${top.s.pending || top.s.morning || 0} pending`;
+  return `Start with <a class="hero-first" href="#/tm/${encodeURIComponent(top.r.name)}/${top.t.key}">${esc(top.r.first)}: ${esc(top.t.short)}, ${n}</a>. ${rest}`;
 }
 async function dashboard() {
   const b = await load();
@@ -2116,7 +2140,7 @@ async function dashboard() {
         p = sum('morning') ? (100 * sum('done')) / sum('morning') : 100;
       }
       return `<span class="rise kpi-wrap" style="--i:${i}" data-go="#/tasks/${t.key}" data-bit="SpotlightCard" data-props="${esc(JSON.stringify({ theme: 'light', spotlightColor: crit ? '#e0563f' : '#5b60d6', intensity: 0.22, spotlightSize: 260, className: `kpi${crit ? ' crit' : ''}` }))}">
-        <div class="top"><div class="ico">${t.icon}</div>${crit ? pill('critical', `${crit} TM${crit > 1 ? 's' : ''}`) : pill('ok', 'OK')}</div>
+        <div class="top"><div class="ico">${t.icon}</div>${crit ? pill('critical', `${crit} TM${crit > 1 ? 's' : ''}`) : t.kind !== 'talk' && sum('flagged') ? pill('watch', `${sum('flagged')} ${t.kind === 'booking' ? 'waiting' : 'overdue'}`) : pill('ok', 'OK')}</div>
         <div class="val">${val}</div><div class="lbl">${esc(t.label)}</div><div class="meta">${esc(meta)}</div>
         <div class="prog ${crit ? 'red' : ''}"><i data-w="${p}"></i></div></span>`;
     })
@@ -2126,7 +2150,7 @@ async function dashboard() {
       ${bit('Aurora', { colorStops: ['#7c81e8', '#b3b6fa', '#4a4fc4'], amplitude: 1.1, blend: 0.6, speed: 0.6, opacity: 0.55, mouseInteraction: true }, '', 'position:absolute;inset:0;display:block;pointer-events:none')}
       ${magic('BorderBeam', { size: 160, duration: 9, colorFrom: '#b3b6fa', colorTo: '#ffffff', borderWidth: 2 })}
       <div style="position:relative"><h2>${bit('BlurText', { text: `${hello}, ${(st.userName || st.fromName || 'there').split(' ')[0]} 👋`, delay: 90, animateBy: 'words', direction: 'top' }, '', 'display:inline-block')}</h2>
-        <p>${b.scoped ? (b.rows.length ? 'Your tasks and students are in My profile. The tiles below are the overall team numbers.' : 'Overall team numbers.') : critTMs.length ? `${critTMs.length} of ${b.rows.length} TMs have something that needs attention.` : 'Everything is on track across the team.'}</p>
+        <p>${b.scoped ? (b.rows.length ? 'Your tasks and students are in My profile. The tiles below are the overall team numbers.' : 'Overall team numbers.') : critTMs.length ? firstUp(critTMs, b.rows.length) : 'Everything is on track across the team.'}</p>
         <div class="hero-faces" style="margin:16px 0 0 12px">${b.rows.map((r) => `<a href="#/tm/${encodeURIComponent(r.name)}" title="${esc(r.name)}"><img src="${photo(r)}" alt=""></a>`).join('')}</div></div>
       <div class="next-send" style="position:relative"><small>${esc(nx.label)}</small><b>${bit('GradientText', { colors: ['#ffffff', '#b3b6fa', '#ffffff'], animationSpeed: 5 }, esc(nx.value))}</b><small style="margin-top:4px">${st.email ? `from ${esc(st.sender)}` : 'Email not set up yet'}</small></div>
     </div>
@@ -2143,7 +2167,7 @@ async function dashboard() {
         }</div></div>
     </div>
     ${ncCard(b)}
-    <div class="section-title"><h2>Team</h2><span>${b.carriedFrom ? "Today's calls and bookings count from today's first refresh · " : ""}Performance score out of 100</span></div>
+    <div class="section-title"><h2>Team</h2><span>${b.carriedFrom ? "Today's calls and bookings count from today's first refresh · " : ""}${b.weekScore ? "This week's score out of 100 (today's score starts at 12 PM, Monday to Saturday)" : "Today's score out of 100"}</span></div>
     <div class="grid g-team">${[...b.rows].sort((a, c) => c.perf.score - a.perf.score).map((r, i) => tmCard(r, i + 11, i === 0)).join('')}</div>`;
 }
 view.addEventListener('click', (e) => {
@@ -2160,15 +2184,15 @@ async function team() {
   const rows = b.rows;
   const openOf = (r) => S.tasks.filter((x) => x.kind === 'list').reduce((a, x) => a + r.tasks[x.key].pending, 0);
   const avg = Math.round(rows.reduce((a, r) => a + r.perf.score, 0) / rows.length);
-  const pushN = rows.filter((r) => /push/i.test(r.perf.grade)).length;
+  const pushN = rows.filter((r) => /push|risk/i.test(r.perf.grade)).length;
   const concN = rows.filter((r) => r.concerns.length).length;
   const openN = rows.reduce((a, r) => a + openOf(r), 0);
   const talkN = rows.reduce((a, r) => a + (r.tasks.talk.minutes || 0), 0);
-  const chips = [['all', 'All', rows.length], ['track', 'On track', rows.length - pushN], ['push', 'Needs a push', pushN], ['concerns', 'Has concerns', concN]];
+  const chips = [['all', 'All', rows.length], ['track', 'On track', rows.length - pushN], ['push', 'Needs a push or at risk', pushN], ['concerns', 'Has concerns', concN]];
   view.innerHTML = `
     <div class="team-sum">
       <button class="ts rise" style="--i:0" data-f="all"><div class="ts-ring">${ring(avg)}</div><div><b>Team score</b><small>average of ${rows.length} TMs</small></div></button>
-      <button class="ts rise" style="--i:1" data-f="push"><div class="ts-n" data-count="${pushN}">0</div><div><b>Need a push</b><small>click to filter</small></div></button>
+      <button class="ts rise" style="--i:1" data-f="push"><div class="ts-n" data-count="${pushN}">0</div><div><b>Need a push or at risk</b><small>click to filter</small></div></button>
       <button class="ts rise" style="--i:2" data-f="concerns"><div class="ts-n" data-count="${concN}">0</div><div><b>With concerns</b><small>critical items today</small></div></button>
       <div class="ts rise" style="--i:3"><div class="ts-n" data-count="${openN}">0</div><div><b>Open items</b><small>across the team</small></div></div>
       <div class="ts rise" style="--i:4"><div class="ts-n">${dur(talkN, 'm')}</div><div><b>Talk time</b><small>done today</small></div></div>
@@ -2184,7 +2208,7 @@ async function team() {
   $('#tmSort').value = teamState.sort;
   const paint = () => {
     const q = teamState.q.trim().toLowerCase();
-    let list = rows.filter((r) => (!q || r.name.toLowerCase().includes(q)) && (teamState.filter === 'all' || (teamState.filter === 'push' && /push/i.test(r.perf.grade)) || (teamState.filter === 'track' && !/push/i.test(r.perf.grade)) || (teamState.filter === 'concerns' && r.concerns.length)));
+    let list = rows.filter((r) => (!q || r.name.toLowerCase().includes(q)) && (teamState.filter === 'all' || (teamState.filter === 'push' && /push|risk/i.test(r.perf.grade)) || (teamState.filter === 'track' && !/push|risk/i.test(r.perf.grade)) || (teamState.filter === 'concerns' && r.concerns.length)));
     const proc = (r) => (r.perf.metrics.tmprocess && r.perf.metrics.tmprocess.maths) ?? -1;
     const key = { score: (r) => -r.perf.score, open: (r) => -openOf(r), talk: (r) => -(r.tasks.talk.minutes || 0), proc: (r) => -proc(r), name: (r) => r.name }[teamState.sort];
     list = [...list].sort((x, y) => (key(x) > key(y) ? 1 : key(x) < key(y) ? -1 : 0));
@@ -2650,9 +2674,17 @@ function recentRuns(runs, mails) {
     })),
   ].sort((a, b) => String(b.at).localeCompare(String(a.at)));
   if (!rows.length) return '<div class="empty" style="display:block">No runs yet</div>';
-  return rows
-    .slice(0, 40)
-    .map((r) => `<div><span>${esc(fmtTime(r.at))}</span><b>${esc(r.kind)}</b><span class="${r.ok ? 'good' : 'bad'}">${r.text}</span></div>`)
+  // the same result repeated back to back is shown once, with how many times and since when
+  const groups = [];
+  for (const r of rows) {
+    const g = groups[groups.length - 1];
+    if (g && g.kind === r.kind && g.ok === r.ok && g.text === r.text) { g.n++; g.first = r.at; } else groups.push({ ...r, n: 1, first: r.at });
+  }
+  const lastOk = rows.find((r) => r.ok);
+  const head = `<div class="log-sum">${lastOk ? `Last successful send: <b>${esc(fmtTime(lastOk.at))}</b> (${esc(lastOk.kind)})` : 'No successful send in this list yet.'}${rows.some((r) => !r.ok) ? ` · ${rows.filter((r) => !r.ok).length} failed` : ''}</div>`;
+  return head + groups
+    .slice(0, 30)
+    .map((r) => `<div><span>${esc(fmtTime(r.at))}</span><b>${esc(r.kind)}</b><span class="${r.ok ? 'good' : 'bad'}">${r.text}${r.n > 1 ? `<br><small>Same result ${r.n} times, since ${esc(fmtTime(r.first))}</small>` : ''}</span></div>`)
     .join('');
 }
 async function schedule() {
@@ -2810,6 +2842,7 @@ async function settings() {
       box.innerHTML = `<p style="margin:0 0 10px">${esc(j.rule)} Mails go from your mailbox to the TM who conducted the PTM.</p>
         <label class="toggle"><input type="checkbox" id="remOn" ${j.enabled ? 'checked' : ''}><span class="sw"></span>${j.enabled ? 'On: TMs are being reminded' : 'Off: nothing is sent'}</label>
         <div style="margin:12px 0"><button class="btn btn-ghost" id="remTest" type="button">Send me a test mail</button> <span class="note">The test goes only to you, never to a TM.</span></div>
+        ${!j.enabled && j.pending.length ? `<div class="age-note"><b>Reminders are off</b>, so nobody is reminded about the ${j.pending.reduce((n, p) => n + p.items.length, 0)} PTMs below. Switch them on above when you want TMs to get reminder mails.</div>` : ''}
         <b>Waiting for a remark right now</b>${j.error ? `<p class="note" style="color:var(--red)">${esc(j.error)}</p>` : ''}
         ${j.pending.length ? '<ul style="margin:6px 0 0;padding-left:18px">' + j.pending.map((p) => `<li><b>${esc(p.tm)}</b>: ${p.items.map((i) => rnNamed(i.studentId, i.student)).join(', ')}${p.lastReminder ? ` <small style="color:var(--ink-3)">· last reminder ${esc(t(p.lastReminder))}</small>` : ''}</li>`).join('') + '</ul>' : '<p class="note" style="margin:6px 0 0">Nobody. Every PTM that is due has a remark.</p>'}
         ${j.log.length ? '<details style="margin-top:10px"><summary style="cursor:pointer">Recent reminders</summary><ul style="margin:6px 0 0;padding-left:18px">' + j.log.map((l) => `<li>${esc(t(l.at))}: ${l.sent.map((x) => esc(x.tm) + ' (' + x.pending + ')').join(', ') || 'none sent'}${l.failed.length ? ' · failed: ' + l.failed.map((x) => esc(x.tm)).join(', ') : ''}</li>`).join('') + '</ul></details>' : ''}`;
@@ -2842,6 +2875,7 @@ async function settings() {
       const box = $('#mbBox');
       if (!box) return;
       box.innerHTML = `<p style="margin:0 0 10px">Each TM connects their own Google mailbox once (the “Connect my mailbox” link in their sidebar). Mails that a rule sets to “from the TM” then go out from the TM's own address. Google asks them for permission to send mail only; they can disconnect any time.</p>
+        <p style="margin:0 0 8px"><b>${j.tms.filter((t) => t.connected).length} of ${j.tms.length} TMs connected.</b> Until a TM connects, mails set to “from the TM” go from the hub mailbox instead, so nothing is lost.</p>
         <ul style="margin:0;padding-left:18px">${j.tms.map((t) => `<li><b>${esc(t.name)}</b> <small style="color:var(--ink-3)">${esc(t.email)}</small> · ${t.connected ? '<span style="color:var(--green)">connected</span>' : '<span style="color:var(--ink-3)">not connected yet</span>'}</li>`).join('')}</ul>
         <p class="note" style="margin:10px 0 0">Hub mailbox (used for reminders): ${j.hub ? esc(j.hub) : 'not connected'}</p>`;
     })

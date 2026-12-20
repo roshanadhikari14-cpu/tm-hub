@@ -34,12 +34,20 @@
     book: P('<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5V21h16"/>'),
     paper: P('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>'),
     badge: P('<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="11" r="2.2"/><path d="M5.5 16.5c.6-1.8 1.9-2.6 3.5-2.6s2.9.8 3.5 2.6M14.5 9.5H18M14.5 13H18"/>'),
+    phoneOff: P('<path d="M10.7 13.3a11 11 0 0 0 3.8 2.2L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 6.7 16.3M4.4 13.1A16 16 0 0 1 3 6a2 2 0 0 1 2-2h4l2 5-2.5 1.5"/><path d="M3 3l18 18"/>'),
+    pencil: P('<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
+    key: P('<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/>'),
+    lock: P('<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>'),
+    trash: P('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'),
+    mobile: P('<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>'),
+    eye: P('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
     handshake: P('<path d="M11 17l2 2a2 2 0 0 0 3-3M14 14l2.5 2.5a2 2 0 0 0 3-3L15 9l-3 1-2-2-4 4 5 5a2 2 0 0 0 3 0"/><path d="M3 11l4-4M17 7l4 4"/>'),
   };
   const MAP = {
     '👋': '', '🎉': 'sparkle', '💡': 'bulb', '🏅': 'award', '👩': 'user', '👥': 'users', '🎓': 'grad', '🏫': 'school', '⚠': 'alert', '⚠️': 'alert',
     '✉': 'mail', '🧪': 'flask', '🌅': 'sun', '⏱️': 'timer', '⏱': 'timer', '🌙': 'moon', '📄': 'file', '🔊': 'volume', '🎙': 'mic', '🗣': 'mic',
     '🎥': 'video', '📅': 'calendar', '🗓': 'calendar', '✅': 'check', '📈': 'trend', '🚀': 'rocket', '💬': 'chat', '🚫': 'ban', '📞': 'phone', '☎': 'phone', '⏰': 'clock', '🔁': 'repeat', '📚': 'book', '📖': 'book',
+    '📵': 'phoneOff', '📝': 'pencil', '🔑': 'key', '🔒': 'lock', '🔐': 'lock', '🗑': 'trash', '📱': 'mobile', '👁': 'eye', '👪': 'users', '✨': 'sparkle',
   };
   const NAV = { dashboard: 'grid', team: 'users', tasks: 'columns', tracker: 'check', ptm: 'handshake', students: 'grad', renewals: 'repeat', tutors: 'badge', papers: 'paper', reports: 'mail', schedule: 'clock', settings: 'sliders' };
   const emojiRe = new RegExp('(' + Object.keys(MAP).sort((a, b) => b.length - a.length).join('|') + ')\uFE0F?', 'g');
