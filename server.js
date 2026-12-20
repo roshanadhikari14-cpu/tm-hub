@@ -33,7 +33,7 @@ const Parents = require('./lib/parents');
 const Access = require('./lib/access');
 const Renew = require('./lib/renewState');
 const { otherTeam } = require('./lib/teamGuard');
-const { DATA, CLOUD, MAIN, teamId, dataDir, inTeam } = require('./lib/paths');
+const { DATA, CLOUD, MAIN, teamId, dataDir, inTeam, teamPaused } = require('./lib/paths');
 
 const ROOT = __dirname;
 const CONFIG = () => path.join(dataDir(), 'config.json');
@@ -219,6 +219,7 @@ function mailer() {
     transporter = nodemailer.createTransport({ host: smtpHost(), port: smtpPort(), secure: smtpPort() === 465, auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } });
     const plain = transporter.sendMail.bind(transporter);
     transporter.sendMail = async (m) => {
+      if (teamPaused()) throw new Error('This team is paused: no mails are sent.');
       try {
         const out = await plain(m);
         MailLog.record(m, senderAddr());
