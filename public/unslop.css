@@ -34,7 +34,8 @@ body { background: var(--bg); }
 .tm-card.push .cover { background: #8a6a1c; }
 .tm-card.star .cover { background: #167352; }
 .profile-hero::before { background: rgba(12, 16, 44, 0.82); }
-.hints, .report-card { background: var(--card); border: 1px solid var(--hair); }
+.hints { background: var(--card); border: 1px solid var(--hair); }
+.report-card { background: var(--card); border: 1.5px solid var(--gold, #d9b97a); box-shadow: 0 0 0 4px rgba(217, 185, 122, .14); }
 .recip .team-ic { background: var(--teal); }
 .timeline::before { background: var(--hair); }
 .drawer-head { background: #1c2147; }

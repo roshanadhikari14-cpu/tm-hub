@@ -3635,8 +3635,8 @@ async function ptm() {
   const minDay = isoShift(j.today, -179);
   const maxDay = isoShift(j.today, 30);
   view.innerHTML = `
-    <div class="grid g-kpi">${tiles}</div>
     ${reportCard()}
+    <div class="grid g-kpi">${tiles}</div>
     ${!S.status || S.status.role !== 'viewer' ? '<div style="display:flex;justify-content:flex-end;margin:4px 0 -6px"><button type="button" class="btn btn-primary" data-pm="add">＋ Add PTM taken on Google Meet</button></div>' : ''}
     <div class="section-title"><h2>Today’s PTM schedule</h2><span>${esc(dayName)} · ${lhLink(CRM + '/parent-meetings', 'Open in Lighthouse')}</span></div>
     <div class="card rise">${today.length ? ptmRows(today, false) : '<div class="empty">No PTMs booked for today yet. New bookings show up here when you open this page again.</div>'}</div>
@@ -4018,9 +4018,10 @@ function reportMonths() {
 function reportCard() {
   const m = reportMonths();
   const st = S.status || {};
-  return `<div class="card rise report-card"><div class="rc-l"><h3>📄 Create PTM report</h3><div class="sub">Type a student name or ID and get a 3-page plan for the one-to-one PTM, built from the student’s Lighthouse reports (with photos of their own work). It downloads as a PDF. Free, takes about 30 seconds.</div></div>
+  return `<div class="card rise report-card"><h3>📄 Create PTM report</h3>
     <div class="rc-r"><input id="rpId" list="rpList" autocomplete="off" placeholder="Student name or ID, e.g. 33682"><datalist id="rpList"></datalist><select id="rpMonth">${m.list.map((x) => `<option ${x === m.pick ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select><select id="rpWin" title="How far back to read"><option value="30" selected>Last 30 days</option><option value="60">Last 60 days</option><option value="all">Since joining</option></select>
-      <button class="btn btn-primary" id="rpGo">Create report</button></div><div class="rp-list" id="rpSaved" hidden></div></div>`;
+      <button class="btn btn-primary" id="rpGo">Create report</button></div>
+    <div class="sub rc-note">A 3-page PDF plan for the one-to-one PTM, from the student’s Lighthouse reports. Takes about 30 seconds.</div><div class="rp-list" id="rpSaved" hidden></div></div>`;
 }
 // Saved reports under the box. Empty box: the latest ones. Typing a name or ID: that student's.
 let rpRows = [];
