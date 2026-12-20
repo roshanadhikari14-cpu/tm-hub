@@ -353,7 +353,7 @@ function animeAvatar(i) {
       <g class="an-hair">${fringe}</g>
     </g></svg>`;
 }
-const ROLE_ROUTES = { tm: ['dashboard', 'tm', 'tasks', 'tracker', 'ptm', 'students', 'renewals', 'tutors', 'papers'], viewer: ['dashboard', 'tutors', 'papers'] };
+const ROLE_ROUTES = { tm: ['dashboard', 'tm', 'tasks', 'tracker', 'ptm', 'students', 'renewals', 'tutors', 'papers'], viewer: ['dashboard', 'students', 'tutors', 'papers'] };
 function roleOK(name) {
   const role = S.status && S.status.role;
   return !role || role === 'owner' || (ROLE_ROUTES[role] || []).includes(name);
@@ -2288,14 +2288,14 @@ const mailLink = (v) => `<a class="par-mail" href="mailto:${encodeURIComponent(v
 // parents' mail IDs: only a super admin receives them, so only a super admin sees this column
 function emailCell(id) {
   const g = parentMap[id];
-  if (!g) return '<span style="color:var(--ink-3)">…</span>';
+  if (!g) return `<span style="color:var(--ink-3)">${S.status && S.status.role === 'viewer' ? 'Hidden' : '…'}</span>`;
   const mails = g.slice(0, 2).filter((x) => x.email);
   if (!mails.length) return '<span style="color:var(--ink-3)">—</span>';
   return mails.map((x) => `<div class="par">${mailLink(x.email)}${x.relation ? ` <small style="color:var(--ink-3)">${esc(x.relation)}</small>` : ''}</div>`).join('');
 }
 function parentCell(id) {
   const g = parentMap[id];
-  if (!g) return '<span style="color:var(--ink-3)">…</span>';
+  if (!g) return `<span style="color:var(--ink-3)">${S.status && S.status.role === 'viewer' ? 'Hidden' : '…'}</span>`;
   if (!g.length) return '<span style="color:var(--ink-3)">Not in Lighthouse</span>';
   return g
     .slice(0, 2)
@@ -2786,7 +2786,7 @@ async function settings() {
   view.innerHTML = `
     <div class="card rise" id="mbCard" style="margin-bottom:18px"><h3>✉ TM mailboxes</h3><div id="mbBox" class="note">${loader({ small: true })}</div></div>
     <div class="card rise" id="remCard" style="margin-bottom:18px"><h3>⏰ PTM remark reminders</h3><div id="remBox" class="note">${loader({ small: true })}</div></div>
-    <div class="card rise" id="accessCard" style="margin-bottom:18px"><h3>🔑 Access</h3><div class="sub">TMs in your team list see their own tasks and students plus overall team numbers. Anyone else with an UPRIO mail asks for access and shows up here (you also get a mail).</div><div id="accessBody" class="note" style="margin-top:10px">Loading…</div></div>
+    <div class="card rise" id="accessCard" style="margin-bottom:18px"><h3>🔑 Access</h3><div class="sub">TMs in your team list see their own tasks and students plus overall team numbers. People you approve here can open the dashboard, the full student list and the tutor list, without parent contacts or student passcodes. Anyone else with an UPRIO mail asks for access and shows up here (you also get a mail).</div><div id="accessBody" class="note" style="margin-top:10px">Loading…</div></div>
     ${window.Xmas && window.Xmas.season ? `<div class="card rise" style="margin-bottom:18px"><div class="toolbar"><div><h3>🎄 Christmas theme</h3><div class="sub">Snowfall, twinkling lights, a tree, Santa’s sleigh and a sparkle on every click. Saved for this browser only; ends by itself after 6 Jan.</div></div>
       <label class="toggle"><input type="checkbox" id="xmasOn" ${window.Xmas.isOn() ? 'checked' : ''}><span class="sw"></span>Christmas theme</label></div></div>` : ''}
     <div class="card rise" style="margin-bottom:18px"><h3>🎙 My voice for hover read-outs</h3><div id="packBox" class="note">${loader({ small: true })}</div></div>

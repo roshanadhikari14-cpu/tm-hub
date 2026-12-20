@@ -482,7 +482,7 @@ app.use(async (req, res, next) => {
 app.use(['/api/send', '/api/config', '/api/ai-key', '/api/login', '/api/email-settings', '/api/google-client', '/api/google-signout', '/api/access', '/api/preview', '/api/subjects', '/api/ptm-reminders', '/api/drive-check', '/api/email-check', '/api/mail-log'], (req, res, next) =>
   isOwner(req) ? next() : res.status(403).json({ error: `Only ${ownerEmail() || 'the owner'} can do this.` })
 );
-// A TM sees only their own students; other approved people see no student data.
+// A TM sees only their own students' parents; approved viewers see the student list but no parent contacts.
 app.use('/api/parents', (req, res, next) => {
   if (req.role === 'owner') return next();
   if (req.role === 'tm') {
@@ -1777,7 +1777,7 @@ app.get('/api/last-calls', async (req, res) => {
 // All students the person may see, with this month's PTMs (done, last 30 days) and their report history.
 let ptm30 = { at: 0, data: null };
 app.get('/api/students-all', async (req, res) => {
-  if (req.role !== 'owner' && req.role !== 'tm') return res.status(403).json({ error: 'Not allowed.' });
+  if (!['owner', 'tm', 'viewer'].includes(req.role)) return res.status(403).json({ error: 'Not allowed.' });
   const A = loadLatest();
   if (!A) return res.status(404).json({ error: 'No data yet. Click Refresh.' });
   const today = istDate();
