@@ -1,5 +1,5 @@
 // Checks the Oracle database connection without touching real data: writes, reads and deletes one test row.
-// Usage: node tools/oracle-check.js "C:\path\to\oracle-test.env"
+// Usage: node tools/oracle-check.js "C:\path\to\oracle.env"
 // The file holds ORACLE_ORDS_URL, ORACLE_USER and ORACLE_PASSWORD lines (keep it outside the repo; never commit it).
 const fs = require('fs');
 const file = process.argv[2];

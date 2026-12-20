@@ -264,9 +264,35 @@ function cellText(t, s, slot) {
 
 // ---------- data ----------
 let shownData = ''; // when the figures on screen were read from Lighthouse
+// The board last seen on this device is drawn at once; the fresh one replaces it when it arrives (the first visit
+// of a day can wait on Lighthouse for a while). Forced loads (after Refresh or a send) always wait for the server.
 async function load(force) {
   if (S.data && !force) return S.data;
-  const j = await api(`/api/board${S.slot ? `?slot=${S.slot}` : ''}`);
+  const path = `/api/board${S.slot ? `?slot=${S.slot}` : ''}`;
+  const saved = force ? null : swrPeek(path);
+  const fresh = api(path).then((j) => {
+    try {
+      localStorage.setItem(swrKey(path), JSON.stringify(j));
+    } catch {}
+    return j;
+  });
+  if (saved && saved.board) {
+    useBoard(saved);
+    const hash = location.hash;
+    fresh
+      .then((j) => {
+        const changed = JSON.stringify(j.board) !== JSON.stringify(saved.board);
+        useBoard(j);
+        const typing = document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
+        if (changed && !typing && location.hash === hash) route(true);
+      })
+      .catch(() => {});
+    return S.data;
+  }
+  useBoard(await fresh);
+  return S.data;
+}
+function useBoard(j) {
   S.status = j.status;
   paintTeam();
   S.tasks = j.tasks;

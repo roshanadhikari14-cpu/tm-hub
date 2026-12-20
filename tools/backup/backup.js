@@ -80,6 +80,8 @@ const TEAMS = [{ id: 'main', sub: '' }, { id: 'dibya', sub: "Dibya's team" }];
     const ok = await saveTeam(key, t);
     if (!ok && t.id === 'main') failed = true;
   }
+  // the whole hub database, file by file, straight from Oracle (also when the summary copy above failed)
+  await mirrorDatabase().catch((e) => log('Database copy FAILED: ' + e.message + '. The earlier copy is untouched.'));
   if (failed) process.exit(1);
 })().catch((e) => {
   log('FAILED: ' + e.message);
@@ -122,4 +124,51 @@ async function saveTeam(key, team) {
   }
   log(`${tag}saved ${d.date}: ${list.map(([id, , , rows]) => `${rows.length} ${id}`).join(', ')}${d.errors.length ? ' | problems: ' + d.errors.join('; ') : ''}${d.recovery ? ' | old PTM remarks: ' + d.recovery.state + (d.recovery.added != null ? ' (' + d.recovery.added + ' brought back)' : '') : ''}`);
   return true;
+}
+
+// A complete copy of the hub's Oracle database on this laptop, in "Backups/Hub database": every saved file as the hub
+// sees it (settings, PTM remarks, report PDFs, papers, voice samples...). Only files that changed since the last run
+// are downloaded. Files the hub later removes are kept here. The sign-in for Oracle is read from
+// C:\Users\MY PC\Lighthouse\oracle.env (ORACLE_ORDS_URL, ORACLE_USER, ORACLE_PASSWORD), which is outside git.
+async function mirrorDatabase() {
+  const zlib = require('zlib');
+  const envFile = process.env.ORACLE_ENV || 'C:/Users/MY PC/Lighthouse/oracle.env';
+  if (!fs.existsSync(envFile)) return log('Database copy skipped: ' + envFile + ' not found');
+  const env = {};
+  for (const line of fs.readFileSync(envFile, 'utf8').split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/);
+    if (m) env[m[1]] = m[2];
+  }
+  const Oracle = require('../../lib/oracle');
+  const cfg = Oracle.config(env);
+  if (!cfg) return log('Database copy skipped: the Oracle settings in ' + envFile + ' are incomplete');
+  const db = Oracle.client(cfg);
+  const dir = path.join(ROOT, 'Hub database');
+  const indexFile = path.join(dir, '.hashes.json');
+  let had = {};
+  try {
+    had = JSON.parse(fs.readFileSync(indexFile, 'utf8'));
+  } catch {}
+  const [meta] = await db([['HGETALL', 'tmhub:meta']]);
+  const want = {};
+  for (let i = 0; i < meta.length; i += 2) want[meta[i]] = meta[i + 1];
+  const changed = Object.keys(want).filter((rel) => had[rel] !== want[rel] || !fs.existsSync(path.join(dir, rel)));
+  let saved = 0;
+  fs.mkdirSync(dir, { recursive: true });
+  for (let i = 0; i < changed.length; i += 20) {
+    const part = changed.slice(i, i + 20);
+    const bodies = await db(part.map((rel) => ['HGET', 'tmhub:files', rel]));
+    part.forEach((rel, k) => {
+      if (!bodies[k]) return;
+      const out = path.join(dir, rel);
+      if (!out.startsWith(dir + path.sep)) return; // never write outside the folder
+      fs.mkdirSync(path.dirname(out), { recursive: true });
+      fs.writeFileSync(out + '.tmp', zlib.gunzipSync(Buffer.from(bodies[k], 'base64')));
+      fs.renameSync(out + '.tmp', out);
+      had[rel] = want[rel];
+      saved++;
+    });
+  }
+  fs.writeFileSync(indexFile, JSON.stringify(had));
+  log(`Database copy: ${Object.keys(want).length} files in Oracle, ${saved} new or changed saved to "Hub database"`);
 }
