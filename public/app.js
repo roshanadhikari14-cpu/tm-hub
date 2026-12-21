@@ -3549,7 +3549,8 @@ async function ptm() {
   view.innerHTML = loader({ text: 'Loading parent-teacher meetings' });
   let j;
   try {
-    j = await cachedApi('/api/ptm', 180000);
+    // the last list is drawn at once; the page is drawn again if the fresh one differs
+    j = await swrFetch('/api/ptm', ptm, '#/ptm');
   } catch (e) {
     title('PTM', '');
     view.innerHTML = `<div class="card rise"><h3>PTMs could not be loaded</h3><p class="note">${esc(e.message)}</p></div>`;

@@ -682,16 +682,37 @@ app.get('/api/ptm', async (req, res) => {
   if (from < addDays(today, -179)) from = addDays(today, -179);
   if (to > addDays(today, 30)) to = addDays(today, 30);
   const key = `${from}|${to}`;
-  const hit = custom ? ptmRanges.get(key) : ptmCache.key === key ? ptmCache : null;
+  let hit = custom ? ptmRanges.get(key) : ptmCache.key === key ? ptmCache : null;
+  // The usual view never waits on Lighthouse when a copy exists: a fresh server answers from the last saved copy,
+  // and a copy older than 3 minutes is answered at once while a new one loads behind it.
+  if (!custom && !req.query.fresh) {
+    if (!hit) {
+      const saved = DiskCache.get('ptm-main');
+      if (saved && saved.data && saved.data.key === key) hit = Object.assign(ptmCache, { at: saved.at, key, data: saved.data.list });
+    }
+    if (hit && Date.now() - hit.at >= 3 * 60 * 1000 && !ptmCache.busy) {
+      ptmCache.busy = true;
+      ptmMeetings(from, to)
+        .then((list) => {
+          Object.assign(ptmCache, { at: Date.now(), key, data: list });
+          DiskCache.put('ptm-main', { key, list });
+        })
+        .catch(() => {})
+        .finally(() => (ptmCache.busy = false));
+    }
+  }
   let data;
   try {
-    if (hit && !req.query.fresh && Date.now() - hit.at < 3 * 60 * 1000) data = hit;
+    if (hit && !req.query.fresh && (!custom || Date.now() - hit.at < 3 * 60 * 1000)) data = hit;
     else {
       data = { at: Date.now(), key, data: await ptmMeetings(from, to) };
       if (custom) {
         ptmRanges.set(key, data);
         if (ptmRanges.size > 12) ptmRanges.delete(ptmRanges.keys().next().value);
-      } else Object.assign(ptmCache, data);
+      } else {
+        Object.assign(ptmCache, data);
+        DiskCache.put('ptm-main', { key, list: data.data });
+      }
     }
   } catch (e) {
     return res.status(502).json({ error: `Could not load PTMs from Lighthouse: ${e.message}` });
