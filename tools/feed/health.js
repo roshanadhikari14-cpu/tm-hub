@@ -1,7 +1,7 @@
 // Runs in a senior TM's own Lighthouse tab (lighthouse.uprio.com, signed in as them) and sends their team's
 // Tutor Health dashboard to the TM Hub: every tutor's row, their full record (reviews and reviewer notes) and remarks.
 // Run with javascript_tool as   const R = await (async () => { ...this file... })(); R
-// __CODE__ is a 20-minute upload code for this one team (POST /api/cron/upload-code made on this PC); never the hub key.
+// CODE is a 20-minute upload code for this one team (POST /api/cron/upload-code made on this PC); never the hub key.
 const CODE = '__CODE__';
 const TEAM = '__TEAM__';
 const HUB = 'https://tm-task-mailer.vercel.app';
