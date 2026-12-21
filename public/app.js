@@ -952,7 +952,7 @@ const ttDate = (s) => {
   return m ? Date.parse(m[1] + ' ' + m[2] + ' ' + m[3] + ' 12:00 UTC') : NaN;
 };
 async function tutors() {
-  title('Tutor Management', 'Every tutor with their manager, subject, classes and resignation status');
+  title('Tutor details', 'Every tutor with their manager, subject, classes and resignation status');
   view.innerHTML = loader();
   let j;
   try {
@@ -989,7 +989,7 @@ async function tutors() {
   const uniq = (f) => [...new Set(rows.flatMap((r) => [].concat(f(r))).filter(Boolean))].sort((x, y) => String(x).localeCompare(String(y), undefined, { numeric: true }));
   const O = (l) => l.map((v) => (Array.isArray(v) ? { v: v[0], l: v[1] } : { v, l: v }));
   const opt = (key, label, list) => rnMs(key, label, O(list), ttState[key]);
-  title('Tutor Management', `${j.source || ''} · loaded ${new Date(j.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}`);
+  title('Tutor details', `${j.source || ''} · loaded ${new Date(j.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}`);
   view.innerHTML = `
     <div class="toolbar team-tools" style="flex-wrap:wrap">
       <div class="search"><input id="ttQ" placeholder="Search ${rows.length} tutors by name, ID, mobile, mail or manager…" autocomplete="off" value="${esc(ttState.q)}"></div>
