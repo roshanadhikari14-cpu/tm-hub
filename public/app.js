@@ -379,7 +379,7 @@ function animeAvatar(i) {
       <g class="an-hair">${fringe}</g>
     </g></svg>`;
 }
-const ROLE_ROUTES = { tm: ['dashboard', 'tm', 'tasks', 'tracker', 'ptm', 'students', 'renewals', 'tutors', 'papers'], viewer: ['dashboard', 'students', 'tutors', 'papers'] };
+const ROLE_ROUTES = { tm: ['dashboard', 'tm', 'tasks', 'tracker', 'ptm', 'students', 'renewals', 'tutors', 'health', 'papers'], viewer: ['dashboard', 'students', 'tutors', 'papers'] };
 function roleOK(name) {
   const role = S.status && S.status.role;
   return !role || role === 'owner' || (ROLE_ROUTES[role] || []).includes(name);
@@ -964,6 +964,9 @@ async function tutors() {
   }
   // leaves come live from Lighthouse; the page still works without them
   const lv = swrPeek('/api/tutor-leaves');
+  // photos come from Lighthouse's Tutor Health list (TMs get their own tutors' photos)
+  const hp = swrPeek('/api/tutor-health');
+  if (!hp && S.status && S.status.role !== 'viewer') swrFetch('/api/tutor-health').then(() => location.hash.startsWith('#/tutors') && swrPeek('/api/tutor-health') && tutors()).catch(() => {});
   const lvLive = swrFetch('/api/tutor-leaves', tutors, '#/tutors');
   // first visit: draw the tutors now and add the leaves when they arrive
   Promise.resolve(lvLive)
@@ -1075,9 +1078,9 @@ async function tutors() {
       ttState.limit = 60;
       paint();
     }));
-    $('#ttBody').innerHTML = shown.map((r, i) => `<tr>
+    $('#ttBody').innerHTML = shown.map((r, i) => `<tr class="th-row" data-tt="${esc(r.id)}" title="Open ${esc(r.name)}'s profile">
         <td class="num">${i + 1}</td>
-        <td style="min-width:170px"><b>${esc(r.name)}</b><br><small style="color:var(--ink-3)">ID ${esc(r.id)}</small> <span class="ptag ${r.type === 'regular' ? 'blue' : ''}">${esc(r._type)}</span></td>
+        <td style="min-width:210px"><div class="th-who">${thPhoto((thFind(hp && hp.rows, r) || {}).photo, r.name)}<div><b>${esc(r.name)}</b><br><small style="color:var(--ink-3)">ID ${esc(r.id)}</small> <span class="ptag ${r.type === 'regular' ? 'blue' : ''}">${esc(r._type)}</span></div></div></td>
         <td style="min-width:190px;white-space:nowrap">${esc(r.mobile)}<br><small style="color:var(--ink-3)">${esc(r.email)}</small></td>
         <td style="min-width:150px"><b>${esc(r.subject)}</b><br><small>Class ${esc(r.grade)}${r.grades2 ? ' · also ' + esc(r.grades2) : ''}</small></td>
         <td style="min-width:140px">${esc(r.city) || '<small style="color:var(--ink-3)">—</small>'}<br><small style="color:var(--ink-3)">${esc(r.lang)}</small></td>
@@ -1089,6 +1092,12 @@ async function tutors() {
     if ($('#ttAll')) $('#ttAll').onclick = () => ((ttState.limit = 9999), paint());
   };
   paint();
+  $('#ttBody').onclick = (e) => {
+    const tr = e.target.closest('tr[data-tt]');
+    if (!tr || e.target.closest('a,button')) return;
+    const t = rows.find((x) => String(x.id) === tr.dataset.tt);
+    if (t) openTutorPanel({ tutor: t });
+  };
   $('#ttQ').oninput = (e) => { ttState.q = e.target.value; ttState.limit = 60; paint(); };
   $('#ttSort').value = ttState.sort;
   $('#ttSort').onchange = (e) => { ttState.sort = e.target.value; ttState.col = ''; paint(); };
@@ -1820,7 +1829,7 @@ function tkDraw(j) {
     if (again) popup(again);
   }
 }
-const routes = { dashboard, team, tm, tasks, tracker, ptm, students, renewals, tutors, papers: papersPage, reports, schedule, settings };
+const routes = { dashboard, team, tm, tasks, tracker, ptm, students, renewals, tutors, health, papers: papersPage, reports, schedule, settings };
 let navToken = 0;
 async function route(keepScroll) {
   if (!keepScroll) {
@@ -4352,3 +4361,192 @@ document.addEventListener('keydown', (e) => {
     $('#modalCard').classList.remove('wide');
   }
 });
+
+// ---------- Tutor health and feedback: live from Lighthouse's Tutor Health dashboard ----------
+const TH_WIN = [['2d', 'Last 2 working days'], ['5d', 'Last 5 working days'], ['10d', 'Last 10 working days'], ['30d', 'Last 30 working days']];
+const TH_FLAG = { healthy: ['ok', 'Healthy'], needs_attention: ['amber', 'Needs attention'], at_risk: ['red', 'At risk'], insufficient_data: ['', 'Not enough data'], good: ['ok', 'Good'], excellent: ['ok', 'Excellent'], average: ['amber', 'Average'], poor: ['red', 'Poor'], below_average: ['red', 'Below average'] };
+const thFlag = (f) => {
+  const x = TH_FLAG[f] || ['', f ? String(f).replace(/_/g, ' ') : '—'];
+  return `<span class="ptag ${x[0]}">${esc(x[1])}</span>`;
+};
+let thState = { win: '30d', q: '', tm: '', flag: '', sort: 'score' };
+const thNorm = (s) => String(s || '').trim().toLowerCase();
+const thInitials = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+// a tutor's photo, or their initials when there is none or it does not load
+function thPhoto(url, name, size = 34) {
+  const ini = `<span class="th-ava" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.38)}px">${esc(thInitials(name))}</span>`;
+  if (!url) return ini;
+  return `<span class="th-ava-wrap" style="width:${size}px;height:${size}px">${ini}<img class="th-img" src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></span>`;
+}
+// the health row for a tutor from the Tutor details list (same Lighthouse user id, or the same mail or name)
+function thFind(rows, t) {
+  if (!rows || !t) return null;
+  return rows.find((h) => String(h.id) === String(t.id)) || rows.find((h) => t.email && thNorm(h.email) === thNorm(t.email)) || rows.find((h) => thNorm(h.name) === thNorm(t.name)) || null;
+}
+const thMd = (s) => {
+  const lines = String(s || '').split(/\r?\n/);
+  let out = '', list = false;
+  for (const raw of lines) {
+    const l = raw.trim();
+    const b = esc(l.replace(/^[-*•]\s+/, '')).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    if (/^[-*•]\s+/.test(l)) {
+      if (!list) out += '<ul class="th-ul">', (list = true);
+      out += `<li>${b}</li>`;
+    } else {
+      if (list) out += '</ul>', (list = false);
+      if (l) out += `<p class="th-p">${b}</p>`;
+    }
+  }
+  return out + (list ? '</ul>' : '');
+};
+const thDay = (iso) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '');
+const thPill = (p, outOf) => (p ? `<b>${p.raw == null ? '—' : p.raw}</b><small style="color:var(--ink-3)"> / ${outOf}</small><br>${thFlag(p.flag)}` : '<small style="color:var(--ink-3)">—</small>');
+
+async function health() {
+  title('Tutor health', 'Student rating, attendance, class hygiene, delivery reviews and feedback, from Lighthouse');
+  view.innerHTML = loader({ text: 'Loading tutor health from Lighthouse' });
+  let j;
+  try {
+    j = await swrFetch('/api/tutor-health', health, '#/health');
+  } catch (e) {
+    view.innerHTML = `<div class="card rise"><h3>Tutor health could not be loaded</h3><p class="note">${esc(e.message)}</p></div>`;
+    return;
+  }
+  title('Tutor health', `${j.rows.length} tutors · from Lighthouse at ${fmtTime(j.at)} · click a tutor for their feedback`);
+  const tms = [...new Set(j.rows.map((r) => r.tm).filter(Boolean))].sort();
+  view.innerHTML = `
+    <div class="toolbar team-tools" style="flex-wrap:wrap">
+      <div class="seg2" id="thWin">${TH_WIN.map(([k, l]) => `<button type="button" data-w="${k}" class="${thState.win === k ? 'on' : ''}" title="${esc(l)}">${k.replace('d', ' days')}</button>`).join('')}</div>
+      <div class="search"><input id="thQ" placeholder="Search tutor, mail or TM…" autocomplete="off" value="${esc(thState.q)}"></div>
+      ${tms.length > 1 ? `<select class="sel" id="thTm"><option value="">All tutor managers</option>${tms.map((t) => `<option ${thState.tm === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : ''}
+      <select class="sel" id="thSort"><option value="score">Lowest health first</option><option value="name">Name A to Z</option><option value="rating">Lowest student rating first</option><option value="att">Lowest attendance first</option><option value="dq">Lowest review score first</option></select>
+      <span style="flex:1"></span>
+      <button class="btn btn-ghost" id="thFresh" type="button">↻ Refresh</button>
+    </div>
+    <div class="rn-chips" id="thSum"></div>
+    <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl rn-tbl th-tbl"><thead><tr><th class="num">#</th><th>Tutor</th><th>Tutor manager</th><th>Student rating</th><th>Attendance</th><th>Class hygiene</th><th>Delivery review</th><th>Health score</th></tr></thead><tbody id="thBody"></tbody></table></div></div>
+    <p class="note" style="margin-top:10px">Student rating is out of 5, attendance and hygiene out of 10, delivery review out of 5 (the last tutor reviews). Data as Lighthouse calculated it on ${esc(thDay(j.rows[0] && j.rows[0].snapshot) || '—')}.</p>`;
+  const paint = () => {
+    const w = thState.win;
+    const q = thNorm(thState.q);
+    const base = j.rows.filter((r) => (!thState.tm || r.tm === thState.tm) && (!q || thNorm(`${r.name} ${r.email} ${r.tm} ${r.subject}`).includes(q)));
+    const l = base.filter((r) => !thState.flag || r.flag[w] === thState.flag);
+    const v = (x) => (x == null ? 1e9 : x);
+    const by = {
+      score: (a, b) => v(a.score[w]) - v(b.score[w]),
+      name: (a, b) => a.name.localeCompare(b.name),
+      rating: (a, b) => v(a.rating[w] && a.rating[w].raw) - v(b.rating[w] && b.rating[w].raw),
+      att: (a, b) => v(a.attendance[w] && a.attendance[w].raw) - v(b.attendance[w] && b.attendance[w].raw),
+      dq: (a, b) => v(a.delivery.score) - v(b.delivery.score),
+    }[thState.sort];
+    l.sort((a, b) => by(a, b) || a.name.localeCompare(b.name));
+    const n = (f) => base.filter((r) => r.flag[w] === f).length;
+    const avg = base.length ? Math.round((base.reduce((s, r) => s + (r.score[w] || 0), 0) / base.length) * 10) / 10 : '—';
+    const chip = (k, cls, label, c) => `<button type="button" class="ptag ${cls} rn-chip ${thState.flag === k ? 'on' : ''}" data-f="${k}">${c} ${label}</button>`;
+    $('#thSum').innerHTML = `<span class="ptag blue">${base.length} tutors · average health ${avg}</span>` + chip('healthy', 'ok', 'healthy', n('healthy')) + chip('needs_attention', 'amber', 'need attention', n('needs_attention')) + chip('at_risk', 'red', 'at risk', n('at_risk'));
+    $$('#thSum .rn-chip').forEach((b) => (b.onclick = () => ((thState.flag = thState.flag === b.dataset.f ? '' : b.dataset.f), paint())));
+    $('#thBody').innerHTML =
+      l.map((r, i) => `<tr class="th-row" data-th="${esc(r.id)}" title="Open ${esc(r.name)}'s details and feedback">
+        <td class="num">${i + 1}</td>
+        <td style="min-width:230px"><div class="th-who">${thPhoto(r.photo, r.name)}<div><b>${esc(r.name)}</b><br><small style="color:var(--ink-3)">${esc(r.subject)} · ${esc(r.email)}</small></div></div></td>
+        <td>${esc(r.tm) || '—'}</td>
+        <td>${thPill(r.rating[w], 5)}${r.rating[w] && r.rating[w].n ? `<br><small style="color:var(--ink-3)">${r.rating[w].n} ratings</small>` : ''}</td>
+        <td>${thPill(r.attendance[w], 10)}${r.leaves[w] && (r.leaves[w].planned || r.leaves[w].unplanned) ? `<br><small style="color:var(--ink-3)">leave ${r.leaves[w].planned || 0} planned · ${r.leaves[w].unplanned || 0} unplanned</small>` : ''}</td>
+        <td>${thPill(r.hygiene[w], 10)}</td>
+        <td>${r.delivery.score == null ? '<small style="color:var(--ink-3)">No review yet</small>' : `<b>${r.delivery.score}</b><small style="color:var(--ink-3)"> / 5</small><br>${thFlag(r.delivery.flag)}`}${r.delivery.lastAt ? `<br><small style="color:var(--ink-3)">last ${esc(thDay(r.delivery.lastAt))}</small>` : ''}</td>
+        <td><b style="font-size:16px">${r.score[w] == null ? '—' : r.score[w]}</b><br>${thFlag(r.flag[w])}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">No tutor matches</td></tr>';
+  };
+  paint();
+  $$('#thWin button').forEach((b) => (b.onclick = () => ((thState.win = b.dataset.w), $$('#thWin button').forEach((x) => x.classList.toggle('on', x === b)), paint())));
+  $('#thQ').oninput = (e) => ((thState.q = e.target.value), paint());
+  if ($('#thTm')) $('#thTm').onchange = (e) => ((thState.tm = e.target.value), paint());
+  $('#thSort').value = thState.sort;
+  $('#thSort').onchange = (e) => ((thState.sort = e.target.value), paint());
+  $('#thFresh').onclick = async () => {
+    $('#thFresh').disabled = true;
+    try {
+      await api('/api/tutor-health?fresh=1');
+      health();
+    } catch (e) {
+      toast(e.message, 'err');
+      $('#thFresh').disabled = false;
+    }
+  };
+  $('#thBody').onclick = (e) => {
+    const tr = e.target.closest('tr[data-th]');
+    if (tr) openTutorPanel({ healthId: tr.dataset.th });
+  };
+}
+
+// One tutor: photo, their details from the tutor list, their health and every reviewer's feedback.
+function closeTutorPanel() {
+  $$('.drawer, .drawer-bg').forEach((el) => el.remove());
+  document.removeEventListener('keydown', tutorEsc);
+}
+function tutorEsc(e) {
+  if (e.key === 'Escape') closeTutorPanel();
+}
+async function openTutorPanel({ healthId, tutor }) {
+  closeTutorPanel();
+  const hl = swrPeek('/api/tutor-health');
+  const tl = swrPeek('/api/tutors');
+  let h = hl ? (healthId ? hl.rows.find((x) => String(x.id) === String(healthId)) : thFind(hl.rows, tutor)) : null;
+  let t = tutor || (tl && h ? thFind(tl.rows, { id: h.id, email: h.email, name: h.name }) : null);
+  const name = (t && t.name) || (h && h.name) || 'Tutor';
+  const bg = document.createElement('div');
+  bg.className = 'drawer-bg';
+  bg.onclick = closeTutorPanel;
+  const dr = document.createElement('aside');
+  dr.className = 'drawer';
+  dr.setAttribute('role', 'dialog');
+  dr.innerHTML = `<div class="drawer-head"><button class="drawer-x" title="Close (Esc)">✕</button><div class="th-head">${thPhoto(h && h.photo, name, 64)}<div><h3>${esc(name)}</h3><div class="sub">${esc([(t && t.subject) || (h && h.subject), (t && t.tm) || (h && h.tm) ? 'TM ' + ((t && t.tm) || h.tm) : ''].filter(Boolean).join(' · '))}</div></div></div></div>
+    <div class="drawer-body" id="tpBody"></div>`;
+  document.body.append(bg, dr);
+  $('.drawer-x', dr).onclick = closeTutorPanel;
+  document.addEventListener('keydown', tutorEsc);
+  const row = (k, v) => (v ? `<div class="th-kv"><span>${esc(k)}</span><b>${v}</b></div>` : '');
+  const details = t
+    ? `<div class="dsec"><h4>Tutor details</h4><div class="th-grid">
+        ${row('Tutor ID', esc(t.id))}${row('Type', esc(TT_TYPE[t.type] || t.type))}${row('Mobile', esc(t.mobile))}${row('Mail', esc(t.email))}
+        ${row('Subject', esc(t.subject))}${row('Classes', esc([t.grade, t.grades2].filter(Boolean).join(', ')))}${row('City', esc(t.city))}${row('Language', esc(t.lang))}
+        ${row('Joined', esc(t.joined))}${row('Handover', esc(t.handover))}${row('Tutor manager', esc(t.tm))}${row('Sr tutor manager', esc(t.stm))}
+        ${row('Status', esc(t.status))}${t.resigned === 'Yes' || t.leaving ? row('Resignation', esc([t.leaving || 'Resigned', t.lwdRec || t.lwd ? 'last day ' + (t.lwdRec || t.lwd) : '', t.rtype].filter(Boolean).join(' · '))) : ''}
+      </div>${t.rnote ? `<p class="note" style="margin-top:8px">${esc(t.rnote)}</p>` : ''}</div>`
+    : '';
+  const body = $('#tpBody', dr);
+  body.innerHTML = details + (h ? `<div class="dsec">${loader({ small: true })}</div>` : `<div class="dsec"><h4>Health and feedback</h4><p class="note">${hl ? 'This tutor is not on the Lighthouse Tutor Health dashboard for your team.' : 'Open the Tutor health page once to load health and feedback.'}</p></div>`);
+  if (!h) return;
+  let d;
+  try {
+    d = await api(`/api/tutor-health/${encodeURIComponent(h.id)}`);
+  } catch (e) {
+    body.innerHTML = details + `<div class="dsec"><h4>Health and feedback</h4><p class="note">${esc(e.message)}</p></div>`;
+    return;
+  }
+  if (!dr.isConnected) return;
+  const w30 = (p) => p && p['30d'];
+  const wins = TH_WIN.map(([k]) => `<div class="th-win"><small>${k.replace('d', ' days')}</small><b>${d.score[k] == null ? '—' : d.score[k]}</b>${thFlag(d.flag[k])}</div>`).join('');
+  const pill = (label, p, outOf, extra) => `<div class="th-pillar"><small>${label}</small><b>${p && p.raw != null ? p.raw : '—'}<small> / ${outOf}</small></b>${thFlag(p && p.flag)}${extra ? `<small style="color:var(--ink-3)">${extra}</small>` : ''}</div>`;
+  const mix = d.hygieneMix['30d'] || {};
+  const done = d.reviews.filter((r) => r.at);
+  const next = d.reviews.filter((r) => !r.at && r.status === 'scheduled').sort((a, b) => String(a.due).localeCompare(String(b.due)))[0];
+  const review = (r) => {
+    const low = r.rubric.filter((x) => x.score != null && x.score <= 2);
+    return `<div class="th-rev">
+      <div class="th-rev-h"><b>${esc(thDay(r.at))}</b><span>${r.rating == null ? '' : `<b>${r.rating}</b>/5 `}${r.by ? '· ' + esc(r.by) : ''}</span></div>
+      <small style="color:var(--ink-3)">${esc([r.type && r.type + ' review', r.reason, r.content != null ? 'content delivery ' + r.content : '', r.manage != null ? 'class management ' + r.manage : ''].filter(Boolean).join(' · '))}</small>
+      ${r.action || r.outcome ? `<div style="margin:6px 0">${r.action ? `<span class="ptag amber">Action: ${esc(r.action.replace(/_/g, ' '))}</span> ` : ''}${r.outcome ? `<span class="ptag">${esc(r.outcome.replace(/_/g, ' '))}</span>` : ''}</div>` : ''}
+      ${r.notes ? `<div class="th-notes">${thMd(r.notes)}</div>` : ''}
+      ${low.length ? `<div class="th-low"><small><b>Low scores:</b> ${low.map((x) => esc(`${x.area}${x.key ? ' (' + x.key.replace(/([A-Z])/g, ' $1').toLowerCase() + ')' : ''}: ${x.score}${x.comment ? ' – ' + x.comment : ''}`)).join(' · ')}</small></div>` : ''}
+    </div>`;
+  };
+  body.innerHTML =
+    details +
+    `<div class="dsec"><h4>Health score ${thFlag(d.flag['30d'])}</h4><div class="th-wins">${wins}</div>
+      <div class="th-pillars">${pill('Student rating', w30(d.rating), 5, w30(d.rating) && w30(d.rating).n ? w30(d.rating).n + ' ratings in 30 days' : '')}${pill('Attendance', w30(d.attendance), 10, d.leaves['30d'] ? `leave ${d.leaves['30d'].planned || 0} planned · ${d.leaves['30d'].unplanned || 0} unplanned` : '')}${pill('Class hygiene', w30(d.hygiene), 10, mix.red != null ? `${(mix.blue || 0) + (mix.green || 0)} good · ${mix.yellow || 0} yellow · ${mix.red || 0} red classes` : '')}<div class="th-pillar"><small>Delivery review</small><b>${d.delivery.score == null ? '—' : d.delivery.score}<small> / 5</small></b>${thFlag(d.delivery.flag)}<small style="color:var(--ink-3)">${d.delivery.reviews} reviews · ${d.delivery.last3m} in 3 months</small></div></div>
+      ${d.delivery.exit ? '<p class="note" style="color:var(--red)">Marked for an exit discussion.</p>' : ''}</div>` +
+    (d.remarks.length ? `<div class="dsec"><h4>Remarks</h4>${d.remarks.map((r) => `<div class="th-rev"><div class="th-rev-h"><b>${esc(r.by)}</b><small>${esc(thDay(r.at))}</small></div><p class="th-p">${esc(r.text)}</p></div>`).join('')}</div>` : '') +
+    `<div class="dsec"><h4>Reviewer feedback <small style="font-weight:500;color:var(--ink-3)">${done.length} review${done.length === 1 ? '' : 's'}</small></h4>
+      ${next ? `<p class="note">Next review on ${esc(thDay(next.due))}${next.by ? ' by ' + esc(next.by) : ''}${next.reason ? ' · ' + esc(next.reason) : ''}</p>` : ''}
+      ${done.map(review).join('') || '<p class="note">No completed review yet.</p>'}</div>`;
+}

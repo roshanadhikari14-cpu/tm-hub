@@ -17,6 +17,7 @@ const persist = require('./lib/persist');
 const Remarks = require('./lib/ptmRemarks');
 const PRem = require('./lib/ptmReminders');
 const TutorLeaves = require('./lib/tutorLeaves');
+const TutorHealth = require('./lib/tutorHealth');
 const DiskCache = require('./lib/diskCache');
 const ManualPtm = require('./lib/manualPtm');
 const TeamTasks = require('./lib/teamTasks');
@@ -1751,6 +1752,47 @@ app.get('/api/tutor-leaves', async (req, res) => {
     res.json(await TutorLeaves.load(!!req.query.fresh));
   } catch (e) {
     res.status(502).json({ error: e.message });
+  }
+});
+// Tutor Health and feedback: live from Lighthouse with the hub's own sign-in, so it is Roshan's team only.
+// The owner sees every tutor; a TM sees only the tutors they manage; viewers do not see it.
+const healthNorm = (v) => String(v || '').trim().toLowerCase();
+const healthMine = (req) => {
+  if (req.role === 'owner') return () => true;
+  const me = team().find((m) => m.name === req.myTm) || {};
+  const names = [req.myTm, me.lighthouseName, me.oldName].map(healthNorm).filter(Boolean);
+  return (r) => names.includes(healthNorm(r.tm));
+};
+// Lighthouse names some TMs differently (Dhiraj Kumar): the hub shows its own name
+const healthTm = (r) => {
+  const m = team().find((x) => [x.name, x.lighthouseName, x.oldName].map(healthNorm).includes(healthNorm(r.tm)));
+  return m ? { ...r, tm: m.name } : r;
+};
+const healthGate = (req, res) => {
+  if (!['owner', 'tm'].includes(req.role)) return res.status(403).json({ error: 'Not allowed.' }), false;
+  if (teamId() !== MAIN) return res.status(403).json({ error: 'Tutor health is read from Lighthouse for the main team only.' }), false;
+  return true;
+};
+app.get('/api/tutor-health', async (req, res) => {
+  if (!healthGate(req, res)) return;
+  try {
+    const d = await TutorHealth.list(!!req.query.fresh);
+    const mine = healthMine(req);
+    res.json({ ...d, overview: req.role === 'owner' ? d.overview : null, rows: d.rows.filter(mine).map(healthTm) });
+  } catch (e) {
+    res.status(502).json({ error: `Could not load tutor health from Lighthouse: ${e.message}` });
+  }
+});
+app.get('/api/tutor-health/:id', async (req, res) => {
+  if (!healthGate(req, res)) return;
+  const id = String(req.params.id || '');
+  if (!/^\d{1,9}$/.test(id)) return res.status(400).json({ error: 'Bad tutor id.' });
+  try {
+    const d = await TutorHealth.detail(id);
+    if (!healthMine(req)(d)) return res.status(403).json({ error: 'This tutor is not in your team.' });
+    res.json(healthTm(d));
+  } catch (e) {
+    res.status(502).json({ error: `Could not load this tutor from Lighthouse: ${e.message}` });
   }
 });
 app.post('/api/tutors/import', (req, res) => {
