@@ -161,3 +161,5 @@ body { background: var(--bg); }
 .st-kpi { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 128px; }
 .st-kpi + .st-kpi { margin-top: 4px; }
 .st-kpi small { color: var(--ink-3); font-size: 11.5px; }
+.main .st-tbl td.par-cell { min-width: 200px; }
+.main .st-tbl .par a { white-space: nowrap; }
