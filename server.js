@@ -1188,6 +1188,13 @@ require('./lib/paperRoutes')(app, {
     await sendCc(m);
     return [].concat(m.to, m.cc);
   },
+  // a paper that could not be analysed: the TM is told what to fix (the STM in To as well)
+  notifyFailed: async (job) => {
+    const m = PaperMail.buildFailed(job, { team: team(), stm: ownerEmail() || senderAddr(), url: APP_URL(), sender: sender() });
+    if (!m) throw new Error('No mail address to send to.');
+    await sendCc(m);
+    return [].concat(m.to, m.cc);
+  },
 });
 
 // Automatic PTM reports (lib/ptmNotes.js): the owner's PC asks for finished PTMs with a recording, transcribes them,
