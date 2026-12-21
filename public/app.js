@@ -4371,7 +4371,7 @@ const thFlag = (f) => {
   const x = TH_FLAG[f] || ['', f ? String(f).replace(/_/g, ' ') : '—'];
   return `<span class="ptag ${x[0]}">${esc(x[1])}</span>`;
 };
-let thState = { win: '30d', q: '', tm: '', flag: '', sort: 'score' };
+let thState = { win: '30d', q: '', tm: '', flag: '', sort: 'score', team: '' };
 const thNorm = (s) => String(s || '').trim().toLowerCase();
 const thInitials = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 // a tutor's photo, or their initials when there is none or it does not load
@@ -4414,16 +4414,18 @@ async function health() {
     view.innerHTML = `<div class="card rise"><h3>Tutor health could not be loaded</h3><p class="note">${esc(e.message)}</p></div>`;
     return;
   }
-  title('Tutor health', `${j.rows.length} tutors · from Lighthouse at ${fmtTime(j.at)} · click a tutor for their feedback`);
+  const thTeams = j.teams || [];
+  title('Tutor health', thTeams.length > 1 ? thTeams.map((t) => `${t.name}: ${t.count} tutors (${fmtTime(t.at)})`).join(' · ') + ' · click a tutor for their feedback' : `${j.rows.length} tutors · from Lighthouse at ${fmtTime(j.at)} · click a tutor for their feedback`);
   const tms = [...new Set(j.rows.map((r) => r.tm).filter(Boolean))].sort();
   view.innerHTML = `
     <div class="toolbar team-tools" style="flex-wrap:wrap">
       <div class="seg2" id="thWin">${TH_WIN.map(([k, l]) => `<button type="button" data-w="${k}" class="${thState.win === k ? 'on' : ''}" title="${esc(l)}">${k.replace('d', ' days')}</button>`).join('')}</div>
       <div class="search"><input id="thQ" placeholder="Search tutor, mail or TM…" autocomplete="off" value="${esc(thState.q)}"></div>
+      ${thTeams.length > 1 ? `<select class="sel" id="thTeam"><option value="">All teams</option>${thTeams.map((t) => `<option ${thState.team === t.name ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : ''}
       ${tms.length > 1 ? `<select class="sel" id="thTm"><option value="">All tutor managers</option>${tms.map((t) => `<option ${thState.tm === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : ''}
       <select class="sel" id="thSort"><option value="score">Lowest health first</option><option value="name">Name A to Z</option><option value="rating">Lowest student rating first</option><option value="att">Lowest attendance first</option><option value="dq">Lowest review score first</option></select>
       <span style="flex:1"></span>
-      <button class="btn btn-ghost" id="thFresh" type="button">↻ Refresh</button>
+      <button class="btn btn-ghost" id="thFresh" type="button" title="Read the latest numbers from Lighthouse now">↻ Update from Lighthouse</button>
     </div>
     <div class="rn-chips" id="thSum"></div>
     <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl rn-tbl th-tbl"><thead><tr><th class="num">#</th><th>Tutor</th><th>Tutor manager</th><th>Student rating</th><th>Attendance</th><th>Class hygiene</th><th>Delivery review</th><th>Health score</th></tr></thead><tbody id="thBody"></tbody></table></div></div>
@@ -4431,7 +4433,7 @@ async function health() {
   const paint = () => {
     const w = thState.win;
     const q = thNorm(thState.q);
-    const base = j.rows.filter((r) => (!thState.tm || r.tm === thState.tm) && (!q || thNorm(`${r.name} ${r.email} ${r.tm} ${r.subject}`).includes(q)));
+    const base = j.rows.filter((r) => (!thState.team || r.team === thState.team) && (!thState.tm || r.tm === thState.tm) && (!q || thNorm(`${r.name} ${r.email} ${r.tm} ${r.subject}`).includes(q)));
     const l = base.filter((r) => !thState.flag || r.flag[w] === thState.flag);
     const v = (x) => (x == null ? 1e9 : x);
     const by = {
@@ -4451,7 +4453,7 @@ async function health() {
       l.map((r, i) => `<tr class="th-row" data-th="${esc(r.id)}" title="Open ${esc(r.name)}'s details and feedback">
         <td class="num">${i + 1}</td>
         <td style="min-width:230px"><div class="th-who">${thPhoto(r.photo, r.name)}<div><b>${esc(r.name)}</b><br><small style="color:var(--ink-3)">${esc(r.subject)} · ${esc(r.email)}</small></div></div></td>
-        <td>${esc(r.tm) || '—'}</td>
+        <td>${esc(r.tm) || '—'}${thTeams.length > 1 ? `<br><small style="color:var(--ink-3)">${esc(r.team || '')}</small>` : ''}</td>
         <td>${thPill(r.rating[w], 5)}${r.rating[w] && r.rating[w].n ? `<br><small style="color:var(--ink-3)">${r.rating[w].n} ratings</small>` : ''}</td>
         <td>${thPill(r.attendance[w], 10)}${r.leaves[w] && (r.leaves[w].planned || r.leaves[w].unplanned) ? `<br><small style="color:var(--ink-3)">leave ${r.leaves[w].planned || 0} planned · ${r.leaves[w].unplanned || 0} unplanned</small>` : ''}</td>
         <td>${thPill(r.hygiene[w], 10)}</td>
@@ -4462,6 +4464,7 @@ async function health() {
   $$('#thWin button').forEach((b) => (b.onclick = () => ((thState.win = b.dataset.w), $$('#thWin button').forEach((x) => x.classList.toggle('on', x === b)), paint())));
   $('#thQ').oninput = (e) => ((thState.q = e.target.value), paint());
   if ($('#thTm')) $('#thTm').onchange = (e) => ((thState.tm = e.target.value), paint());
+  if ($('#thTeam')) $('#thTeam').onchange = (e) => ((thState.team = e.target.value), paint());
   $('#thSort').value = thState.sort;
   $('#thSort').onchange = (e) => ((thState.sort = e.target.value), paint());
   $('#thFresh').onclick = async () => {

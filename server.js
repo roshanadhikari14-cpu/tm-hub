@@ -1839,7 +1839,19 @@ app.get('/api/tutor-health', async (req, res) => {
     const d = teamId() === MAIN ? await TutorHealth.list(!!req.query.fresh) : readJson(HEALTH_FILE(), null);
     if (!d) return res.status(404).json({ error: 'No tutor health has been loaded for this team yet. It comes from the senior TM\'s own Lighthouse.' });
     const mine = healthMine(req);
-    res.json({ ...d, overview: req.role === 'owner' ? d.overview : null, rows: d.rows.filter(mine).map(healthTm) });
+    const name = (id) => (TEAMS().find((t) => t.id === id) || {}).name || id;
+    let rows = d.rows.filter(mine).map(healthTm).map((r) => ({ ...r, team: name(teamId()) }));
+    const teams = [{ name: name(teamId()), at: d.at, count: rows.length }];
+    // the owner's own team view also lists the other teams' saved copies, each tutor marked with its team
+    if (req.role === 'owner' && teamId() === MAIN) {
+      for (const t of TEAMS().filter((x) => x.id !== MAIN)) {
+        const o = inTeam(t.id, () => readJson(HEALTH_FILE(), null));
+        if (!o || !Array.isArray(o.rows)) continue;
+        rows = rows.concat(o.rows.map((r) => ({ ...r, team: t.name })));
+        teams.push({ name: t.name, at: o.at, count: o.rows.length });
+      }
+    }
+    res.json({ ...d, overview: req.role === 'owner' ? d.overview : null, rows, teams });
   } catch (e) {
     res.status(502).json({ error: `Could not load tutor health from Lighthouse: ${e.message}` });
   }
@@ -1849,7 +1861,11 @@ app.get('/api/tutor-health/:id', async (req, res) => {
   const id = String(req.params.id || '');
   if (!/^\d{1,9}$/.test(id)) return res.status(400).json({ error: 'Bad tutor id.' });
   try {
-    const d = teamId() === MAIN ? await TutorHealth.detail(id) : ((readJson(HEALTH_FILE(), null) || {}).details || {})[id];
+    let d = null;
+    // a tutor from another team's saved copy (the owner sees those on the main page too)
+    if (teamId() !== MAIN) d = ((readJson(HEALTH_FILE(), null) || {}).details || {})[id];
+    else if (req.role === 'owner') for (const t of TEAMS().filter((x) => x.id !== MAIN)) d = d || ((inTeam(t.id, () => readJson(HEALTH_FILE(), null)) || {}).details || {})[id] || null;
+    if (!d && teamId() === MAIN) d = await TutorHealth.detail(id);
     if (!d) return res.status(404).json({ error: 'This tutor has no saved health record.' });
     if (!healthMine(req)(d)) return res.status(403).json({ error: 'This tutor is not in your team.' });
     res.json(healthTm(d));
