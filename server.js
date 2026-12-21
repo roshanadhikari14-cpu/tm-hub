@@ -1546,8 +1546,15 @@ async function renewalPtms() {
 }
 app.get('/api/renewals', async (req, res) => {
   if (req.role !== 'owner' && req.role !== 'tm') return res.status(403).json({ error: 'Not allowed.' });
-  const d = loadRenewals();
-  if (!d) return res.status(404).json({ error: 'No renewal data loaded yet.' });
+  const cur = loadRenewals();
+  if (!cur) return res.status(404).json({ error: 'No renewal data loaded yet.' });
+  // the current month's list is kept as its own copy too, so it stays when the next month's list arrives
+  const curKey = Renew.monthKey(cur);
+  if (curKey && !Renew.loadMonth(curKey)) Renew.keepMonth(cur);
+  const want = String(req.query.month || '');
+  const d = want && want !== curKey ? Renew.loadMonth(want) : cur;
+  if (!d) return res.status(404).json({ error: 'No renewal list for that month.' });
+  const month = Renew.monthKey(d);
   let ptm = null;
   let ptmError = '';
   try {
@@ -1569,7 +1576,7 @@ app.get('/api/renewals', async (req, res) => {
   };
   let rows = d.rows.map((r) => ({ ...r, tm: tmOf(r.tm), renew: marks[String(r.id)] || '', lastCall: callOf(r.id), ptm: ptm ? (ptm.map.get(String(r.id)) || null) : undefined }));
   if (req.role === 'tm') rows = rows.filter((r) => r.tm === req.myTm);
-  res.json({ at: d.at, source: d.source, due: (rows[0] || {}).due || '', team: [...new Set(rows.map((r) => r.tm))].sort(), ptmFrom: ptm && ptm.from, ptmTo: ptm && ptm.to, ptmError, rows });
+  res.json({ at: d.at, source: d.source, month, monthName: Renew.monthName(month), current: month === curKey, months: Renew.months(cur), due: (rows[0] || {}).due || '', team: [...new Set(rows.map((r) => r.tm))].sort(), ptmFrom: ptm && ptm.from, ptmTo: ptm && ptm.to, ptmError, rows });
 });
 // The daily 11 AM refresh: a signed-in browser reads Vantage and pushes the rows here with a private key
 // (Vantage only opens for a signed-in person, so the server cannot fetch it itself).
@@ -1607,11 +1614,16 @@ app.post('/api/cron/renewals-push', express.text({ type: '*/*', limit: '8mb' }),
 });
 function saveRenewalPush(b, rows, res) {
   const prev = loadRenewals();
+  const next = { at: new Date().toISOString(), source: b.source || 'Vantage · Renewal Discussion', rows };
+  const newMonth = Renew.monthKey(next) !== Renew.monthKey(prev);
   const before = prev && prev.rows ? prev.rows.length : 0;
-  if (before && rows.length < before * 0.7) return res.status(409).json({ error: `Only ${rows.length} rows against ${before} before. Kept the old list.` });
+  // a much shorter list of the same month looks like a bad read; a new month's list may be any size
+  if (before && !newMonth && rows.length < before * 0.7) return res.status(409).json({ error: `Only ${rows.length} rows against ${before} before. Kept the old list.` });
+  if (prev && newMonth) Renew.keepMonth(prev); // last month is frozen as it was
   fs.mkdirSync(dataDir(), { recursive: true });
-  fs.writeFileSync(RENEWALS_FILE(), JSON.stringify({ at: new Date().toISOString(), source: b.source || 'Vantage · Renewal Discussion', rows }));
-  res.json({ ok: true, count: rows.length, team: teamId() });
+  fs.writeFileSync(RENEWALS_FILE(), JSON.stringify(next));
+  Renew.keepMonth(next);
+  res.json({ ok: true, count: rows.length, team: teamId(), month: Renew.monthKey(next) });
 }
 // Everything the owner would want to look up if the hub is down, for the daily copy on the owner's laptop
 // (tools/backup/backup.js). Same private key as the Vantage push; POST only, so the key is never in an address.
@@ -1683,9 +1695,13 @@ app.post('/api/renewals/import', (req, res) => {
   if (req.role !== 'owner') return res.status(403).json({ error: 'Only the owner can load renewal data.' });
   const b = req.body || {};
   if (!Array.isArray(b.rows) || !b.rows.length || !b.rows.every((r) => r && r.id && r.name)) return res.status(400).json({ error: 'Send {rows:[{id,name,...}]}.' });
+  const prev = loadRenewals();
+  const next = { at: new Date().toISOString(), source: b.source || 'Uploaded', rows: b.rows };
+  if (prev && Renew.monthKey(next) !== Renew.monthKey(prev)) Renew.keepMonth(prev); // last month is frozen as it was
   fs.mkdirSync(DATA, { recursive: true });
-  fs.writeFileSync(RENEWALS_FILE(), JSON.stringify({ at: new Date().toISOString(), source: b.source || 'Uploaded', rows: b.rows }));
-  res.json({ ok: true, count: b.rows.length });
+  fs.writeFileSync(RENEWALS_FILE(), JSON.stringify(next));
+  Renew.keepMonth(next);
+  res.json({ ok: true, count: b.rows.length, month: Renew.monthKey(next) });
 });
 
 // Tutor Management: the Vantage "Tutor Master Dashboard" list. Owner and TMs can read it (no student data in it); only the owner loads it.

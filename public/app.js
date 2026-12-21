@@ -579,8 +579,9 @@ async function rnLoadMarks() {
 }
 
 // ---------- Renewals: the Vantage renewal list with filters ----------
-const rnBlank = () => ({ q: '', tm: [], office: [], status: [], at: [], school: [], grade: [], band: [], rtype: [], renew: [], rdate: [], ptm: [], quick: '', rem: false, sort: 'att', col: '', dir: 1, limit: 60 });
-let rnState = rnBlank();
+const rnBlank = () => ({ month: rnState ? rnState.month : '', q: '', tm: [], office: [], status: [], at: [], school: [], grade: [], band: [], rtype: [], renew: [], rdate: [], ptm: [], quick: '', rem: false, sort: 'att', col: '', dir: 1, limit: 60 });
+let rnState;
+rnState = rnBlank();
 // tick-box dropdown: pick several values at once
 function rnMs(key, label, options, cur) {
   const many = options.length > 10;
@@ -654,7 +655,7 @@ async function renewals() {
   view.innerHTML = loader();
   let j;
   try {
-    j = await swrFetch('/api/renewals', renewals, '#/renewals');
+    j = await swrFetch('/api/renewals' + (rnState.month ? '?month=' + encodeURIComponent(rnState.month) : ''), renewals, '#/renewals');
   } catch (err) {
     view.innerHTML = `<div class="card"><h3>No renewal data loaded</h3><p class="note">${esc(err.message)}</p>${rnIsOwner() ? '<button class="btn btn-primary" id="rnUp" type="button">⬆ Upload renewal data (.json)</button>' : ''}</div>`;
     const up = $('#rnUp');
@@ -665,8 +666,11 @@ async function renewals() {
     return;
   }
   const rows = j.rows;
-  for (const r of rows) if (r.renew) rnMarks[r.id] = r.renew;
-  rnPaintSoon();
+  // the Renewed tags on other pages follow the current month only, not a frozen one
+  if (j.current !== false) {
+    for (const r of rows) if (r.renew) rnMarks[r.id] = r.renew;
+    rnPaintSoon();
+  }
   // the list is drawn at once; live call details join in a moment later
   api('/api/last-calls').then((c) => {
     for (const r of rows) if (c.map[r.id]) r.lastCall = { ...c.map[r.id], src: 'call' };
@@ -682,6 +686,7 @@ async function renewals() {
   title('Renewals', `${j.source || ''} · loaded ${new Date(j.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}`);
   view.innerHTML = `
     <div class="toolbar team-tools" style="flex-wrap:wrap">
+      ${(j.months || []).length ? `<select class="sel" id="rnMonth" title="Renewal month">${j.months.map((m) => `<option value="${esc(m.key)}" ${m.key === j.month ? 'selected' : ''}>${esc(m.name)}${m.key === (j.months[0] || {}).key ? '' : ' (frozen)'}</option>`).join('')}</select>` : ''}
       <div class="search"><input id="rnQ" placeholder="Search ${rows.length} students by name, ID, school or remarks…" autocomplete="off" value="${esc(rnState.q)}"></div>
       ${j.team.length > 1 ? opt('tm', 'All TMs', j.team) : ''}
       ${opt('office', 'All offices', uniq('office'))}
@@ -701,7 +706,7 @@ async function renewals() {
       <button class="btn btn-ghost" id="rnClear" type="button">Clear filters</button>
       <button class="btn btn-ghost" id="rnCsv" type="button">⬇ CSV</button>
     </div>
-    ${ageNote(j.at, 'renewal list')}
+    ${j.current === false ? `<div class="age-note"><b>${esc(j.monthName)} is frozen.</b> This is the list as it stood at the end of the month. Pick the newest month to work on current renewals.</div>` : ageNote(j.at, 'renewal list')}
     <div class="rn-chips" id="rnSum"></div>
     <div class="note" style="margin:0 0 10px">PTM status covers ${esc(niceDay(j.ptmFrom))} to ${esc(niceDay(j.ptmTo))} (last 30 days, same as All students). Only students in this renewal cycle are listed, so the count is lower than on All students. ${j.ptmError ? `<span style="color:var(--red)">PTM data could not load: ${esc(j.ptmError)}</span>` : ''}</div>
     <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl rn-tbl"><thead><tr><th class="num">#</th>${thSort('Student', 'name', rnState)}${thSort('School', 'school', rnState)}${thSort('TM', 'tm', rnState)}${thSort('Office', 'office', rnState)}${thSort('Status', 'status', rnState)}${thSort('Renewal', 'rtype', rnState)}${thSort('Renewal date', 'rdate', rnState)}${thSort('Last parent call', 'call', rnState)}${thSort('PTM (last 30 days)', 'ptm', rnState)}${thSort('Remarks', 'remarks', rnState)}</tr></thead><tbody id="rnBody"></tbody></table></div></div>
@@ -864,6 +869,12 @@ async function renewals() {
     document.addEventListener('click', () => $$('.ms-pop').forEach((p) => (p.hidden = true)));
   }
   bind('rnSort', 'sort');
+  if ($('#rnMonth'))
+    $('#rnMonth').onchange = (e) => {
+      // a month has its own students: start with no filters, keep the chosen month
+      rnState = { ...rnBlank(), month: e.target.value };
+      renewals();
+    };
   bindSort($('.rn-tbl'), rnState, () => paint());
   rnEnsureInput();
   if ($('#rnUp')) $('#rnUp').onclick = rnUpload;
