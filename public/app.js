@@ -2037,9 +2037,9 @@ async function students() {
   $('#stQ').oninput = (e) => ((stState.q = e.target.value), (stState.limit = 50), paint());
   const sel = $('#stTm');
   if (sel) sel.onchange = (e) => ((stState.tm = e.target.value), (stState.limit = 50), paint());
-  $('#stChips .rn-chip').forEach((b) => (b.onclick = () => {
+  $$('#stChips .rn-chip').forEach((b) => (b.onclick = () => {
     stState.f = b.dataset.f === 'all' || stState.f === b.dataset.f ? 'all' : b.dataset.f;
-    $('#stChips .rn-chip').forEach((x) => x.classList.toggle('on', x.dataset.f === stState.f && stState.f !== 'all'));
+    $$('#stChips .rn-chip').forEach((x) => x.classList.toggle('on', x.dataset.f === stState.f && stState.f !== 'all'));
     stState.limit = 50;
     paint();
   }));
