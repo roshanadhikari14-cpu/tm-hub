@@ -1279,6 +1279,65 @@ async function feedExtras() {
   }
 }
 const SNAP_SKIP = /^(student-learning\?|students\/\d+\/send-passcode)/;
+// A short-lived upload code for one team, so a browser script never holds the hub key: team.expiry.signature,
+// signed with the stored key hash. Made on this PC with the key; checked here without any saved state.
+const uploadSig = (team, exp) => {
+  const h = JSON.parse(fs.readFileSync(RENEWAL_KEY_FILE, 'utf8')).hash;
+  return require('crypto').createHmac('sha256', h).update(team + '.' + exp).digest('hex');
+};
+const uploadOk = (tok, team) => {
+  try {
+    const [t, exp, sig] = String(tok || '').split('.');
+    if (t !== team || !(Number(exp) > Date.now())) return false;
+    const want = uploadSig(t, exp);
+    return sig.length === want.length && require('crypto').timingSafeEqual(Buffer.from(sig), Buffer.from(want));
+  } catch {
+    return false;
+  }
+};
+app.post('/api/cron/upload-code', express.text({ type: '*/*', limit: '10kb' }), (req, res) => {
+  let b;
+  try {
+    b = JSON.parse(typeof req.body === 'string' ? req.body : '{}');
+  } catch {
+    return res.status(400).json({ error: 'Send JSON.' });
+  }
+  if (!pcKey(b.key)) return res.status(403).json({ error: 'Wrong key.' });
+  const team = String(b.team || '');
+  if (!TEAMS().some((t) => t.id === team)) return res.status(400).json({ error: 'Unknown team.' });
+  const exp = Date.now() + 20 * 60 * 1000;
+  res.json({ code: team + '.' + exp + '.' + uploadSig(team, exp), until: new Date(exp).toISOString() });
+});
+app.options('/api/cron/tutor-health-push', (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', FEED_ORIGIN);
+  res.setHeader('Access-Control-Allow-Methods', 'POST');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.sendStatus(204);
+});
+app.post('/api/cron/tutor-health-push', express.text({ type: '*/*', limit: '4mb' }), (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', FEED_ORIGIN);
+  let b, raw;
+  try {
+    b = JSON.parse(typeof req.body === 'string' ? req.body : '');
+    raw = JSON.parse(require('zlib').gunzipSync(Buffer.from(String(b.gz || ''), 'base64')).toString('utf8'));
+  } catch {
+    return res.status(400).json({ error: 'Send {team, code, gz} as text.' });
+  }
+  const team = String(b.team || '');
+  if (team === MAIN) return res.status(400).json({ error: 'The main team reads tutor health live.' });
+  if (!TEAMS().some((t) => t.id === team)) return res.status(400).json({ error: 'Unknown team.' });
+  if (!uploadOk(b.code, team) && !pcKey(b.key)) return res.status(403).json({ error: 'Wrong or expired upload code.' });
+  const docs = Array.isArray(raw.summary) ? raw.summary.filter((d) => d && d.tutorId) : [];
+  if (!docs.length) return res.status(400).json({ error: 'No tutors in the upload.' });
+  const details = {};
+  for (const [id, d] of Object.entries(raw.details || {})) if (d && d.tutorId) details[String(id)] = TutorHealth.detailFrom(d, (raw.remarks || {})[id]);
+  const out = { at: new Date().toISOString(), by: String(b.who || ''), overview: raw.overview || null, rows: docs.map(TutorHealth.slim), details };
+  inTeam(team, () => {
+    fs.mkdirSync(dataDir(), { recursive: true });
+    fs.writeFileSync(HEALTH_FILE(), JSON.stringify(out));
+  });
+  res.json({ ok: true, team, tutors: out.rows.length, details: Object.keys(details).length });
+});
 app.options('/api/cron/feed', (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', FEED_ORIGIN);
   res.setHeader('Access-Control-Allow-Methods', 'POST');
@@ -1770,13 +1829,15 @@ const healthTm = (r) => {
 };
 const healthGate = (req, res) => {
   if (!['owner', 'tm'].includes(req.role)) return res.status(403).json({ error: 'Not allowed.' }), false;
-  if (teamId() !== MAIN) return res.status(403).json({ error: 'Tutor health is read from Lighthouse for the main team only.' }), false;
   return true;
 };
+// Another team's tutor health comes from its senior TM's own Lighthouse tab (tools/feed/health.js) and is kept as a file.
+const HEALTH_FILE = () => path.join(dataDir(), 'tutor-health.json');
 app.get('/api/tutor-health', async (req, res) => {
   if (!healthGate(req, res)) return;
   try {
-    const d = await TutorHealth.list(!!req.query.fresh);
+    const d = teamId() === MAIN ? await TutorHealth.list(!!req.query.fresh) : readJson(HEALTH_FILE(), null);
+    if (!d) return res.status(404).json({ error: 'No tutor health has been loaded for this team yet. It comes from the senior TM\'s own Lighthouse.' });
     const mine = healthMine(req);
     res.json({ ...d, overview: req.role === 'owner' ? d.overview : null, rows: d.rows.filter(mine).map(healthTm) });
   } catch (e) {
@@ -1788,7 +1849,8 @@ app.get('/api/tutor-health/:id', async (req, res) => {
   const id = String(req.params.id || '');
   if (!/^\d{1,9}$/.test(id)) return res.status(400).json({ error: 'Bad tutor id.' });
   try {
-    const d = await TutorHealth.detail(id);
+    const d = teamId() === MAIN ? await TutorHealth.detail(id) : ((readJson(HEALTH_FILE(), null) || {}).details || {})[id];
+    if (!d) return res.status(404).json({ error: 'This tutor has no saved health record.' });
     if (!healthMine(req)(d)) return res.status(403).json({ error: 'This tutor is not in your team.' });
     res.json(healthTm(d));
   } catch (e) {

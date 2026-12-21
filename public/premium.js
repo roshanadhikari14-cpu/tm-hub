@@ -33,6 +33,7 @@
     repeat: P('<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>'),
     book: P('<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5V21h16"/>'),
     paper: P('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>'),
+    heart: P('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z"/><path d="M7.5 12h2.5l1.2-2.2 1.8 4 1.2-1.8h2.3"/>'),
     badge: P('<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="11" r="2.2"/><path d="M5.5 16.5c.6-1.8 1.9-2.6 3.5-2.6s2.9.8 3.5 2.6M14.5 9.5H18M14.5 13H18"/>'),
     phoneOff: P('<path d="M10.7 13.3a11 11 0 0 0 3.8 2.2L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 6.7 16.3M4.4 13.1A16 16 0 0 1 3 6a2 2 0 0 1 2-2h4l2 5-2.5 1.5"/><path d="M3 3l18 18"/>'),
     pencil: P('<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
@@ -49,7 +50,7 @@
     '🎥': 'video', '📅': 'calendar', '🗓': 'calendar', '✅': 'check', '📈': 'trend', '🚀': 'rocket', '💬': 'chat', '🚫': 'ban', '📞': 'phone', '☎': 'phone', '⏰': 'clock', '🔁': 'repeat', '📚': 'book', '📖': 'book',
     '📵': 'phoneOff', '📝': 'pencil', '🔑': 'key', '🔒': 'lock', '🔐': 'lock', '🗑': 'trash', '📱': 'mobile', '👁': 'eye', '👪': 'users', '✨': 'sparkle',
   };
-  const NAV = { dashboard: 'grid', team: 'users', tasks: 'columns', tracker: 'check', ptm: 'handshake', students: 'grad', renewals: 'repeat', tutors: 'badge', papers: 'paper', reports: 'mail', schedule: 'clock', settings: 'sliders' };
+  const NAV = { dashboard: 'grid', team: 'users', tasks: 'columns', tracker: 'check', ptm: 'handshake', students: 'grad', renewals: 'repeat', tutors: 'badge', health: 'heart', papers: 'paper', reports: 'mail', schedule: 'clock', settings: 'sliders' };
   const emojiRe = new RegExp('(' + Object.keys(MAP).sort((a, b) => b.length - a.length).join('|') + ')\uFE0F?', 'g');
 
   function nav() {
