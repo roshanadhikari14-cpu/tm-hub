@@ -1978,7 +1978,6 @@ async function students() {
     <div class="toolbar team-tools">
       <div class="search"><input id="stQ" placeholder="Search ${stRows.length} students by name, student ID, school or class…" autocomplete="off" value="${esc(stState.q)}"></div>
       ${owner ? `<select class="sel" id="stTm"><option value="all">All TMs</option>${tmNames.map((n) => `<option ${stState.tm === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : ''}
-      <div class="chipset" id="stChips">${[['all', 'All'], ['ptm', 'PTM done'], ['noptm', 'No PTM in 30 days'], ['long', `Long call or PTM (${LONG_DAYS} days)`], ['nolong', `No long call or PTM (${LONG_DAYS} days)`], ['rep', 'Has report']].map(([k, l]) => `<button class="fchip ${stState.f === k ? 'on' : ''}" data-f="${k}">${l}<span data-n="${k}"></span></button>`).join('')}</div>
       <span style="flex:1"></span>
       <div class="st-right">
         <div class="st-right-row">
@@ -1987,8 +1986,9 @@ async function students() {
         </div>
       </div>
     </div>
-    <div class="note" style="margin:-6px 0 12px">PTMs done between ${esc(niceDay(j.from))} and ${esc(niceDay(j.to))}, with the parent’s time in the meeting. “Long call or PTM” is a call of 4 min 30 sec or more, or a PTM where the parent stayed over 4 minutes. ${j.error ? `<span style="color:var(--red)">PTM data could not load: ${esc(j.error)}</span>` : ''}</div>
-    <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl"><thead><tr><th class="num">#</th>${thSort('Student', 'name', stState)}${owner ? thSort('TM', 'tm', stState) : ''}<th>Parent / phone</th>${mailCol ? '<th>Email</th>' : ''}<th>Student passcode</th>${thSort('Learning', 'learn', stState)}${thSort('Last parent call', 'call', stState)}${thSort(`Last long call (4:30 min+) or PTM, ${LONG_DAYS} days`, 'long', stState)}${thSort('PTMs done (30 days)', 'ptm', stState)}${thSort('PTM report', 'rep', stState)}</tr></thead><tbody id="stBody"></tbody></table></div><div class="actions" id="stMore" style="justify-content:center;padding:10px"></div></div>`;
+    <div class="rn-chips" id="stChips">${[['all', 'blue', 'students'], ['ptm', 'ok', 'PTM done (30 days)'], ['noptm', 'amber', 'no PTM in 30 days'], ['long', 'ok', `long call or PTM (${LONG_DAYS} days)`], ['nolong', 'red', `no long call or PTM (${LONG_DAYS} days)`], ['rep', '', 'with a PTM report']].map(([k, c, l]) => `<button type="button" class="ptag ${c} rn-chip ${stState.f === k && k !== 'all' ? 'on' : ''}" data-f="${k}" title="Show only these students"><span data-n="${k}"></span> ${l}</button>`).join('')}</div>
+    <div class="note" style="margin:4px 0 12px">PTMs done between ${esc(niceDay(j.from))} and ${esc(niceDay(j.to))}, with the parent’s time in the meeting. “Long call or PTM” is a call of 4 min 30 sec or more, or a PTM where the parent stayed over 4 minutes. ${j.error ? `<span style="color:var(--red)">PTM data could not load: ${esc(j.error)}</span>` : ''}</div>
+    <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl rn-tbl st-tbl"><thead><tr><th class="num">#</th>${thSort('Student', 'name', stState)}${owner ? thSort('TM', 'tm', stState) : ''}<th>Parent / phone</th>${mailCol ? '<th>Email</th>' : ''}<th>Student passcode</th>${thSort('Learning', 'learn', stState)}${thSort('Last parent call', 'call', stState)}${thSort(`Last long call (4:30 min+) or PTM, ${LONG_DAYS} days`, 'long', stState)}${thSort('PTMs done (30 days)', 'ptm', stState)}${thSort('PTM report', 'rep', stState)}</tr></thead><tbody id="stBody"></tbody></table></div><div class="actions" id="stMore" style="justify-content:center;padding:10px"></div></div>`;
   const shortDate = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   const paint = () => {
     const q = stState.q.trim().toLowerCase();
@@ -2010,19 +2010,20 @@ async function students() {
       .map((r, i) => {
         const ptm = r.ptms.length
           ? r.ptms.slice(0, 3).map((p) => `<span class="chip ok" title="${esc(p.tm)}">${esc(shortDate(p.date))}${p.minutes ? ' · ' + dur(p.minutes, 'm') : ''}</span>`).join(' ') + (r.ptms.length > 3 ? ` <small>+${r.ptms.length - 3} more</small>` : '')
-          : '<span style="color:var(--ink-3)">None</span>';
+          : '<small style="color:var(--ink-3)">—</small>';
         const reps = repChips(r.name, r.reports);
+        const pct = (v, good, ok) => (typeof v === 'number' ? `<span class="ptag ${v >= good ? 'ok' : v >= ok ? 'amber' : 'red'}">${v}%</span>` : '<small style="color:var(--ink-3)">—</small>');
         return `<tr><td class="num">${i + 1}</td>
-          <td><b>${lhLink(`${CRM}/students/view/${r.id}`, esc(r.name))}</b>${r.lapsed ? ' <span class="tag red">Lapsed</span>' : ''}${r.oneOnOne ? ' <span class="tag">1:1</span>' : ''}<br><small style="color:var(--ink-2)">ID <b>${esc(r.id)}</b></small> <small style="color:var(--ink-3)">· Class ${esc(r.grade ?? '—')} · ${r.schoolId ? `<a class="lh" href="https://lighthouse.uprio.com/school-planning/v2/${encodeURIComponent(r.schoolId)}?grade=${encodeURIComponent(r.grade ?? '')}&tab=tasks" target="_blank" rel="noopener" title="Open this school's planner">${esc(r.school || '—')}<span class="ext">↗</span></a>` : esc(r.school || '—')}</small></td>
-          ${owner ? `<td>${esc(r.tm.split(' ')[0])}</td>` : ''}
+          <td><div class="th-who">${thPhoto('', r.name)}<div><b>${lhLink(`${CRM}/students/view/${r.id}`, esc(r.name))}</b>${r.lapsed ? ' <span class="tag red">Lapsed</span>' : ''}${r.oneOnOne ? ' <span class="tag">1:1</span>' : ''}<br><small style="color:var(--ink-2)">ID <b>${esc(r.id)}</b></small> <small style="color:var(--ink-3)">· Class ${esc(r.grade ?? '—')} · ${r.schoolId ? `<a class="lh" href="https://lighthouse.uprio.com/school-planning/v2/${encodeURIComponent(r.schoolId)}?grade=${encodeURIComponent(r.grade ?? '')}&tab=tasks" target="_blank" rel="noopener" title="Open this school's planner">${esc(r.school || '—')}<span class="ext">↗</span></a>` : esc(r.school || '—')}</small></div></div></td>
+          ${owner ? `<td style="white-space:nowrap"><b>${esc(r.tm)}</b></td>` : ''}
           <td class="par-cell">${parentCell(r.id)}</td>
           ${mailCol ? `<td class="par-cell">${emailCell(r.id)}</td>` : ''}
           <td class="pc-cell">${passcodeCell(r.id)}</td>
-          <td style="white-space:nowrap"><small style="color:var(--ink-3)">Green</small> <b>${r.greenPct ?? '—'}${typeof r.greenPct === 'number' ? '%' : ''}</b><br><small style="color:var(--ink-3)">Attendance</small> <b>${r.attPct ?? '—'}${r.attPct != null ? '%' : ''}</b></td>
+          <td style="white-space:nowrap"><div class="st-kpi"><small>Green</small>${pct(r.greenPct, 75, 50)}</div><div class="st-kpi"><small>Attendance</small>${pct(r.attPct, 80, 60)}</div></td>
           <td style="min-width:150px;white-space:nowrap">${lastCallHtml(r.lastCall)}</td>
           <td style="min-width:130px;white-space:nowrap">${longTalkHtml(r)}</td>
           <td>${ptm}</td>
-          <td>${reps || '<span style="color:var(--ink-3)">None</span>'}</td></tr>`;
+          <td>${reps || '<small style="color:var(--ink-3)">—</small>'}</td></tr>`;
       })
       .join('') || `<tr><td colspan="${(owner ? 10 : 9) + (mailCol ? 1 : 0)}" class="empty">No student matches</td></tr>`;
     $('#stMore').innerHTML = list.length > shown.length ? `<button class="btn btn-ghost" id="stAll">Show all ${list.length}</button>` : `<span class="note">${list.length} student${list.length === 1 ? '' : 's'}</span>`;
@@ -2036,9 +2037,10 @@ async function students() {
   $('#stQ').oninput = (e) => ((stState.q = e.target.value), (stState.limit = 50), paint());
   const sel = $('#stTm');
   if (sel) sel.onchange = (e) => ((stState.tm = e.target.value), (stState.limit = 50), paint());
-  $$('#stChips .fchip').forEach((b) => (b.onclick = () => {
-    stState.f = b.dataset.f;
-    $$('#stChips .fchip').forEach((x) => x.classList.toggle('on', x === b));
+  $('#stChips .rn-chip').forEach((b) => (b.onclick = () => {
+    stState.f = b.dataset.f === 'all' || stState.f === b.dataset.f ? 'all' : b.dataset.f;
+    $('#stChips .rn-chip').forEach((x) => x.classList.toggle('on', x.dataset.f === stState.f && stState.f !== 'all'));
+    stState.limit = 50;
     paint();
   }));
   // parent names (and numbers for the owner) arrive per TM, then fill in
