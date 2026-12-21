@@ -3,6 +3,7 @@
 const paState = { qp: [], ans: [], busy: false, jobs: [], part: 0, students: [] };
 let paTimer = null;
 const PA_STATUS = { waiting: ['amber', 'Waiting for the office PC'], working: ['', 'Being analysed'], ready: ['ok', 'Report ready'], failed: ['red', 'Could not analyse'] };
+const PA_UPLOAD_FAILED = ['red', 'Upload failed'];
 const paOpen = () => location.hash.startsWith('#/papers');
 // members from other teams: their students are not in the hub, so they type the student's details
 const paMember = () => Boolean(S.status && S.status.role === 'viewer');
@@ -125,7 +126,9 @@ async function paSend() {
     await paLoad();
   } catch (e) {
     toast(e.message, 'err');
-    if (job) fetch(`/api/papers/${job.id}`, { method: 'DELETE' }).catch(() => {});
+    // the hub marks it "Upload failed" on the portal and mails the TM (STM in To)
+    if (job) await fetch(`/api/papers/${job.id}/upload-failed`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason: e.message }) }).catch(() => {});
+    await paLoad().catch(() => {});
   } finally {
     paState.busy = false;
     btn.disabled = false;
@@ -163,11 +166,11 @@ function paPaint() {
   const rows = paState.jobs.filter((j) => !q || `${j.student} ${j.test} ${j.subject} ${j.tm}`.toLowerCase().includes(q));
   body.innerHTML = rows
     .map((j) => {
-      const [cls, label] = PA_STATUS[j.status] || ['', j.status];
+      const [cls, label] = j.failKind === 'upload' ? PA_UPLOAD_FAILED : PA_STATUS[j.status] || ['', j.status];
       const score = j.report ? ` <b>${j.report.score}/${j.report.max}</b>${j.report.estimated ? ' <small>estimated</small>' : ''}` : '';
       return `<tr><td><b>${esc(j.student)}</b><br><small>${j.grade ? 'Class ' + esc(j.grade) : ''}</small></td><td>${esc(j.subject)}<br><small>${esc(j.test)}</small></td>${owner ? `<td>${j.tm ? esc(j.tm.split(' ')[0]) : `<small>${esc(String(j.by || '').split('@')[0])}</small>`}</td>` : ''}
-<td style="white-space:nowrap">${paWhen(j.at)}</td><td><span class="tag pa-st ${cls}">${j.status === 'waiting' || j.status === 'working' ? '<span class="pa-spin"></span>' : ''}${label}</span>${score}${paProgress(j.status)}${j.mail ? (j.mail.sent ? `<br><small class="pa-when">Mailed to ${esc(j.mail.to.map((e) => e.split('@')[0].split('.')[0]).join(', '))}</small>` : `<br><small class="pa-note">Mail not sent: ${esc(j.mail.error)}</small>`) : ''}${j.note ? `<br><small class="pa-note">${esc(j.note)}</small>` : ''}</td>
-<td class="pa-acts">${j.status === 'ready' ? `<a class="btn btn-primary" href="/api/papers/${j.id}/report" target="_blank" rel="noopener">Open</a><a class="btn btn-ghost" href="/api/papers/${j.id}/report?dl=1">Download</a>` : ''}${j.status === 'failed' ? `<button class="btn btn-ghost" data-retry="${j.id}">Try again</button>` : ''}<button class="btn btn-ghost" data-del="${j.id}" title="Delete" aria-label="Delete this analysis">✕</button></td></tr>`;
+<td style="white-space:nowrap">${paWhen(j.at)}</td><td><span class="tag pa-st ${cls}">${j.status === 'waiting' || j.status === 'working' ? '<span class="pa-spin"></span>' : ''}${label}</span>${score}${paProgress(j.status)}${j.mail ? (j.mail.sent ? `<br><small class="pa-when">Mailed to ${esc(j.mail.to.map((e) => e.split('@')[0].split('.')[0]).join(', '))}</small>` : `<br><small class="pa-note">Mail not sent: ${esc(j.mail.error)}</small>`) : ''}${j.note ? `<br><small class="pa-note">${esc(j.note)}${j.failKind === 'upload' ? ' Please upload it again.' : ''}</small>` : ''}${j.failMail ? (j.failMail.sent ? `<br><small class="pa-when">Mailed to ${esc(j.failMail.to.map((e) => e.split('@')[0].split('.')[0]).join(', '))}</small>` : `<br><small class="pa-note">Mail not sent: ${esc(j.failMail.error)}</small>`) : ''}</td>
+<td class="pa-acts">${j.status === 'ready' ? `<a class="btn btn-primary" href="/api/papers/${j.id}/report" target="_blank" rel="noopener">Open</a><a class="btn btn-ghost" href="/api/papers/${j.id}/report?dl=1">Download</a>` : ''}${j.status === 'failed' && j.failKind !== 'upload' ? `<button class="btn btn-ghost" data-retry="${j.id}">Try again</button>` : ''}<button class="btn btn-ghost" data-del="${j.id}" title="Delete" aria-label="Delete this analysis">✕</button></td></tr>`;
     })
     .join('') || `<tr><td colspan="${owner ? 6 : 5}" class="pa-empty">${q ? 'Nothing matches that search.' : 'No reports yet. Upload a question paper and answer sheet above.'}</td></tr>`;
 }

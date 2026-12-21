@@ -52,7 +52,6 @@ test('upload, analyse and open a report; a TM never sees another TM’s student'
   const { id } = await (await call('POST', '/api/papers', want, tmA)).json();
   assert.equal((await call('PUT', `/api/papers/${id}/file/0/part/0`, pdf, tmB)).status, 404);
   assert.equal((await call('PUT', `/api/papers/${id}/file/0/part/0`, pdf, tmA)).status, 200);
-  assert.equal((await call('POST', `/api/papers/${id}/submit`, {}, tmA)).status, 400); // answer sheet not there yet
   assert.equal((await call('PUT', `/api/papers/${id}/file/1/part/0`, jpg, tmA)).status, 200);
   assert.equal((await call('POST', `/api/papers/${id}/submit`, {}, tmA)).status, 200);
 
@@ -120,4 +119,72 @@ test('a member from another team types the student, and sees only their own uplo
   const put = (user) => fetch(`${base}/api/papers/${id}/file/0/part/0`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream', 'x-role': 'viewer', 'x-user': user }, body: Buffer.from('%PDF-1.7 x') });
   assert.equal((await put('m2@example.com')).status, 404); // another member cannot touch it
   assert.equal((await put('m1@example.com')).status, 200);
+});
+
+test('every upload failure shows on the portal as "Upload failed" and mails the TM once', async (t) => {
+  const failed = [];
+  const app = express();
+  app.use(express.json());
+  app.use((req, res, next) => {
+    req.role = req.headers['x-role'] || 'owner';
+    req.myTm = req.headers['x-tm'] || '';
+    req.user = '';
+    next();
+  });
+  routes(app, {
+    studentAllowed: (req, id) => req.role === 'owner' || students[id].tm === req.myTm,
+    findStudent: (id) => students[id] || null,
+    pcKeyOk: (key) => key === 'test-key',
+    ownerName: () => 'Owner',
+    notify: async () => [],
+    notifyFailed: async (job) => {
+      failed.push([job.student, job.failKind, job.note]);
+      return ['tm.a@example.com', 'stm@example.com'];
+    },
+  });
+  const server = app.listen(0);
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const tmA = { 'x-role': 'tm', 'x-tm': 'Tm A' };
+  const call = (method, url, body, headers = {}) =>
+    fetch(base + url, { method, headers: { ...(body && !Buffer.isBuffer(body) ? { 'Content-Type': 'application/json' } : {}), ...(Buffer.isBuffer(body) ? { 'Content-Type': 'application/octet-stream' } : {}), ...headers }, body: body && !Buffer.isBuffer(body) ? JSON.stringify(body) : body });
+  const pdf = Buffer.from('%PDF-1.7 made up');
+  const list = async () => (await (await call('GET', '/api/papers', null, tmA)).json()).jobs;
+
+  // 1. a file refused at the start (too big): a failed row, mailed once even if tried again
+  const big = { studentId: 1, subject: 'Maths', test: 'Big test', files: [{ kind: 'qp', name: 'q.pdf', size: 50 * 1024 * 1024 }] };
+  assert.equal((await call('POST', '/api/papers', big, tmA)).status, 400);
+  assert.equal((await call('POST', '/api/papers', big, tmA)).status, 400);
+  let jobs = await list();
+  assert.equal(jobs.length, 1);
+  assert.deepStrictEqual([jobs[0].status, jobs[0].failKind, jobs[0].failMail.sent], ['failed', 'upload', true]);
+  assert.match(jobs[0].note, /too big/);
+
+  // 2. the files arrive broken: submit marks it failed
+  const want = { studentId: 1, subject: 'Maths', test: 'Broken', files: [{ kind: 'qp', name: 'q.pdf', size: pdf.length }, { kind: 'ans', name: 'a.jpg', size: 10 }] };
+  const { id } = await (await call('POST', '/api/papers', want, tmA)).json();
+  await call('PUT', `/api/papers/${id}/file/0/part/0`, pdf, tmA);
+  assert.equal((await call('POST', `/api/papers/${id}/submit`, {}, tmA)).status, 400);
+  jobs = await list();
+  assert.equal(jobs.find((j) => j.id === id).failKind, 'upload');
+  assert.equal((await call('POST', `/api/papers/${id}/retry`, {}, tmA)).status, 400); // must upload again
+
+  // 3. the browser reports an upload that stopped part-way
+  const r = await (await call('POST', '/api/papers', { ...want, test: 'Stopped' }, tmA)).json();
+  assert.equal((await call('POST', `/api/papers/${r.id}/upload-failed`, { reason: 'The upload stopped. Please try again.' }, tmA)).status, 200);
+
+  // 4. the PC could not analyse it
+  const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from('made up')]);
+  const g = await (await call('POST', '/api/papers', { ...want, test: 'Good', files: [{ kind: 'qp', name: 'q.pdf', size: pdf.length }, { kind: 'ans', name: 'a.jpg', size: jpg.length }] }, tmA)).json();
+  await call('PUT', `/api/papers/${g.id}/file/0/part/0`, pdf, tmA);
+  await call('PUT', `/api/papers/${g.id}/file/1/part/0`, jpg, tmA);
+  assert.equal((await call('POST', `/api/papers/${g.id}/submit`, {}, tmA)).status, 200);
+  const pc = (body) => fetch(base + '/api/cron/papers', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ key: 'test-key', ...body }) });
+  await pc({ action: 'take', id: g.id });
+  await pc({ action: 'fail', id: g.id, note: 'Answer pages missing.' });
+  await pc({ action: 'fail', id: g.id, note: 'Answer pages missing.' }); // repeat mails nothing more
+  jobs = await list();
+  assert.equal(jobs.find((j) => j.id === g.id).failKind, 'analysis');
+
+  assert.deepStrictEqual(failed.map((x) => x[1]), ['upload', 'upload', 'upload', 'analysis']);
 });
