@@ -259,6 +259,8 @@ table.tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size
 .tabs .tab-ind { position: absolute; top: 5px; bottom: 5px; border-radius: 10px; background: var(--teal); transition: left 0.22s var(--ease), width 0.22s var(--ease); }
 .tabs button .count { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; font-size: 11px; background: rgba(51, 55, 158, 0.1); }
 .tabs button.on .count { background: rgba(255, 255, 255, 0.22); }
+/* the count takes the tab's own colour (a .section-title rule would otherwise grey it out on the selected tab) */
+.tabs button .count, .section-title .tabs button .count { color: inherit; }
 
 .acc { border-radius: 16px; background: #fff; border: 1px solid var(--line); overflow: hidden; transition: box-shadow 0.3s; }
 .acc + .acc { margin-top: 10px; }
