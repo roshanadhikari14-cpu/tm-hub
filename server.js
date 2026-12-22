@@ -569,7 +569,7 @@ const status = (req) => {
     pendingAccess: req && isOwner(req) ? Access.list().pending.length : 0,
     lighthouse: teamId() === MAIN ? Boolean(process.env.LIGHTHOUSE_AUTH || process.env.LIGHTHOUSE_COOKIE) : Boolean(liveAuth()),
     lighthouseRefused: teamId() !== MAIN && Boolean((teamAuth() || {}).refused),
-    lighthouseUntil: teamId() !== MAIN ? (teamAuth() || {}).until || null : null,
+    lighthouseUntil: teamId() !== MAIN ? (teamAuth() || {}).until || null : mainLhUntil(),
     ai: Boolean(process.env.ANTHROPIC_API_KEY),
     reportFolder: loadConfig().reportFolder,
     email: emailConfigured(),
@@ -2722,6 +2722,32 @@ app.get('/api/cron/refresh', async (req, res) => {
   }
 });
 
+// When the main team's saved Lighthouse login (a Bearer token) stops working, from the token itself
+function mainLhUntil() {
+  try {
+    const t = String(process.env.LIGHTHOUSE_AUTH || '').replace(/^bearer\s+/i, '');
+    const exp = JSON.parse(Buffer.from(t.split('.')[1], 'base64url').toString('utf8')).exp;
+    return exp ? new Date(exp * 1000).toISOString() : null;
+  } catch {
+    return null;
+  }
+}
+// Once a day (with the 10 AM refresh): mail the owner when the login ends within 3 days, or has ended
+async function lhLoginWarning() {
+  const until = mainLhUntil();
+  if (!until) return null;
+  const days = (Date.parse(until) - Date.now()) / 86400000;
+  if (days > 3) return null;
+  const c = loadConfig();
+  if (c.last.lhWarn === istNow().date) return null;
+  c.last.lhWarn = istNow().date;
+  saveConfig(c);
+  const when = new Date(until).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const head = days <= 0 ? `Your Lighthouse login in the TM Hub ended on ${when}.` : `Your Lighthouse login in the TM Hub ends on ${when} (in ${Math.max(1, Math.round(days))} day${Math.round(days) > 1 ? 's' : ''}).`;
+  await mailTo(ownerEmail() || senderAddr(), days <= 0 ? 'Action needed: Lighthouse login ended' : 'Lighthouse login ends soon', `<p>${head}</p><p>Until a fresh login is saved, the 11 AM, 5 PM and 8 PM mails cannot read new data. Open the hub → Settings → Lighthouse login and paste a fresh one.</p>`).catch(() => {});
+  return until;
+}
+
 app.get('/api/cron/:slot', async (req, res) => {
   const slot = req.params.slot;
   // With CRON_SECRET set, only Vercel's own scheduler gets in. Without it the
@@ -2737,6 +2763,7 @@ app.get('/api/cron/:slot', async (req, res) => {
   // every team in turn, each in its own data and with its own mailbox
   const out = {};
   for (const t of TEAMS()) out[t.id] = t.paused ? { skipped: 'This team is paused.' } : await inTeam(t.id, () => cronSlot(slot)).catch((e) => ({ error: e.message }));
+  if (slot === 'baseline') await inTeam(MAIN, () => lhLoginWarning()).catch(() => {});
   const main = out[MAIN] || {};
   res.status(main.error ? 500 : 200).json({ ...main, teams: out });
 });
