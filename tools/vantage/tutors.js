@@ -3,7 +3,7 @@
 // Tutor Management tab with the private key. The key placeholder below is filled in by the scheduled task from tools/vantage/.key (never committed).
 (async () => {
   const HUB = 'https://tm-task-mailer.vercel.app/api/cron/tutors-push';
-  const KEY = '__KEY__';
+  const KEY = window.__TMHUB_KEY || '__KEY__';
   if (!/\/tutor-portal/.test(location.pathname)) return 'ERROR: open https://vantage.uprio.com/tutor-portal first';
   const link = [...document.querySelectorAll('a')].find((a) => /\/datasets\/tutor-portal\/export/.test(a.getAttribute('href') || ''));
   const res = await fetch(link ? link.getAttribute('href') : '/datasets/tutor-portal/export?status=active', { credentials: 'same-origin' });

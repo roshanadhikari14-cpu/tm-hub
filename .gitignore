@@ -7,3 +7,4 @@ data/
 .claude/
 seed/
 tools/vantage/.key
+tools/autorefresh/dist/

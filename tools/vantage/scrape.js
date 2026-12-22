@@ -3,7 +3,7 @@
 // __KEY__ is replaced by the scheduled task from tools/vantage/.key (never committed).
 (async () => {
   const HUB = 'https://tm-task-mailer.vercel.app/api/cron/renewals-push';
-  const KEY = '__KEY__';
+  const KEY = window.__TMHUB_KEY || '__KEY__';
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const tbl = () => [...document.querySelectorAll('table')].sort((a, b) => b.querySelectorAll('tr').length - a.querySelectorAll('tr').length)[0];
   const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => /per page/.test(o.text)));
