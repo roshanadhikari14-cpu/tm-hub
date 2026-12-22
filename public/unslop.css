@@ -163,3 +163,9 @@ body { background: var(--bg); }
 .st-kpi small { color: var(--ink-3); font-size: 11.5px; }
 .main .st-tbl td.par-cell { min-width: 200px; }
 .main .st-tbl .par a { white-space: nowrap; }
+
+/* the sidebar grew (Tutor Management): tighter spacing so "Last refresh at" fits, and it scrolls on short screens */
+.sidebar { gap: 14px; overflow-y: auto; scrollbar-width: none; }
+.sidebar::-webkit-scrollbar { display: none; }
+.nav .nav-group { margin-top: 10px; }
+.side-status { flex-shrink: 0; }
