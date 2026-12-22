@@ -101,7 +101,11 @@ async function swrFetch(path, rerender, routeHash) {
     } catch {}
     const typing = document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
     const open = document.querySelector('.ms-pop:not([hidden])');
-    if (changed && rerender && !typing && !open && location.hash.startsWith(routeHash)) rerender();
+    // a redrawn page starts its numbers at 0, so run the count-up again or the tiles stay at 0
+    if (changed && rerender && !typing && !open && location.hash.startsWith(routeHash))
+      Promise.resolve(rerender())
+        .then(() => animate())
+        .catch(() => {});
     return j;
   });
   if (raw) {
