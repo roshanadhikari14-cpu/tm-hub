@@ -28,7 +28,7 @@
 
   window.loader = (opts = {}) => {
     const first = pick();
-    return `<div class="ld-wrap${opts.small ? ' sm' : ''}" data-t0="${Date.now()}" data-first="${first}" role="status" aria-label="Loading">
+    return `<div class="ld-wrap${opts.small ? ' sm' : ''}" data-t0="${Date.now()}" data-pace="${opts.pace || 2.2}" data-first="${first}" role="status" aria-label="Loading">
       <div class="ld-lh"><i class="ld-spin"></i><div class="ld-sea"><i class="ld-beam"></i>${SCENE}<i class="ld-wave"></i></div></div>
       <b class="ld-pct"><span class="ld-n">0</span>%</b>
       <p class="ld-msg">${opts.text || LINES[first]}</p></div>`;
@@ -37,7 +37,7 @@
   function tick() {
     for (const el of document.querySelectorAll('.ld-wrap')) {
       const s = (Date.now() - Number(el.dataset.t0)) / 1000;
-      el.querySelector('.ld-n').textContent = Math.min(99, Math.round(100 * (1 - Math.exp(-s / 2.2))));
+      el.querySelector('.ld-n').textContent = Math.min(99, Math.round(100 * (1 - Math.exp(-s / Number(el.dataset.pace)))));
       if (s > 2.2) {
         const line = LINES[(Number(el.dataset.first) + Math.floor(s / 2.2)) % LINES.length];
         const msg = el.querySelector('.ld-msg');
@@ -48,11 +48,11 @@
   setInterval(tick, 120);
 
   // over the whole window, for actions that take a while (Refresh)
-  window.loaderShow = (text) => {
+  window.loaderShow = (text, pace) => {
     window.loaderHide();
     const d = document.createElement('div');
     d.id = 'ldOver';
-    d.innerHTML = window.loader({ text });
+    d.innerHTML = window.loader({ text, pace });
     document.body.appendChild(d);
   };
   window.loaderHide = () => {

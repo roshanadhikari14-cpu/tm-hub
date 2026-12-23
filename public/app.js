@@ -461,7 +461,7 @@ $('#refreshBtn').onclick = async () => {
   const btn = $('#refreshBtn');
   btn.classList.add('loading');
   btn.disabled = true;
-  loaderShow('Getting fresh data from Lighthouse');
+  loaderShow('Getting fresh data from Lighthouse', 4);
   try {
     const j = await api('/api/refresh', { body: {} });
     toast(j.errors && j.errors.length ? `Refreshed, but ${j.errors.length} list(s) failed: ${j.errors[0]}` : 'Fresh data loaded from Lighthouse', j.errors && j.errors.length ? 'err' : 'ok');
