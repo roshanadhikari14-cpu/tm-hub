@@ -4188,10 +4188,16 @@ function reportCard() {
   const m = reportMonths();
   const st = S.status || {};
   return `<div class="card rise report-card"><h3>📄 Create PTM report</h3>
-    <div class="rc-r"><input id="rpId" role="combobox" aria-expanded="false" data-list="rpList" autocomplete="off" placeholder="Student name or ID, e.g. 33682"><datalist id="rpList"></datalist><select id="rpMonth">${m.list.map((x) => `<option ${x === m.pick ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select><select id="rpWin" title="How far back to read"><option value="30" selected>Last 30 days</option><option value="60">Last 60 days</option><option value="all">Since joining</option></select>
+    <div class="rc-r"><input id="rpId" role="combobox" aria-expanded="false" data-list="rpList" autocomplete="off" placeholder="Student name or ID, e.g. 33682"><datalist id="rpList"></datalist><select id="rpMonth">${m.list.map((x) => `<option ${x === m.pick ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select><select id="rpWin" title="How far back to read">${RP_WINS.map(([v, l]) => `<option value="${v}" ${v === rpWin ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <button class="btn btn-primary" id="rpGo">Create report</button></div>
     <div class="sub rc-note">A PDF plan of up to 4 pages for the one-to-one PTM, from the student’s Lighthouse reports. Takes 1 to 3 minutes.</div><div class="rp-list" id="rpSaved" hidden></div></div>`;
 }
+// the period stays as chosen: the page redraws after each report and used to fall back to 30 days without a word
+const RP_WINS = [['30', 'Last 30 days'], ['60', 'Last 60 days'], ['all', 'Since joining, month by month']];
+let rpWin = '30';
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'rpWin') rpWin = e.target.value;
+});
 // Saved reports under the box. Empty box: the latest ones. Typing a name or ID: that student's.
 let rpRows = [];
 let rpAll = false;
@@ -4391,7 +4397,7 @@ document.addEventListener('click', async (e) => {
   } else {
     closePtmPanel();
     const w = $('#rpWin');
-    createPtmReport(go.dataset.report, ($('#rpMonth') && $('#rpMonth').value) || reportMonths().pick, w ? w.value : '30');
+    createPtmReport(go.dataset.report, ($('#rpMonth') && $('#rpMonth').value) || reportMonths().pick, w ? w.value : rpWin);
   }
 });
 document.addEventListener('keydown', (e) => {
