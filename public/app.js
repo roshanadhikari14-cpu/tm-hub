@@ -690,8 +690,14 @@ async function renewals() {
   title('Renewals', `${j.source || ''} · loaded ${new Date(j.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}`);
   view.innerHTML = `
     <div class="toolbar team-tools" style="flex-wrap:wrap">
-      ${(j.months || []).length ? `<select class="sel" id="rnMonth" title="Renewal month">${j.months.map((m) => `<option value="${esc(m.key)}" ${m.key === j.month ? 'selected' : ''}>${esc(m.name)}${m.key === (j.months[0] || {}).key ? '' : ' (frozen)'}</option>`).join('')}</select>` : ''}
       <div class="search"><input id="rnQ" placeholder="Search ${rows.length} students by name, ID, school or remarks…" autocomplete="off" value="${esc(rnState.q)}"></div>
+      ${(j.months || []).length ? `<select class="sel" id="rnMonth" title="Renewal month">${j.months.map((m) => `<option value="${esc(m.key)}" ${m.key === j.month ? 'selected' : ''}>${esc(m.name)}${m.key === (j.months[0] || {}).key ? '' : ' (frozen)'}</option>`).join('')}</select>` : ''}
+      <select class="sel" id="rnSort" title="Sort"><option value="att" ${rnState.sort === 'att' ? 'selected' : ''}>Lowest attendance first</option><option value="call" ${rnState.sort === 'call' ? 'selected' : ''}>Longest since last call first</option><option value="name" ${rnState.sort === 'name' ? 'selected' : ''}>Name A to Z</option><option value="tm" ${rnState.sort === 'tm' ? 'selected' : ''}>TM</option></select>
+      <span style="flex:1"></span>
+      ${rnIsOwner() ? '<button class="btn btn-ghost" id="rnUp" type="button" title="Load a newer export of the renewal list">⬆ Upload data</button>' : ''}
+      <button class="btn btn-ghost" id="rnCsv" type="button">⬇ CSV</button>
+    </div>
+    <div class="toolbar team-tools tool-filters">
       ${j.team.length > 1 ? opt('tm', 'All TMs', j.team) : ''}
       ${opt('office', 'All offices', uniq('office'))}
       ${opt('status', 'Any sales status', uniq('status'))}
@@ -704,11 +710,7 @@ async function renewals() {
       ${opt('grade', 'All classes', uniq('grade').map((g) => [g, 'Class ' + g]))}
       ${opt('band', 'Any attendance', ['Below 60%', '60% to 79%', '80% and above'])}
       <label class="fchip" style="cursor:pointer"><input type="checkbox" id="rnRem" ${rnState.rem ? 'checked' : ''}> With remarks only</label>
-      <select class="sel" id="rnSort" title="Sort"><option value="att" ${rnState.sort === 'att' ? 'selected' : ''}>Lowest attendance first</option><option value="call" ${rnState.sort === 'call' ? 'selected' : ''}>Longest since last call first</option><option value="name" ${rnState.sort === 'name' ? 'selected' : ''}>Name A to Z</option><option value="tm" ${rnState.sort === 'tm' ? 'selected' : ''}>TM</option></select>
-      <span style="flex:1"></span>
-      ${rnIsOwner() ? '<button class="btn btn-ghost" id="rnUp" type="button" title="Load a newer export of the renewal list">⬆ Upload data</button>' : ''}
       <button class="btn btn-ghost" id="rnClear" type="button">Clear filters</button>
-      <button class="btn btn-ghost" id="rnCsv" type="button">⬇ CSV</button>
     </div>
     ${j.current === false ? `<div class="age-note"><b>${esc(j.monthName)} is frozen.</b> This is the list as it stood at the end of the month. Pick the newest month to work on current renewals.</div>` : ageNote(j.at, 'renewal list')}
     <div class="rn-chips" id="rnSum"></div>
@@ -1000,6 +1002,12 @@ async function tutors() {
   view.innerHTML = `
     <div class="toolbar team-tools" style="flex-wrap:wrap">
       <div class="search"><input id="ttQ" placeholder="Search ${rows.length} tutors by name, ID, mobile, mail or manager…" autocomplete="off" value="${esc(ttState.q)}"></div>
+      <select class="sel" id="ttSort" title="Sort"><option value="name">Name A to Z</option><option value="new">Newest joined first</option><option value="old">Longest with us first</option><option value="tm">Tutor manager</option></select>
+      <span style="flex:1"></span>
+      ${rnIsOwner() ? '<button class="btn btn-ghost" id="ttUp" type="button" title="Load a newer export (.csv)">⬆ Upload data</button>' : ''}
+      <button class="btn btn-ghost" id="ttCsv" type="button">⬇ CSV</button>
+    </div>
+    <div class="toolbar team-tools tool-filters">
       ${opt('stm', 'All Sr tutor managers', uniq((r) => r.stm))}
       ${opt('tm', 'All tutor managers', uniq((r) => r.tm))}
       ${opt('type', 'Any tutor type', uniq((r) => r.type).map((v) => [v, TT_TYPE[v] || v]))}
@@ -1008,11 +1016,7 @@ async function tutors() {
       ${opt('city', 'All cities', uniq((r) => r.city))}
       ${opt('lang', 'Any language', uniq((r) => String(r.lang).split(',').map((x) => x.trim())))}
       ${opt('leave', 'Any leaving status', uniq((r) => r.leaving))}
-      <select class="sel" id="ttSort" title="Sort"><option value="name">Name A to Z</option><option value="new">Newest joined first</option><option value="old">Longest with us first</option><option value="tm">Tutor manager</option></select>
-      <span style="flex:1"></span>
-      ${rnIsOwner() ? '<button class="btn btn-ghost" id="ttUp" type="button" title="Load a newer export (.csv)">⬆ Upload data</button>' : ''}
       <button class="btn btn-ghost" id="ttClear" type="button">Clear filters</button>
-      <button class="btn btn-ghost" id="ttCsv" type="button">⬇ CSV</button>
     </div>
     ${ageNote(j.at, 'tutor list')}
     <div class="rn-chips" id="ttSum"></div>
@@ -2251,10 +2255,13 @@ async function team() {
     </div>
     <div class="toolbar team-tools">
       <div class="search"><input id="tmQ" placeholder="Search a TM…" autocomplete="off" value="${esc(teamState.q)}"></div>
-      <div class="chipset" id="tmChips">${chips.map(([k, l, n]) => `<button class="fchip ${teamState.filter === k ? 'on' : ''}" data-f="${k}">${l}<span>${n}</span></button>`).join('')}</div>
       <select class="sel" id="tmSort"><option value="score">Sort: Score</option><option value="open">Sort: Open items</option><option value="talk">Sort: Talk time</option><option value="proc">Sort: Maths TM process</option><option value="name">Sort: Name</option></select>
+      <span style="flex:1"></span>
       <div class="seg2" id="tmMode"><button data-m="cards" class="${teamState.mode === 'cards' ? 'on' : ''}" title="Cards">▦ Cards</button><button data-m="rank" class="${teamState.mode === 'rank' ? 'on' : ''}" title="Leaderboard">☰ Ranking</button></div>
-      <span style="flex:1"></span>${rnIsOwner() ? '<a class="btn btn-ghost" href="/api/students.csv" download>⬇ All students + parents (CSV)</a>' : ''}
+      ${rnIsOwner() ? '<a class="btn btn-ghost" href="/api/students.csv" download>⬇ All students + parents (CSV)</a>' : ''}
+    </div>
+    <div class="toolbar team-tools tool-filters">
+      <div class="chipset" id="tmChips">${chips.map(([k, l, n]) => `<button class="fchip ${teamState.filter === k ? 'on' : ''}" data-f="${k}">${l}<span>${n}</span></button>`).join('')}</div>
     </div>
     <div id="tmGrid"></div>`;
   $('#tmSort').value = teamState.sort;
@@ -3718,13 +3725,13 @@ async function ptm() {
     <div class="card rise">${tmTable}</div>
     <div class="section-title" id="ptmByDate"><h2>PTMs by date</h2><span>Click a meeting for student details.</span></div>
     <div class="card rise ptm-filter">
-      <div class="tabs" id="ptmPresets">${Object.entries(presets).map(([k, p]) => `<button data-preset="${k}">${esc(p[0])}</button>`).join('')}</div>
       <div class="ptm-dates">
         <label>Student <input type="search" id="ptmQ" placeholder="Name or ID" autocomplete="off"></label>
         <label>From <input type="date" id="ptmFrom" min="${minDay}" max="${maxDay}"></label>
         <label>To <input type="date" id="ptmTo" min="${minDay}" max="${maxDay}"></label>
         <label>Status <select id="ptmStatus"><option value="">All</option><option value="completed">Done</option><option value="no_show">Parent no-show</option><option value="unmarked">Not marked</option><option value="cancelled">Cancelled</option><option value="upcoming">Upcoming</option></select></label>
       </div>
+      <div class="tabs" id="ptmPresets">${Object.entries(presets).map(([k, p]) => `<button data-preset="${k}">${esc(p[0])}</button>`).join('')}</div>
       <div class="tabs" id="ptmTabs"><button data-tm="">All TMs</button>${j.team.map((n) => `<button data-tm="${esc(n)}">${esc(n.split(' ')[0])}</button>`).join('')}</div>
       <div class="ptm-sum" id="ptmSum"></div>
     </div>
@@ -4218,7 +4225,10 @@ async function createPtmReport(studentId, month, win) {
     step(1, 'done', `${candidates.length} answer photos with mistakes`);
     step(2, 'run');
     creepTo(84, 10);
-    const w = await post('/api/ptm-report/write', { ctx, monthlyText, candidates: S.status && S.status.ai ? candidates : candidates.map((c) => ({ ...c, photo: '' })), month, chapters });
+    // the AI looks at the photos; past 3 MB in all the rest go without one (the site takes 4.5 MB at a time)
+    let room = 3e6;
+    const send = candidates.map((c) => ((room -= c.photo.length) >= 0 ? c : { ...c, photo: '' }));
+    const w = await post('/api/ptm-report/write', { ctx, monthlyText, candidates: send, month, chapters });
     step(2, 'done', `${w.plan.mistakes.length} mistakes picked`);
     setPct(85);
     step(3, 'run');
@@ -4442,15 +4452,17 @@ async function health() {
   const tms = [...new Set(j.rows.map((r) => r.tm).filter(Boolean))].sort();
   view.innerHTML = `
     <div class="toolbar team-tools" style="flex-wrap:wrap">
-      <div class="seg2" id="thWin">${TH_WIN.map(([k, l]) => `<button type="button" data-w="${k}" class="${thState.win === k ? 'on' : ''}" title="${esc(l)}">${k.replace('d', ' days')}</button>`).join('')}</div>
       <div class="search"><input id="thQ" placeholder="Search tutor, mail or TM…" autocomplete="off" value="${esc(thState.q)}"></div>
       ${thTeams.length > 1 ? `<select class="sel" id="thTeam"><option value="">All teams</option>${thTeams.map((t) => `<option ${thState.team === t.name ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : ''}
       ${tms.length > 1 ? `<select class="sel" id="thTm"><option value="">All tutor managers</option>${tms.map((t) => `<option ${thState.tm === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : ''}
       <select class="sel" id="thSort"><option value="" hidden>Sorted by column</option><option value="score">Lowest health first</option><option value="name">Name A to Z</option><option value="rating">Lowest student rating first</option><option value="att">Lowest attendance first</option><option value="dq">Lowest review score first</option></select>
       <span style="flex:1"></span>
-      <button class="btn btn-ghost" id="thFresh" type="button" title="Read the latest numbers from Lighthouse now">↻ Update from Lighthouse</button>
+      <button class="btn btn-ghost" id="thFresh" type="button" title="Read the latest numbers from Lighthouse now">↻ Update</button>
     </div>
-    <div class="rn-chips" id="thSum"></div>
+    <div class="toolbar team-tools tool-sum">
+      <div class="seg2" id="thWin">${TH_WIN.map(([k, l]) => `<button type="button" data-w="${k}" class="${thState.win === k ? 'on' : ''}" title="${esc(l)}">${k.replace('d', ' days')}</button>`).join('')}</div>
+      <div class="rn-chips" id="thSum"></div>
+    </div>
     <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl rn-tbl th-tbl"><thead><tr><th class="num">#</th>${thSort('Tutor', 'name', thState)}${thSort('Tutor manager', 'tm', thState)}${thSort('Student rating', 'rating', thState)}${thSort('Attendance', 'att', thState)}${thSort('Class hygiene', 'hyg', thState)}${thSort('Delivery review', 'dq', thState)}${thSort('Health score', 'score', thState)}</tr></thead><tbody id="thBody"></tbody></table></div></div>
     <p class="note" style="margin-top:10px">Student rating is out of 5, attendance and hygiene out of 10, delivery review out of 5 (the last tutor reviews). Data as Lighthouse calculated it on ${esc(thDay(j.rows[0] && j.rows[0].snapshot) || '—')}.</p>`;
   const paint = () => {

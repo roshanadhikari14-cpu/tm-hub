@@ -169,3 +169,18 @@ body { background: var(--bg); }
 .sidebar::-webkit-scrollbar { display: none; }
 .nav .nav-group { margin-top: 10px; }
 .side-status { flex-shrink: 0; }
+
+/* page toolbars, the same order everywhere: search first, then filters and period, then actions on the right.
+   One height for every control; search keeps a sensible width so the actions stay on the right edge. */
+.team-tools > .search { flex: 1 1 280px; max-width: 460px; }
+.team-tools > .search input, .team-tools > .sel, .team-tools > .btn, .team-tools > .seg2, .team-tools .ms-btn { height: 42px; box-sizing: border-box; }
+.team-tools > .search input { font-size: 14px; }
+.team-tools > .seg2 { align-items: stretch; }
+.team-tools:has(+ .tool-filters), .team-tools:has(+ .tool-sum) { margin-bottom: 10px; }
+.tool-filters { gap: 8px; }
+.tool-sum .rn-chips { margin: 0; }
+.tool-filters > .btn { margin-left: auto; }
+@media (max-width: 820px) {
+  .team-tools > .search { flex-basis: 100%; max-width: none; }
+  .tool-filters > .btn { margin-left: 0; }
+}
