@@ -4394,7 +4394,7 @@ const thFlag = (f) => {
   const x = TH_FLAG[f] || ['', f ? String(f).replace(/_/g, ' ') : '—'];
   return `<span class="ptag ${x[0]}">${esc(x[1])}</span>`;
 };
-let thState = { win: '30d', q: '', tm: '', flag: '', sort: 'score', team: '' };
+let thState = { win: '30d', q: '', tm: '', flag: '', col: 'score', dir: 1, team: '' };
 const thNorm = (s) => String(s || '').trim().toLowerCase();
 const thInitials = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 // a tutor's photo, or their initials when there is none or it does not load
@@ -4446,27 +4446,36 @@ async function health() {
       <div class="search"><input id="thQ" placeholder="Search tutor, mail or TM…" autocomplete="off" value="${esc(thState.q)}"></div>
       ${thTeams.length > 1 ? `<select class="sel" id="thTeam"><option value="">All teams</option>${thTeams.map((t) => `<option ${thState.team === t.name ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : ''}
       ${tms.length > 1 ? `<select class="sel" id="thTm"><option value="">All tutor managers</option>${tms.map((t) => `<option ${thState.tm === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : ''}
-      <select class="sel" id="thSort"><option value="score">Lowest health first</option><option value="name">Name A to Z</option><option value="rating">Lowest student rating first</option><option value="att">Lowest attendance first</option><option value="dq">Lowest review score first</option></select>
+      <select class="sel" id="thSort"><option value="" hidden>Sorted by column</option><option value="score">Lowest health first</option><option value="name">Name A to Z</option><option value="rating">Lowest student rating first</option><option value="att">Lowest attendance first</option><option value="dq">Lowest review score first</option></select>
       <span style="flex:1"></span>
       <button class="btn btn-ghost" id="thFresh" type="button" title="Read the latest numbers from Lighthouse now">↻ Update from Lighthouse</button>
     </div>
     <div class="rn-chips" id="thSum"></div>
-    <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl rn-tbl th-tbl"><thead><tr><th class="num">#</th><th>Tutor</th><th>Tutor manager</th><th>Student rating</th><th>Attendance</th><th>Class hygiene</th><th>Delivery review</th><th>Health score</th></tr></thead><tbody id="thBody"></tbody></table></div></div>
+    <div class="card" style="padding:0"><div class="table-wrap" style="max-height:74vh;overflow:auto"><table class="tbl rn-tbl th-tbl"><thead><tr><th class="num">#</th>${thSort('Tutor', 'name', thState)}${thSort('Tutor manager', 'tm', thState)}${thSort('Student rating', 'rating', thState)}${thSort('Attendance', 'att', thState)}${thSort('Class hygiene', 'hyg', thState)}${thSort('Delivery review', 'dq', thState)}${thSort('Health score', 'score', thState)}</tr></thead><tbody id="thBody"></tbody></table></div></div>
     <p class="note" style="margin-top:10px">Student rating is out of 5, attendance and hygiene out of 10, delivery review out of 5 (the last tutor reviews). Data as Lighthouse calculated it on ${esc(thDay(j.rows[0] && j.rows[0].snapshot) || '—')}.</p>`;
   const paint = () => {
     const w = thState.win;
     const q = thNorm(thState.q);
     const base = j.rows.filter((r) => (!thState.team || r.team === thState.team) && (!thState.tm || r.tm === thState.tm) && (!q || thNorm(`${r.name} ${r.email} ${r.tm} ${r.subject}`).includes(q)));
     const l = base.filter((r) => !thState.flag || r.flag[w] === thState.flag);
-    const v = (x) => (x == null ? 1e9 : x);
-    const by = {
-      score: (a, b) => v(a.score[w]) - v(b.score[w]),
-      name: (a, b) => a.name.localeCompare(b.name),
-      rating: (a, b) => v(a.rating[w] && a.rating[w].raw) - v(b.rating[w] && b.rating[w].raw),
-      att: (a, b) => v(a.attendance[w] && a.attendance[w].raw) - v(b.attendance[w] && b.attendance[w].raw),
-      dq: (a, b) => v(a.delivery.score) - v(b.delivery.score),
-    }[thState.sort];
-    l.sort((a, b) => by(a, b) || a.name.localeCompare(b.name));
+    const raw = (p) => (p ? p.raw : null);
+    const val = {
+      score: (r) => r.score[w],
+      name: (r) => r.name,
+      tm: (r) => r.tm,
+      rating: (r) => raw(r.rating[w]),
+      att: (r) => raw(r.attendance[w]),
+      hyg: (r) => raw(r.hygiene[w]),
+      dq: (r) => r.delivery.score,
+    }[thState.col];
+    // tutors with no value stay at the bottom whichever way the column is sorted
+    const none = (x) => x == null || x === '';
+    l.sort((a, b) => {
+      const x = val(a), y = val(b);
+      return none(x) - none(y) || (none(x) ? 0 : cmpVal(x, y) * thState.dir) || a.name.localeCompare(b.name);
+    });
+    // the dropdown offers lowest-first orders only; any other order comes from a column heading
+    $('#thSort').value = thState.dir > 0 && ['score', 'name', 'rating', 'att', 'dq'].includes(thState.col) ? thState.col : '';
     const n = (f) => base.filter((r) => r.flag[w] === f).length;
     const avg = base.length ? Math.round((base.reduce((s, r) => s + (r.score[w] || 0), 0) / base.length) * 10) / 10 : '—';
     const chip = (k, cls, label, c) => `<button type="button" class="ptag ${cls} rn-chip ${thState.flag === k ? 'on' : ''}" data-f="${k}">${c} ${label}</button>`;
@@ -4488,8 +4497,13 @@ async function health() {
   $('#thQ').oninput = (e) => ((thState.q = e.target.value), paint());
   if ($('#thTm')) $('#thTm').onchange = (e) => ((thState.tm = e.target.value), paint());
   if ($('#thTeam')) $('#thTeam').onchange = (e) => ((thState.team = e.target.value), paint());
-  $('#thSort').value = thState.sort;
-  $('#thSort').onchange = (e) => ((thState.sort = e.target.value), paint());
+  const thTable = $('#thBody').closest('table');
+  bindSort(thTable, thState, paint);
+  $('#thSort').onchange = (e) => {
+    // same path as a click on the heading, which moves the arrow too; col is cleared so it starts lowest first
+    thState.col = '';
+    thTable.querySelector(`th[data-col="${e.target.value}"]`).click();
+  };
   $('#thFresh').onclick = async () => {
     $('#thFresh').disabled = true;
     try {
