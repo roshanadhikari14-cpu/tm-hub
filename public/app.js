@@ -4229,7 +4229,7 @@ async function createPtmReport(studentId, month, win) {
     let room = 3e6;
     const send = candidates.map((c) => ((room -= c.photo.length) >= 0 ? c : { ...c, photo: '' }));
     const w = await post('/api/ptm-report/write', { ctx, monthlyText, candidates: send, month, chapters });
-    step(2, 'done', `${w.plan.mistakes.length} mistakes picked`);
+    step(2, 'done', `${w.plan.mistakes.length} mistakes picked${w.usage && w.usage.auto ? ' · free AI is used up for now, so written straight from the Lighthouse reports' : ''}`);
     setPct(85);
     step(3, 'run');
     creepTo(99, 15);
