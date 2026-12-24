@@ -4213,21 +4213,31 @@ async function createPtmReport(studentId, month, win) {
     let monthlyText = '';
     let candidates = [];
     const chapters = [];
-    for (const [i, f] of files.entries()) {
-      step(1, 'run', `${i + 1} of ${files.length}`);
-      creepTo(10 + (35 * (i + 1)) / files.length, 6);
-      const r = await post('/api/ptm-report/read', { item: f.item, kind: f.kind, tag: f.tag });
-      if (f.kind === 'monthly') monthlyText += (monthlyText ? '=== EARLIER CYCLE ===' : '') + r.text;
-      else if (f.kind === 'chapter') { if (r.chapter) chapters.push(r.chapter); candidates = candidates.concat(r.candidates || []); }
-      else candidates = candidates.concat(r.candidates);
-      setPct(10 + (35 * (i + 1)) / files.length);
-    }
+    // four reports at a time; the answers are put together in the original order
+    const got = [];
+    let next = 0, read = 0;
+    step(1, 'run', `0 of ${files.length}`);
+    await Promise.all(Array.from({ length: Math.min(4, files.length) }, async () => {
+      while (next < files.length) {
+        const i = next++;
+        got[i] = await post('/api/ptm-report/read', { item: files[i].item, kind: files[i].kind, tag: files[i].tag });
+        step(1, 'run', `${++read} of ${files.length}`);
+        setPct(10 + (35 * read) / files.length);
+      }
+    }));
+    files.forEach((f, i) => {
+      if (f.kind === 'monthly') monthlyText += (monthlyText ? '=== EARLIER CYCLE ===' : '') + got[i].text;
+      else {
+        if (got[i].chapter) chapters.push(got[i].chapter);
+        candidates = candidates.concat(got[i].candidates || []);
+      }
+    });
     step(1, 'done', `${candidates.length} answer photos with mistakes`);
     step(2, 'run');
     creepTo(84, 10);
     // the AI looks at the photos; past 3 MB in all the rest go without one (the site takes 4.5 MB at a time)
     let room = 3e6;
-    const send = candidates.map((c) => ((room -= c.photo.length) >= 0 ? c : { ...c, photo: '' }));
+    const send = candidates.map((c) => ((room -= c.photo.length + (c.figure || '').length) >= 0 ? c : { ...c, photo: '', figure: '' }));
     const w = await post('/api/ptm-report/write', { ctx, monthlyText, candidates: send, month, chapters });
     step(2, 'done', `${w.plan.mistakes.length} mistakes picked${w.usage && w.usage.auto ? ' · free AI is used up for now, so written straight from the Lighthouse reports' : ''}`);
     setPct(85);
