@@ -1549,7 +1549,7 @@ function tkDraw(j) {
        <label id="tkTitleRow">Subject<input id="tkTitle" maxlength="200" placeholder="What needs to be done" value="${p ? esc(p.subject) : ''}"></label>
        <label>Description<textarea id="tkDetails" rows="${p ? 6 : 3}" maxlength="2000" placeholder="Optional">${p ? esc(tkCompose(p, picked())) : ''}</textarea></label>
        </div><div class="tk-col"><div id="tkStuRow"><div class="tk-lbl">Students</div><div id="tkStuBox"></div>
-         <input id="tkStuAdd" list="tkStuList" autocomplete="off" placeholder="Add a student: type a name or ID"><datalist id="tkStuList">${j.students.map((s) => `<option value="${esc(s.name + ' · ' + s.id)}">${esc([rnLabel(s.id), s.grade ? 'Class ' + s.grade : '', s.school].filter(Boolean).join(' · '))}</option>`).join('')}</datalist></div>
+         <input id="tkStuAdd" role="combobox" aria-expanded="false" data-list="tkStuList" autocomplete="off" placeholder="Add a student: type a name or ID"><datalist id="tkStuList">${j.students.map((s) => `<option value="${esc(s.name + ' · ' + s.id)}">${esc([rnLabel(s.id), s.grade ? 'Class ' + s.grade : '', s.school].filter(Boolean).join(' · '))}</option>`).join('')}</datalist></div>
        <div class="tk-lbl">Assign to${tag(p && p.assumed.assignee)} <small>(pick one or more)</small> <button type="button" class="tk-btn" id="tkAll">Select all TMs</button></div><div class="tk-pick">${j.people.map((x) => `<label title="${esc(x.name)}"><input type="checkbox" name="tkTo" value="${esc(x.name)}" ${wanted.includes(x.name) ? 'checked' : ''}>${tkAvatar(x, x.name, 'lg')}<small>${esc(x.name.split(' ')[0])}</small></label>`).join('')}</div>
        <div class="tk-row"><label>Due date${tag(p && p.assumed.date)}<input id="tkDue" type="date" min="${j.today}" value="${p && p.due >= j.today ? p.due : j.today}"></label><label>Time${tag(p && p.assumed.time)}<input id="tkTime" type="time" value="${p ? p.time : ''}"></label>${priorityField(p ? p.priority : 'Medium')}</div>
        <p class="note">A mail goes to the person the task is assigned to.</p></div>`,
@@ -4071,7 +4071,7 @@ document.addEventListener('click', async (e) => {
   const now = new Date(Date.now() + 5.5 * 3600000).toISOString();
   ptmModal(
     '＋ PTM taken on Google Meet',
-    `<label>Student<input id="pmStudent" list="pmList" autocomplete="off" placeholder="Type a name or ID"><datalist id="pmList">${(window.__rpStudents || []).map((s) => '<option value="' + esc(s.name + ' · ' + s.id) + '">' + esc([rnLabel(s.id), s.school].filter(Boolean).join(' · ')) + '</option>').join('')}</datalist></label>
+    `<label>Student<input id="pmStudent" role="combobox" aria-expanded="false" data-list="pmList" autocomplete="off" placeholder="Type a name or ID"><datalist id="pmList">${(window.__rpStudents || []).map((s) => '<option value="' + esc(s.name + ' · ' + s.id) + '">' + esc([rnLabel(s.id), s.school].filter(Boolean).join(' · ')) + '</option>').join('')}</datalist></label>
      <label>Date<input id="pmDate" type="date" value="${now.slice(0, 10)}" max="${now.slice(0, 10)}"></label>
      <label>Start time<input id="pmTime" type="time" value="${now.slice(11, 16)}"></label>
      ${mins}
@@ -4084,6 +4084,96 @@ document.addEventListener('click', async (e) => {
     }
   );
 }, true);
+
+// ---------- Student search list ----------
+// Any <input data-list="id"> reads its choices from that <datalist>, shown in our own list under the box
+// (the browser's own list opened beside the box and covered the page).
+const pickBox = Object.assign(document.createElement('div'), { id: 'pickBox', className: 'pick-box', hidden: true });
+pickBox.setAttribute('role', 'listbox');
+document.body.append(pickBox);
+let pickFor = null, pickAt = -1;
+const pickWatch = new MutationObserver(() => pickPaint());
+const pickClose = () => {
+  if (pickFor) pickFor.setAttribute('aria-expanded', 'false');
+  pickFor = null;
+  pickBox.hidden = true;
+  pickWatch.disconnect();
+};
+function pickPlace() {
+  if (!pickFor) return;
+  if (!pickFor.isConnected) return pickClose();
+  const b = pickFor.getBoundingClientRect();
+  const w = Math.min(Math.max(b.width, 320), innerWidth - 16);
+  const below = innerHeight - b.bottom - 14, up = below < 200 && b.top > below;
+  pickBox.style.cssText = `width:${w}px;left:${Math.max(8, Math.min(b.left, innerWidth - w - 8))}px;max-height:${Math.min(340, up ? b.top - 14 : below)}px;${up ? `bottom:${innerHeight - b.top + 6}px` : `top:${b.bottom + 6}px`}`;
+}
+function pickPaint() {
+  if (!pickFor) return;
+  const dl = document.getElementById(pickFor.dataset.list);
+  const all = dl ? [...dl.children] : [];
+  const q = pickFor.value.trim().toLowerCase();
+  const starts = (o) => o.value.toLowerCase().split(/[\s·]+/).some((w) => w.startsWith(q));
+  const hits = all.filter((o) => o.value.toLowerCase().includes(q)).sort((a, b) => (q ? starts(b) - starts(a) : 0));
+  pickAt = q && hits.length ? 0 : -1;
+  pickBox.innerHTML = hits.slice(0, 50).map((o, i) => {
+    const [name, id] = o.value.split(/ · (?=\d+$)/);
+    return `<div class="pick-item${i === pickAt ? ' on' : ''}" role="option" data-v="${esc(o.value)}"><span><b>${esc(name)}</b>${o.textContent ? `<small>${esc(o.textContent)}</small>` : ''}</span><i>${esc(id || '')}</i></div>`;
+  }).join('') + (hits.length > 50 ? `<div class="pick-note">${hits.length - 50} more. Type a name or ID to find one.</div>` : hits.length ? '' : `<div class="pick-note">${all.length ? 'No student matches this name or ID.' : 'Students are loading. You can also type the ID.'}</div>`);
+  pickBox.hidden = false;
+  pickBox.scrollTop = 0;
+  pickPlace();
+}
+function pickOpen(input) {
+  if (pickFor === input) return;
+  pickClose();
+  pickFor = input;
+  input.setAttribute('aria-expanded', 'true');
+  const dl = document.getElementById(input.dataset.list);
+  if (dl) pickWatch.observe(dl, { childList: true });
+  pickPaint();
+}
+function pickTake(value) {
+  const input = pickFor;
+  pickClose();
+  input.value = value;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  pickClose(); // the input event opens the list again
+}
+const isPick = (el) => Boolean(el && el.matches && el.matches('input[data-list]'));
+document.addEventListener('focusin', (e) => (isPick(e.target) ? pickOpen(e.target) : pickClose()));
+document.addEventListener('focusout', (e) => e.target === pickFor && pickClose());
+document.addEventListener('click', (e) => isPick(e.target) && pickOpen(e.target));
+document.addEventListener('input', (e) => {
+  if (!isPick(e.target)) return;
+  if (pickFor === e.target) pickPaint();
+  else pickOpen(e.target);
+});
+pickBox.addEventListener('mousedown', (e) => {
+  e.preventDefault(); // the box keeps the focus
+  const it = e.target.closest('.pick-item');
+  if (it && e.button === 0) pickTake(it.dataset.v);
+});
+document.addEventListener('keydown', (e) => {
+  if (!pickFor || e.target !== pickFor) return;
+  const items = [...pickBox.querySelectorAll('.pick-item')];
+  if (e.key === 'Escape') {
+    e.stopPropagation();
+    pickClose();
+  } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && items.length) {
+    e.preventDefault();
+    pickAt = e.key === 'ArrowDown' ? (pickAt + 1) % items.length : (pickAt <= 0 ? items.length : pickAt) - 1;
+    items.forEach((x, i) => x.classList.toggle('on', i === pickAt));
+    items[pickAt].scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'Enter' && items[pickAt] && items[pickAt].dataset.v !== pickFor.value) {
+    e.preventDefault();
+    e.stopPropagation(); // the first Enter only picks the student
+    pickTake(items[pickAt].dataset.v);
+  }
+}, true);
+addEventListener('scroll', (e) => e.target !== pickBox && pickPlace(), true);
+addEventListener('resize', pickPlace);
+addEventListener('hashchange', pickClose);
 
 // ---------- Create PTM report ----------
 // Runs the four server steps one after another and shows progress. The finished PDF is saved to Google Drive.
@@ -4098,9 +4188,9 @@ function reportCard() {
   const m = reportMonths();
   const st = S.status || {};
   return `<div class="card rise report-card"><h3>📄 Create PTM report</h3>
-    <div class="rc-r"><input id="rpId" list="rpList" autocomplete="off" placeholder="Student name or ID, e.g. 33682"><datalist id="rpList"></datalist><select id="rpMonth">${m.list.map((x) => `<option ${x === m.pick ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select><select id="rpWin" title="How far back to read"><option value="30" selected>Last 30 days</option><option value="60">Last 60 days</option><option value="all">Since joining</option></select>
+    <div class="rc-r"><input id="rpId" role="combobox" aria-expanded="false" data-list="rpList" autocomplete="off" placeholder="Student name or ID, e.g. 33682"><datalist id="rpList"></datalist><select id="rpMonth">${m.list.map((x) => `<option ${x === m.pick ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select><select id="rpWin" title="How far back to read"><option value="30" selected>Last 30 days</option><option value="60">Last 60 days</option><option value="all">Since joining</option></select>
       <button class="btn btn-primary" id="rpGo">Create report</button></div>
-    <div class="sub rc-note">A 3-page PDF plan for the one-to-one PTM, from the student’s Lighthouse reports. Takes about 30 seconds.</div><div class="rp-list" id="rpSaved" hidden></div></div>`;
+    <div class="sub rc-note">A PDF plan of up to 4 pages for the one-to-one PTM, from the student’s Lighthouse reports. Takes 1 to 3 minutes.</div><div class="rp-list" id="rpSaved" hidden></div></div>`;
 }
 // Saved reports under the box. Empty box: the latest ones. Typing a name or ID: that student's.
 let rpRows = [];
