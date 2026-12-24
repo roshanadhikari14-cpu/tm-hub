@@ -1150,6 +1150,8 @@ app.post('/api/ptm-report/publish', async (req, res) => {
     // keep a copy in the platform, newest first, five per student
     const sid = String((b.ctx && b.ctx.student && b.ctx.student.id) || '');
     if (sid && out.pdf) {
+      // the PDF took a while: take in reports other TMs saved meanwhile, or writing the list back would drop them
+      await persist.pull().catch((e) => console.log(`[persist] ${e.message}`));
       fs.mkdirSync(REPORTS_DIR(), { recursive: true });
       const idx = repIndex();
       const id = `${sid}-${Date.now()}`;
@@ -1169,7 +1171,17 @@ app.post('/api/ptm-report/publish', async (req, res) => {
 app.get('/api/reports/file/:id', async (req, res) => {
   const id = String(req.params.id).replace(/[^0-9-]/g, '');
   const sid = id.split('-')[0];
-  const rec = (repIndex()[sid] || []).find((r) => r.id === id);
+  const find = () => (repIndex()[sid] || []).find((r) => r.id === id);
+  let rec = find();
+  if (!rec) {
+    // saved a moment ago through another server: this one's list can be up to a minute old
+    try {
+      await persist.pull();
+    } catch (e) {
+      return res.status(503).json({ error: e.message });
+    }
+    rec = find();
+  }
   if (!rec || !studentAllowed(req, sid)) return res.status(404).json({ error: 'Report not found.' });
   const f = path.join(REPORTS_DIR(), id + '.pdf');
   try {
