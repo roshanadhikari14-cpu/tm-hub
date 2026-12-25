@@ -178,11 +178,18 @@ body { background: var(--bg); }
 .team-tools > .seg2 { align-items: stretch; }
 .team-tools:has(+ .tool-filters), .team-tools:has(+ .tool-sum) { margin-bottom: 10px; }
 .tool-filters { gap: 8px; }
+.tool-filters:has(> .ms) { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); }
+.tool-filters .ms-btn { width: 100%; min-width: 0; max-width: none; }
+.tool-filters > .fchip { height: 42px; box-sizing: border-box; white-space: nowrap; }
+.tool-filters > .btn { justify-content: center; }
+.main .card .actions .btn { align-self: center; }
+.quality b span { font: inherit; color: inherit; }
 .tool-sum .rn-chips { margin: 0; }
-.tool-filters > .btn { margin-left: auto; }
+.tool-filters > .btn { margin-left: 0; }
 @media (max-width: 820px) {
   .team-tools > .search { flex-basis: 100%; max-width: none; }
   .tool-filters > .btn { margin-left: 0; }
+  .tool-filters:has(> .ms) { grid-template-columns: 1fr 1fr; }
 }
 
 /* student search list, right under its box */

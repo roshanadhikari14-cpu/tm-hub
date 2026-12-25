@@ -237,7 +237,7 @@ function mailer() {
 }
 
 // Sends one slot: a mail to each TM, and the team board to everyone (TMs in CC).
-async function sendSlot(slot, { test = false, testTo = '', names = null, includeTeam = true, includeIndividual = true } = {}) {
+async function sendSlot(slot, { test = false, testTo = '', names = null, includeTeam = true, includeIndividual = true, skip = [], onSent = async () => {} } = {}) {
   const b = board(slot);
   if (!b) throw new Error('No Lighthouse data yet. Click Refresh first.');
   // a test may go to another of the team's owners (a super admin), never to anyone else
@@ -250,18 +250,19 @@ async function sendSlot(slot, { test = false, testTo = '', names = null, include
   const results = [];
   if (includeIndividual) {
     for (const row of b.rows) {
-      if (names && !names.includes(row.name)) continue;
+      if ((names && !names.includes(row.name)) || skip.includes(row.name)) continue;
       const mail = tmEmail(row, b, slot, sender());
       const to = test ? me : row.email;
       try {
         await tx.sendMail({ noLog: true, to, cc: !test && extraCc.length ? extraCc : undefined, subject: (test ? `[TEST for ${row.first}] ` : '') + mail.subject, html: mail.html });
         results.push({ who: row.name, to, emails: [to, ...(test ? [] : extraCc)], ok: true });
+        await onSent(row.name);
       } catch (e) {
         results.push({ who: row.name, to, ok: false, error: mailErr(e) });
       }
     }
   }
-  if (includeTeam) {
+  if (includeTeam && !skip.includes('Team board')) {
     const mail = teamEmail(b, slot, sender());
     const tmEmails = b.rows.map((r) => r.email);
     try {
@@ -273,6 +274,7 @@ async function sendSlot(slot, { test = false, testTo = '', names = null, include
         html: mail.html,
       });
       results.push({ who: 'Team board', to: test ? me : `you + CC ${tmEmails.length} TMs`, emails: test ? [me] : [me, ...tmEmails, ...extraCc], ok: true });
+      await onSent('Team board');
     } catch (e) {
       results.push({ who: 'Team board', ok: false, error: mailErr(e) });
     }
@@ -300,10 +302,32 @@ async function takeBaseline() {
   saveConfig(c);
 }
 
+// An automatic run writes down that it has started, and each mail as it goes. A second trigger then leaves it alone,
+// and a run that was cut off is finished later without mailing anyone twice.
+const CLAIM_MS = 6 * 60000;
+async function claimSlot(slot) {
+  await persist.pull();
+  const today = istNow().date;
+  const c = loadConfig();
+  const old = (c.sending || {})[slot];
+  if (c.last[slot] === today) return { skipped: 'Already sent today.' };
+  if (old && old.date === today && Date.now() - Date.parse(old.at) < CLAIM_MS) return { skipped: 'Being sent right now.' };
+  const claim = { date: today, at: '', done: old && old.date === today ? old.done : [] };
+  const save = async () => {
+    claim.at = new Date().toISOString();
+    const now = loadConfig();
+    saveConfig({ ...now, sending: { ...now.sending, [slot]: claim } });
+    await persist.push();
+  };
+  await save(); // no mail goes out unless this is saved
+  return { claim, sent: (who) => (claim.done.push(who), save().catch((e) => console.log(`[persist] ${e.message}`))) };
+}
+
 async function runSlot(slot, manual = false) {
   if (running) throw new Error('A run is already in progress.');
   running = true;
   const entry = { at: new Date().toISOString(), slot, manual };
+  let mine = null;
   try {
     try {
       await refresh();
@@ -322,7 +346,16 @@ async function runSlot(slot, manual = false) {
     // The starting list is normally fixed at 10 AM. If that run was missed, fix it now.
     if (slot === 'morning' && A && A.date === istNow().date) M.ensureBaseline(A, team(), !manual && loadConfig().last.baseline !== istNow().date);
     const cfg = loadConfig();
-    const results = await sendSlot(slot, { includeIndividual: cfg.sendIndividual, includeTeam: cfg.sendTeam });
+    if (!manual) {
+      const got = await claimSlot(slot);
+      if (got.skipped) {
+        entry.skipped = got.skipped;
+        entry.retry = true; // nothing happened, so nothing to list
+        return { results: [], entry };
+      }
+      mine = got;
+    }
+    const results = await sendSlot(slot, { includeIndividual: cfg.sendIndividual, includeTeam: cfg.sendTeam, ...(mine ? { skip: [...mine.claim.done], onSent: mine.sent } : {}) });
     entry.sent = results.filter((r) => r.ok).length;
     entry.to = sentTo(results);
     entry.failed = results.filter((r) => !r.ok).map((r) => `${r.who}: ${r.error}`);
@@ -334,10 +367,15 @@ async function runSlot(slot, manual = false) {
     throw e;
   } finally {
     const c = loadConfig();
-    if (!manual && entry.sent > 0) c.last[slot] = istNow().date;
+    if (mine) {
+      if (mine.claim.done.length) c.last[slot] = mine.claim.date;
+      c.sending = { ...c.sending };
+      delete c.sending[slot];
+    }
     if (!entry.retry) c.log = [entry, ...(c.log || [])].slice(0, 60);
     saveConfig(c);
     running = false;
+    if (mine) await persist.push().catch((e) => console.log(`[persist] ${e.message}`));
   }
 }
 
@@ -468,8 +506,21 @@ app.use(async (req, res, next) => {
     res.end = function (...a) {
       persist
         .push()
-        .catch((e) => console.log(`[persist] ${e.message}`))
-        .finally(() => end.apply(res, a));
+        .catch(() => new Promise((r) => setTimeout(r, 400)).then(() => persist.push())) // one more try
+        .then(
+          () => end.apply(res, a),
+          (e) => {
+            console.log(`[persist] ${e.message}`);
+            if (req.method === 'GET' || res.headersSent || res.statusCode >= 400) return end.apply(res, a);
+            // never say "done" about a change the database did not take
+            const body = JSON.stringify({ error: 'This could not be saved because the database did not answer. Open the page again and check before you repeat it.' });
+            res.statusCode = 503;
+            res.removeHeader('ETag');
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.setHeader('Content-Length', Buffer.byteLength(body));
+            end.call(res, body);
+          }
+        );
       return res;
     };
   }
@@ -2319,9 +2370,10 @@ app.delete('/api/voicepack', (req, res) => {
 app.get('/api/parents', async (req, res) => {
   try {
     const A = loadLatest() || {};
-    const m = team().find((x) => x.name === req.query.tm);
-    if (!m) return res.status(400).json({ error: 'Unknown TM.' });
-    const ids = ((A.students && A.students[M.lhName(m)]) || []).map((s) => s.id);
+    // no ?tm= means the whole team (a TM always gets their own, set above)
+    const who = req.query.tm === undefined ? team() : team().filter((x) => x.name === req.query.tm);
+    if (!who.length) return res.status(400).json({ error: 'Unknown TM.' });
+    const ids = who.flatMap((m) => ((A.students && A.students[M.lhName(m)]) || []).map((s) => s.id));
     const p = await Parents.ensure(ids);
     res.json({ parents: Object.fromEntries(Object.entries(p).map(([k, v]) => [k, parentsFor(req.role, v, req)])) });
   } catch (e) {
@@ -3016,6 +3068,7 @@ async function cronSlot(slot) {
   // a team mails only from its own mailbox
   if (teamId() !== MAIN && !G.account()) return { skipped: `${teamCfg().owner || 'The senior TM'} has not connected the mailbox yet.` };
   const { entry } = await runSlot(slot);
+  if (entry.skipped) return { skipped: entry.skipped };
   return { ok: entry.ok, sent: entry.sent, failed: entry.failed };
 }
 

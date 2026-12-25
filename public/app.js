@@ -203,8 +203,21 @@ function scrollFx(root) {
   });
   ST.refresh();
 }
+// bits.js (moving decorations, half a megabyte) loads beside the page and joins in when it is ready; until then the
+// headings it would animate are shown as plain text
+function mountBits(root) {
+  if (window.Bits) return window.Bits.mountAll(root);
+  $$('[data-bit="BlurText"]', root).forEach((el) => {
+    el.textContent = JSON.parse(el.dataset.props).text;
+    el.removeAttribute('data-bit');
+  });
+}
+{
+  const file = document.getElementById('bitsFile');
+  if (file && !window.Bits) file.addEventListener('load', () => { mountBits(view); scrollFx(view); }, { once: true });
+}
 function animate(root = view) {
-  if (window.Bits) window.Bits.mountAll(root);
+  mountBits(root);
   requestAnimationFrame(() => scrollFx(root));
   $$('[data-count]', root).forEach((el) => {
     const end = Number(el.dataset.count) || 0;
@@ -441,11 +454,15 @@ function paintChrome() {
   const sb = $('.nav a[data-route="settings"]');
   if (sb) sb.dataset.badge = st.pendingAccess ? String(st.pendingAccess) : '';
   $('#sideStatus').innerHTML = `<small>Last refresh at</small><b>${esc(fmtTime(st.dataAt))}</b>${st.refreshError ? '<small class="err">Last refresh had an error</small>' : ''}`;
+  markSlot();
+}
+// the marker behind 11 AM / 5 PM / 8 PM; it can be measured only while the switch is shown
+function markSlot() {
   const seg = $('#slotSeg');
   $$('button', seg).forEach((b) => b.classList.toggle('on', b.dataset.slot === S.slot));
   const on = $('button.on', seg);
   const ind = $('.seg-ind', seg);
-  if (on) {
+  if (on && on.offsetWidth) {
     ind.style.width = `${on.offsetWidth}px`;
     ind.style.transform = `translateX(${on.offsetLeft - 4}px)`;
   }
@@ -481,10 +498,9 @@ $('#refreshBtn').onclick = async () => {
 
 // ---------- router ----------
 // calendar days between an instant and now, counted by the date in India (a call at 3 PM yesterday is "yesterday" at 9 AM)
-const istDaysAgo = (iso) => {
-  const day = (d) => Date.parse(d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) + 'T00:00:00Z');
-  return Math.round((day(new Date()) - day(new Date(iso))) / 86400000);
-};
+// (plain arithmetic: India is always 5 h 30 min ahead of UTC, and date formatting is slow in long tables)
+const istDayNo = (ms) => Math.floor((ms + 19800000) / 86400000);
+const istDaysAgo = (iso) => istDayNo(Date.now()) - istDayNo(new Date(iso).getTime());
 // Click-to-sort column headers: an arrow shows on hover, a click sorts one way and the next click the other way
 const thSort = (label, col, st, cls) => `<th class="sortable${cls ? ' ' + cls : ''}${st.col === col ? ' on' : ''}" data-col="${col}" title="Sort by ${esc(label)}">${label}<span class="sa">${st.col === col ? (st.dir > 0 ? '▲' : '▼') : '⇅'}</span></th>`;
 function bindSort(table, st, repaint) {
@@ -1841,12 +1857,12 @@ function tkDraw(j) {
 const routes = { dashboard, team, tm, tasks, tracker, ptm, students, renewals, tutors, health, papers: papersPage, tutormails: tutorMails, reports, schedule, settings };
 let navToken = 0;
 async function route(keepScroll) {
-  if (!keepScroll) {
-    pcCache.clear(); // passcodes are read again for each page
-    loadPasscodes();
-  }
   const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
   const name = routes[parts[0]] ? parts[0] : 'dashboard';
+  if (!keepScroll) {
+    pcCache.clear(); // passcodes are read again for each page that shows them
+    if (name === 'students' || name === 'tm') loadPasscodes();
+  }
   const token = ++navToken;
   if (S.status && !roleOK(name)) {
     location.hash = '#/dashboard';
@@ -1855,6 +1871,7 @@ async function route(keepScroll) {
   $$('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.route === (name === 'tm' ? 'team' : name)));
   // the 11 AM / 5 PM / 8 PM switch belongs to the Daily Task Reports page only
   document.getElementById('slotSeg').style.display = name === 'reports' ? '' : 'none';
+  if (name === 'reports') markSlot();
   if (token !== navToken) return;
   rnLoadMarks();
   try {
@@ -1864,7 +1881,7 @@ async function route(keepScroll) {
   }
   if (token !== navToken) return;
   view.classList.remove('out');
-  if (!keepScroll) window.scrollTo({ top: 0 });
+  if (!keepScroll) window.scrollTo({ top: 0, behavior: 'instant' }); // a new page opens at its top
   animate();
 }
 window.addEventListener('hashchange', () => route());
@@ -1963,8 +1980,6 @@ document.addEventListener('click', async (e) => {
   repaint();
 });
 async function students() {
-  pcCache.clear();
-  loadPasscodes();
   title('All students', 'Details, PTMs done in the last 30 days and saved reports');
   view.innerHTML = loader();
   let j;
@@ -2052,11 +2067,12 @@ async function students() {
     stState.limit = 50;
     paint();
   }));
-  // parent names (and numbers for the owner) arrive per TM, then fill in
-  Promise.all(tmNames.map((n) => api('/api/parents?tm=' + encodeURIComponent(n)).catch(() => ({ parents: {} })))).then((all) => {
-    for (const p of all) Object.assign(parentMap, p.parents || {});
-    if (location.hash.startsWith('#/students')) paint();
-  });
+  // parent names (and numbers for the owner) arrive a moment later, then fill in
+  api('/api/parents').then((p) => {
+    Object.assign(parentMap, p.parents || {});
+    const body = location.hash.startsWith('#/students') && $('#stBody');
+    if (body) body.dispatchEvent(new Event('repaint'));
+  }).catch(() => {});
 }
 document.addEventListener('ptm-report-saved', () => {
   if (location.hash.startsWith('#/students')) setTimeout(() => route(true), 400);
@@ -3745,7 +3761,7 @@ async function ptm() {
   view.innerHTML = `
     ${reportCard()}
     <div class="grid g-kpi">${tiles}</div>
-    ${!S.status || S.status.role !== 'viewer' ? '<div style="display:flex;justify-content:flex-end;margin:4px 0 -6px"><button type="button" class="btn btn-primary" data-pm="add">＋ Add PTM taken on Google Meet</button></div>' : ''}
+    ${!S.status || S.status.role !== 'viewer' ? '<div style="display:flex;justify-content:flex-end;margin:16px 0 0"><button type="button" class="btn btn-primary" data-pm="add">＋ Add PTM taken on Google Meet</button></div>' : ''}
     <div class="section-title"><h2>Today’s PTM schedule</h2><span>${esc(dayName)} · ${lhLink(CRM + '/parent-meetings', 'Open in Lighthouse')}</span></div>
     <div class="card rise">${today.length ? ptmRows(today, false) : '<div class="empty">No PTMs booked for today yet. New bookings show up here when you open this page again.</div>'}</div>
     <div class="section-title"><h2>Tomorrow’s PTM schedule</h2><span>${esc(new Date(tomorrowIso + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))}</span></div>

@@ -102,9 +102,8 @@ function tmDraw() {
       <label>To<input type="date" id="tmTo" value="${s.to}" max="${d.today}"></label>
       <label>Late after<input type="time" id="tmCut" value="${s.cutoff}"></label>
       <label>Tutor manager<select class="sel" id="tmTm"><option value="">All</option>${tms.map((t) => `<option ${t === s.tm ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
-      <button class="btn btn-ghost" id="tmSync" type="button" ${tmBusy ? 'disabled' : ''}>${tmBusy ? 'Reading Lighthouse…' : 'Get latest'}</button>
     </div>
-    <div class="toolbar"><div class="search"><input id="tmQ" placeholder="Search tutor, ID, mail or manager…" autocomplete="off" value="${esc(s.q)}"></div></div>
+    <div class="toolbar"><div class="search"><input id="tmQ" placeholder="Search tutor, ID, mail or manager…" autocomplete="off" value="${esc(s.q)}"></div><button class="btn btn-ghost" id="tmSync" type="button" ${tmBusy ? 'disabled' : ''}>${tmBusy ? 'Reading Lighthouse…' : 'Get latest'}</button></div>
     <div class="tmx-pickbar" id="tmPickBar"></div>
     <p class="note tmx-sum" id="tmSum" data-saved="${esc(saved)}"></p>
     <div class="card" style="padding:0"><div class="table-wrap tmx-wrap"><table class="tbl"><thead id="tmHead"></thead><tbody id="tmBody"></tbody></table></div></div>
