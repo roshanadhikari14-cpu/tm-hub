@@ -93,7 +93,7 @@ test('a group mail cannot carry one tutor\'s details, and every ready draft uses
 });
 test('bold, lists and links are drawn, and typed HTML stays text', () => {
   const m = T.mail({ type: 'late', from: '2026-12-22', to: '2026-12-24', cutoff: '16:00', subject: 'x', body: 'Do **this**:\n- one\n- two\nsee https://uprio.com/a?b=1&c=2.\n\n<img src=x>', sender: { name: 'S' } });
-  assert.match(m.html, /<b>this<\/b>:<\/p><ul[^>]*><li>one<\/li><li>two<\/li><\/ul><p[^>]*>see <a href="https:\/\/uprio.com\/a\?b=1&amp;c=2">/);
+  assert.match(m.html, /<b>this<\/b>:<\/p><ul[^>]*><li[^>]*>one<\/li><li[^>]*>two<\/li><\/ul><p[^>]*>see <a href="https:\/\/uprio.com\/a\?b=1&amp;c=2">/);
   assert.match(m.html, /&lt;img/);
 });
 test('addresses and files are checked', () => {
