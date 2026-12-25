@@ -1907,7 +1907,7 @@ app.get('/api/tutor-mails', (req, res) => {
     const r = tmailRange(req.query);
     const { saved, rows } = tmailRows(r);
     const { sent, ...set } = TutorMails.settings();
-    res.json({ ...r, today: istNow().date, at: saved.at, savedFrom: saved.from, rows, settings: set, standard: TutorMails.STANDARD, fields: TutorMails.FIELDS, groupFields: TutorMails.GROUP_FIELDS, sent: sent.slice(0, 500), senders: tmailSenders(), ai: Boolean(Gemini.key()) });
+    res.json({ ...r, today: istNow().date, at: saved.at, savedFrom: saved.from, rows, settings: set, standard: TutorMails.STANDARD, fields: Object.fromEntries(Object.keys(TutorMails.STANDARD).map((k) => [k, TutorMails.fieldsFor(k)])), sent: sent.slice(0, 500), senders: tmailSenders(), ai: Boolean(Gemini.key()) });
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
@@ -1937,7 +1937,7 @@ app.post('/api/tutor-mails/settings', (req, res) => {
     if (b.ccTm !== undefined) TutorMails.saveSettings({ ccTm: Boolean(b.ccTm) });
     if (b.text !== undefined) {
       if (!TutorMails.STANDARD[b.type]) throw new Error('Choose the mail type.');
-      TutorMails.saveText(b.type, b.text === null ? null : tmailText(b.text, b.type.startsWith('group_')));
+      TutorMails.saveText(b.type, b.text === null ? null : tmailText(b.text, b.type));
     }
     const { sent, ...set } = TutorMails.settings();
     res.json(set);
@@ -1945,13 +1945,15 @@ app.post('/api/tutor-mails/settings', (req, res) => {
     res.status(400).json({ error: e.message });
   }
 });
-function tmailText(t, group) {
+// key: the kind of text, 'late', 'group_late', ...
+function tmailText(t, key) {
+  const group = key.startsWith('group_');
   const subject = String((t && t.subject) || '').trim();
   const body = String((t && t.body) || '').trim();
   if (!subject || !body) throw new Error('The subject and the message cannot be empty.');
   if (subject.length > 200 || body.length > 6000) throw new Error('The message is too long.');
-  const bad = TutorMails.unknown(subject + ' ' + body, group ? TutorMails.GROUP_FIELDS : undefined);
-  if (bad.length) throw new Error(group && !TutorMails.unknown(bad.join(' ')).length ? `${bad.join(', ')} is different for every tutor, so it cannot be in a group mail.` : `Unknown field: ${bad.join(', ')}. Use only the fields listed under the message.`);
+  const bad = TutorMails.unknown(subject + ' ' + body, TutorMails.fieldsFor(key));
+  if (bad.length) throw new Error(group && !TutorMails.unknown(bad.join(' ')).length ? `${bad.join(', ')} cannot be in a group mail, because one text goes to everyone.` : `Unknown field: ${bad.join(', ')}. Use only the fields listed under the message.`);
   return { subject, body };
 }
 // Who a mail can go from: each team's own senior TM. Another one works only when that mailbox is connected and the team is not paused.
@@ -1972,13 +1974,15 @@ function tmailBuild(b, ids) {
   const r = tmailRange(b);
   const { rows } = tmailRows(r);
   const from = tmailFrom(b);
+  const key = (b.group ? 'group_' : '') + b.type;
+  const textOf = (id) => tmailText((!b.group && (b.own || {})[id]) || b.text, key);
   const who = inTeam(from.id, sender);
   const chosen = [...new Set((Array.isArray(ids) ? ids : []).map(String))].map((id) => {
     const row = rows.find((x) => x.id === id);
-    if (!row || !row[b.type].length) throw new Error('A chosen tutor has nothing to mail about in these dates.');
+    if (!row || (b.type !== 'custom' && !row[b.type].length)) throw new Error('A chosen tutor has nothing to mail about in these dates.');
     const to = TutorMails.addresses((b.tos || {})[id] || row.email, row.name);
     if (to.length !== 1) throw new Error(`${row.name}: ${to.length ? 'use one mail address' : 'no mail address'}.`);
-    return { row, to: to[0], dates: TutorMails.datesOf(b.type, row) };
+    return { row, to: to[0], dates: TutorMails.datesOf(b.type, row, textOf(id)) };
   });
   if (!chosen.length) throw new Error('Choose at least one tutor.');
   const cc = TutorMails.addresses(b.cc, 'CC');
@@ -1987,13 +1991,13 @@ function tmailBuild(b, ids) {
   const uniq = (l, not = []) => [...new Set(l)].filter((x) => !not.includes(x));
   if (b.group) {
     const all = uniq([...cc, ...tms(chosen)]);
-    return { from, mails: [{ tutors: chosen, to: from.email, cc: all, bcc: uniq([...chosen.map((x) => x.to), ...bcc], all), ...TutorMails.mail({ type: b.type, ...r, ...tmailText(b.text, true), sender: who }) }] };
+    return { from, mails: [{ tutors: chosen, to: from.email, cc: all, bcc: uniq([...chosen.map((x) => x.to), ...bcc], all), ...TutorMails.mail({ type: b.type, ...r, ...textOf(), sender: who }) }] };
   }
   return {
     from,
     mails: chosen.map((x) => {
       const copy = uniq([...cc, ...tms([x])], [x.to]);
-      return { tutors: [x], to: x.to, cc: copy, bcc: uniq(bcc, [x.to, ...copy]), ...TutorMails.mail({ type: b.type, row: x.row, ...r, ...tmailText((b.own || {})[x.row.id] || b.text), sender: who }) };
+      return { tutors: [x], to: x.to, cc: copy, bcc: uniq(bcc, [x.to, ...copy]), ...TutorMails.mail({ type: b.type, row: x.row, ...r, ...textOf(x.row.id), sender: who }) };
     }),
   };
 }
@@ -2014,18 +2018,20 @@ app.post('/api/tutor-mails/generate', async (req, res) => {
   try {
     const std = TutorMails.STANDARD[key];
     if (!std || !TutorMails.TYPES.includes(b.type)) throw new Error('Choose the mail type.');
+    const custom = b.type === 'custom';
     const ready = (TutorMails.TONES[key] || {})[b.tone] || std;
     const ask = String(b.ask || '').trim().slice(0, 500);
+    if (!ask && custom) throw new Error('Write what the mail should say, then generate.');
     if (!ask) return res.json(ready);
     if (!Gemini.key()) throw new Error('Writing from an instruction needs a Gemini key on this server. Clear the instruction to use a ready draft.');
-    const fields = b.group ? TutorMails.GROUP_FIELDS : TutorMails.FIELDS;
+    const fields = TutorMails.fieldsFor(key);
     const { data } = await Gemini.askJson({
-      system: `You write short, clear work mails from a senior tutor manager to tutors, in plain Indian English. Answer JSON {"subject","paragraphs"}: the greeting is the first paragraph, each paragraph is its own string, and each list item is its own string starting with "- ". **bold** is allowed. No sign-off: it is added after. Use these fields in curly braces for facts and no others: ${fields.map((f) => `{${f}}`).join(' ')}. ${b.group ? 'It goes to many tutors at once: no names, dates or counts of one tutor.' : 'One paragraph is exactly {details}: it becomes the table of dates.'} Never invent facts, penalties or policies the instruction does not give.`,
-      parts: [`Starting draft:\nSubject: ${ready.subject}\n\n${ready.body}\n\nChange it as asked: ${ask}`],
+      system: `You write short, clear work mails from a senior tutor manager to tutors, in plain Indian English. Answer JSON {"subject","paragraphs"}: the greeting is the first paragraph, each paragraph is its own string, and each list item is its own string starting with "- ". **bold** is allowed. No sign-off: it is added after. Use these fields in curly braces for facts and no others: ${fields.map((f) => `{${f}}`).join(' ')}. ${b.group ? 'It goes to many tutors at once: no names, dates or counts of one tutor.' : custom ? 'Greet with Dear {name},' : 'One paragraph is exactly {details}: it becomes the table of dates.'} Never invent facts, penalties or policies the instruction does not give.`,
+      parts: [custom ? `Write the mail for this: ${ask}` : `Starting draft:\nSubject: ${ready.subject}\n\n${ready.body}\n\nChange it as asked: ${ask}`],
       schema: { type: 'object', properties: { subject: { type: 'string' }, paragraphs: { type: 'array', items: { type: 'string' } } }, required: ['subject', 'paragraphs'] },
       rounds: 1, timeout: 25000, hedge: 6000, total: 45000, think: 'low',
     });
-    res.json(tmailText({ subject: data.subject, body: TutorMails.fromParagraphs(data.paragraphs, !b.group) }, Boolean(b.group)));
+    res.json(tmailText({ subject: data.subject, body: TutorMails.fromParagraphs(data.paragraphs, !b.group && !custom) }, key));
   } catch (e) {
     res.status(400).json({ error: /No free Gemini model/.test(e.message) ? 'Gemini is busy. Try again, or clear the instruction to use a ready draft.' : e.message });
   }
@@ -2052,13 +2058,14 @@ app.post('/api/tutor-mails/send', async (req, res) => {
     const attachments = TutorMails.files(b.files);
     // every mail is built before the first one goes, so a mistake in a text or an address stops all of them
     const { from, mails } = tmailBuild(b, b.ids);
+    if (JSON.stringify([b.text, b.group ? {} : b.own]).includes(TutorMails.BLANK)) throw new Error('Write your message first.');
     const before = TutorMails.settings().sent;
     // the same dates again only when the owner said so
     const already = (x) => !b.again && before.some((s) => s.type === b.type && s.id === x.row.id && x.dates.every((d) => s.dates.includes(d)));
     for (const m of mails) {
       const outs = m.tutors.map((x) => ({ x, out: { id: x.row.id, name: x.row.name } }));
       results.push(...outs.map((o) => o.out));
-      const go = outs.filter((o) => !already(o.x) || ((o.out.error = 'Already mailed about these dates.'), false));
+      const go = outs.filter((o) => !already(o.x) || ((o.out.error = b.type === 'custom' ? 'This same message was already sent.' : 'Already mailed about these dates.'), false));
       if (!go.length) continue;
       const skipped = outs.filter((o) => o.out.error).map((o) => o.x.to);
       try {

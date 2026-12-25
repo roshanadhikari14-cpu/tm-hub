@@ -83,13 +83,13 @@ test('a busy Lighthouse is asked again before giving up', async (t) => {
 test('a tutor with an agreed later time is late only after it, and the mail names that time', () => {
   const r = T.build(store, { from: '2026-12-22', to: '2026-12-24', cutoff: '16:00', times: { 1: '16:10' } }).find((x) => x.id === '1');
   assert.deepStrictEqual(r.late, [{ date: '2026-12-23', time: '16:30', by: 20 }]);
-  assert.match(T.mail({ type: 'late', row: r, from: '2026-12-22', to: '2026-12-24', cutoff: '16:00', ...T.STANDARD.late, sender: { name: 'S', title: '' } }).html, /after 4:10 PM/);
+  assert.match(T.mail({ type: 'late', row: r, from: '2026-12-22', to: '2026-12-24', cutoff: '16:00', ...T.STANDARD.late, sender: { name: 'S', title: '' } }).html, /after <b>4:10 PM<\/b>/);
 });
 test('a group mail cannot carry one tutor\'s details, and every ready draft uses only allowed fields', () => {
-  for (const [k, tones] of Object.entries({ ...T.TONES })) for (const t of [T.STANDARD[k], ...Object.values(tones)]) assert.deepStrictEqual(T.unknown(t.subject + t.body, k.startsWith('group_') ? T.GROUP_FIELDS : undefined), [], k);
+  for (const [k, tones] of Object.entries({ ...T.TONES })) for (const t of [T.STANDARD[k], ...Object.values(tones)]) assert.deepStrictEqual(T.unknown(t.subject + t.body, T.fieldsFor(k)), [], k);
   assert.deepStrictEqual(T.unknown('{first} {period}', T.GROUP_FIELDS), ['{first}']);
   const m = T.mail({ type: 'late', from: '2026-12-22', to: '2026-12-24', cutoff: '16:00', ...T.STANDARD.group_late, sender: { name: 'S', title: 'X' } });
-  assert.match(m.html, /before 4:00 PM/);
+  assert.match(m.html, /by <b>4:00 PM<\/b>/);
 });
 test('bold, lists and links are drawn, and typed HTML stays text', () => {
   const m = T.mail({ type: 'late', from: '2026-12-22', to: '2026-12-24', cutoff: '16:00', subject: 'x', body: 'Do **this**:\n- one\n- two\nsee https://uprio.com/a?b=1&c=2.\n\n<img src=x>', sender: { name: 'S' } });
@@ -106,4 +106,23 @@ test('addresses and files are checked', () => {
 test('a written draft always has its table, its lists and one sign-off', () => {
   assert.equal(T.fromParagraphs(['Hi {first},', 'You were late.', '- a', '- b', 'Regards,', '{sender}\n{title}'], true), 'Hi {first},\n\nYou were late.\n\n{details}\n\n- a\n- b\n\nRegards,\n{sender}\n{title}');
   assert.throws(() => T.fromParagraphs([], true), /empty/);
+});
+test('late means after 3:55 PM unless another time was saved since', () => {
+  assert.equal(T.settings().cutoff, '15:55');
+  const s = { days: { '2026-12-22': [ci({ time: '15:55' }), ci({ id: 2, name: 'Tutor Two', time: '15:56' })] }, leaves: [] };
+  assert.deepStrictEqual(T.build(s, { from: '2026-12-22', to: '2026-12-22', cutoff: '15:55' }).map((r) => r.late.length), [0, 1]);
+});
+test('the leave mail asks for a day before, a backup and same-day cancelling', () => {
+  for (const t of [T.STANDARD.unplanned, T.STANDARD.group_unplanned, ...Object.values(T.TONES.unplanned), ...Object.values(T.TONES.group_unplanned)]) {
+    assert.match(t.body, /one day before/);
+    assert.match(t.body, /backup/);
+    assert.match(t.body, /same day/);
+    assert.match(t.body, /avoid/i);
+  }
+});
+test('a custom message fills each name and has no dates of its own', () => {
+  const row = { id: '1', name: 'Tutor One', tm: 'TM', late: [], unplanned: [] };
+  assert.match(T.mail({ type: 'custom', row, from: '2026-12-22', to: '2026-12-22', cutoff: '15:55', subject: 'x', body: 'Dear {name},\n\nHello', sender: { name: 'S' } }).html, /Dear Tutor One,/);
+  assert.deepStrictEqual(T.unknown('{details} {name}', T.fieldsFor('custom')), ['{details}']);
+  assert.notDeepStrictEqual(T.datesOf('custom', row, { subject: 'a', body: 'b' }), T.datesOf('custom', row, { subject: 'a', body: 'c' }));
 });

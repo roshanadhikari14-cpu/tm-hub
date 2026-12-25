@@ -58,3 +58,5 @@
 .tmx-sent summary { cursor: pointer; font-weight: 600; }
 .tmx-sent .table-wrap { margin-top: 12px; max-height: 50vh; overflow: auto; }
 @media (max-width: 560px) { .tmx-two { grid-template-columns: 1fr; } }
+.tmx-pickbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.tmx-pickbar:not(:empty) { margin: 0 0 10px; }
