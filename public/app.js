@@ -386,6 +386,7 @@ function animeAvatar(i) {
 const ROLE_ROUTES = { tm: ['dashboard', 'tm', 'tasks', 'tracker', 'ptm', 'students', 'renewals', 'tutors', 'health', 'papers'], viewer: ['dashboard', 'students', 'tutors', 'papers'] };
 function roleOK(name) {
   const role = S.status && S.status.role;
+  if (name === 'tutormails') return !S.status || !!S.status.tutorMails; // one person's page, not every owner's
   return !role || role === 'owner' || (ROLE_ROUTES[role] || []).includes(name);
 }
 // "Connect my mailbox" link in the sidebar (TMs; the owner already has the hub mailbox)
@@ -1837,7 +1838,7 @@ function tkDraw(j) {
     if (again) popup(again);
   }
 }
-const routes = { dashboard, team, tm, tasks, tracker, ptm, students, renewals, tutors, health, papers: papersPage, reports, schedule, settings };
+const routes = { dashboard, team, tm, tasks, tracker, ptm, students, renewals, tutors, health, papers: papersPage, tutormails: tutorMails, reports, schedule, settings };
 let navToken = 0;
 async function route(keepScroll) {
   if (!keepScroll) {

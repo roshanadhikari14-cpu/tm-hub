@@ -1,0 +1,60 @@
+/* Tutor mails page */
+.tmx-tools { align-items: flex-end; }
+.tmx-tools label { display: grid; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.tmx-tools input { height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; font: inherit; font-weight: 500; color: var(--ink); background: #fff; }
+.tmx-tools select.sel { height: 40px; font: inherit; font-weight: 500; }
+.tmx-tools .btn { height: 40px; }
+.tmx-sum { margin: 0 0 10px; }
+.tmx-wrap { max-height: 56vh; overflow: auto; }
+.tmx-wrap td { vertical-align: top; }
+.tmx-wrap td small { color: var(--ink-3); }
+.tmx-wrap input[type='checkbox'] { width: 17px; height: 17px; accent-color: var(--teal); }
+.tmx-list { min-width: 220px; line-height: 1.6; }
+#tmDraft { margin-top: 16px; }
+.tmx-draft { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
+.tmx-draft .form { display: grid; gap: 12px; align-content: start; }
+.tmx-draft .form .note { margin: 0; }
+.tmx-draft textarea { width: 100%; resize: vertical; line-height: 1.5; font: inherit; font-size: 13.5px; font-weight: 500; }
+.tmx-draft .toggle { display: inline-flex; }
+.tmx-fields { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tmx-fields button { border: 0; cursor: pointer; font: inherit; font-size: 12px; padding: 5px 9px; }
+.tmx-fields button:hover { background: var(--mint); color: var(--teal); }
+.tmx-acts { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.tmx-prev { display: grid; gap: 12px; align-content: start; grid-template-rows: auto auto minmax(380px, 1fr) auto auto; }
+.tmx-who { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.tmx-who select { max-width: 60%; }
+.tmx-prev iframe { width: 100%; height: 100%; min-height: 380px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+@media (max-width: 980px) { .tmx-draft { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .tmx-tools label { flex: 1 1 42%; min-width: 0; } .tmx-tools input, .tmx-tools select.sel { width: 100%; min-width: 0; } }
+.tmx-own { border: 0; background: none; padding: 2px 0; font: inherit; font-size: 12px; color: var(--teal); text-decoration: underline; cursor: pointer; }
+.tmx-time { height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+.tmx-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.tmx-draft .form select.sel { width: 100%; min-width: 0; height: 40px; font: inherit; font-weight: 500; }
+.tmx-gen { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; padding: 12px; border-radius: 8px; background: #f6f7fb; }
+.tmx-gen label { flex: 1 1 150px; min-width: 0; }
+.tmx-gen .btn { height: 40px; }
+.tmx-msg { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.tmx-fmt { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 4px 10px; margin-left: 6px; font: inherit; font-size: 12.5px; cursor: pointer; color: var(--ink); }
+.tmx-fmt:hover { background: var(--mint); }
+.tmx-files ul { list-style: none; margin: 8px 0 0; padding: 0; font-size: 13px; }
+.tmx-files li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.tmx-files li button { border: 0; background: none; cursor: pointer; color: var(--red); font: inherit; font-size: 12.5px; }
+.tmx-draft .tmx-prev { grid-template-rows: none; }
+.tmx-draft .tmx-prev iframe { height: 460px; }
+.tmx-to { display: grid; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.tmx-to input { height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-weight: 500; }
+.tmx-head { display: grid; gap: 5px; font-size: 13px; }
+.tmx-head > div { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 8px; }
+.tmx-head span { color: var(--ink-3); }
+.tmx-head .tmx-val { margin: 0; overflow-wrap: anywhere; }
+.tmx-head summary { cursor: pointer; }
+.tmx-err { color: var(--red); margin: 0; }
+.tmx-warn { background: var(--amber-bg); color: var(--amber); border-radius: 8px; padding: 10px 12px; margin: 0; font-size: 13px; }
+.tmx-modal { padding: 16px; }
+.tmx-modal .modal-card { width: min(760px, 100%); max-height: calc(100vh - 32px); overflow: auto; display: grid; gap: 14px; }
+.tmx-modal iframe { width: 100%; height: min(46vh, 460px); border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.tmx-modal .actions { margin-top: 0; flex-wrap: wrap; }
+.tmx-sent { margin-top: 16px; }
+.tmx-sent summary { cursor: pointer; font-weight: 600; }
+.tmx-sent .table-wrap { margin-top: 12px; max-height: 50vh; overflow: auto; }
+@media (max-width: 560px) { .tmx-two { grid-template-columns: 1fr; } }

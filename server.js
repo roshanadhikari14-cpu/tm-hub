@@ -18,6 +18,8 @@ const Remarks = require('./lib/ptmRemarks');
 const PRem = require('./lib/ptmReminders');
 const TutorLeaves = require('./lib/tutorLeaves');
 const TutorHealth = require('./lib/tutorHealth');
+const TutorMails = require('./lib/tutorMails');
+const Gemini = require('./lib/gemini');
 const DiskCache = require('./lib/diskCache');
 const ManualPtm = require('./lib/manualPtm');
 const TeamTasks = require('./lib/teamTasks');
@@ -559,6 +561,7 @@ const status = (req) => {
     userName: userName(req),
     version: VERSION,
     owner: req ? isOwner(req) : true,
+    tutorMails: req ? tutorMailsOK(req) : false,
     hubName: teamCfg().id === MAIN ? process.env.HUB_NAME || teamCfg().name : teamCfg().name,
     team: teamId(),
     fedByChrome: fedByChrome(),
@@ -1885,6 +1888,212 @@ app.get('/api/tutor-health/:id', async (req, res) => {
     res.status(502).json({ error: `Could not load this tutor from Lighthouse: ${e.message}` });
   }
 });
+// Tutor mails: late check-ins and unplanned leaves (lib/tutorMails.js). Only the main team's own senior TM, the first
+// address in OWNER_EMAIL, can open or send them: no TM, no viewer and no other owner or super admin.
+function tutorMailsOK(req) {
+  return teamId() === MAIN && (!GATED || Boolean(req.user && req.user === mainOwners()[0]));
+}
+app.use('/api/tutor-mails', (req, res, next) => (tutorMailsOK(req) ? next() : res.status(403).json({ error: 'Not allowed.' })));
+const tmailRange = (q) => ({ ...TutorMails.range(String(q.from || ''), String(q.to || ''), istNow().date), cutoff: TutorMails.cutoffOf(q.cutoff || TutorMails.settings().cutoff) });
+function tmailRows(r) {
+  const stm = pushStm(teamCfg()).toLowerCase();
+  const list = ((loadTutors() || {}).rows || []).filter((t) => String(t.stm || '').toLowerCase().includes(stm));
+  const saved = TutorMails.load(r.from, r.to);
+  const rows = TutorMails.build(saved, { ...r, list, times: TutorMails.settings().times }).map(healthTm).map((x) => ({ ...x, tmEmail: x.tmEmail || (team().find((m) => m.name === x.tm) || {}).email || '' }));
+  return { saved, rows };
+}
+app.get('/api/tutor-mails', (req, res) => {
+  try {
+    const r = tmailRange(req.query);
+    const { saved, rows } = tmailRows(r);
+    const { sent, ...set } = TutorMails.settings();
+    res.json({ ...r, today: istNow().date, at: saved.at, savedFrom: saved.from, rows, settings: set, standard: TutorMails.STANDARD, fields: TutorMails.FIELDS, groupFields: TutorMails.GROUP_FIELDS, sent: sent.slice(0, 500), senders: tmailSenders(), ai: Boolean(Gemini.key()) });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+// reads Lighthouse now; "from" also fetches older days that were never saved
+app.post('/api/tutor-mails/sync', async (req, res) => {
+  try {
+    const today = istNow().date;
+    const from = req.body && req.body.from ? TutorMails.range(String(req.body.from), today, today).from : undefined;
+    res.json({ ok: true, ...(await TutorMails.sync(today, { from })) });
+  } catch (e) {
+    res.status(502).json({ error: `Could not read Lighthouse: ${e.message}` });
+  }
+});
+app.post('/api/tutor-mails/settings', (req, res) => {
+  const b = req.body || {};
+  try {
+    if (b.cutoff !== undefined) TutorMails.saveSettings({ cutoff: TutorMails.cutoffOf(b.cutoff) });
+    if (b.ownTime !== undefined) {
+      const id = String(b.id || '');
+      if (!/^\d{1,9}$/.test(id)) throw new Error('Choose the tutor.');
+      const times = { ...TutorMails.settings().times };
+      if (b.ownTime) times[id] = TutorMails.cutoffOf(b.ownTime);
+      else delete times[id];
+      TutorMails.saveSettings({ times });
+    }
+    if (b.ccTm !== undefined) TutorMails.saveSettings({ ccTm: Boolean(b.ccTm) });
+    if (b.text !== undefined) {
+      if (!TutorMails.STANDARD[b.type]) throw new Error('Choose the mail type.');
+      TutorMails.saveText(b.type, b.text === null ? null : tmailText(b.text, b.type.startsWith('group_')));
+    }
+    const { sent, ...set } = TutorMails.settings();
+    res.json(set);
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+function tmailText(t, group) {
+  const subject = String((t && t.subject) || '').trim();
+  const body = String((t && t.body) || '').trim();
+  if (!subject || !body) throw new Error('The subject and the message cannot be empty.');
+  if (subject.length > 200 || body.length > 6000) throw new Error('The message is too long.');
+  const bad = TutorMails.unknown(subject + ' ' + body, group ? TutorMails.GROUP_FIELDS : undefined);
+  if (bad.length) throw new Error(group && !TutorMails.unknown(bad.join(' ')).length ? `${bad.join(', ')} is different for every tutor, so it cannot be in a group mail.` : `Unknown field: ${bad.join(', ')}. Use only the fields listed under the message.`);
+  return { subject, body };
+}
+// Who a mail can go from: each team's own senior TM. Another one works only when that mailbox is connected and the team is not paused.
+const tmailSenders = () => TEAMS().map((t) => inTeam(t.id, () => {
+  const why = teamPaused() ? 'paused' : emailConfigured() ? '' : 'mailbox not connected';
+  return { id: t.id, name: sender().name, email: senderAddr() || t.owner || '', ok: !why, why };
+}));
+function tmailFrom(b) {
+  const s = tmailSenders().find((x) => x.id === String(b.sender || MAIN));
+  if (!s) throw new Error('Choose who the mail is from.');
+  if (!s.ok) throw new Error(`Mails cannot go from ${s.name}: ${s.why}.`);
+  return s;
+}
+// The mails exactly as they would go; sends nothing. One by one: each tutor in To, with their own dates.
+// Group: one mail to the sender, every tutor in BCC, so nobody sees who else got it.
+function tmailBuild(b, ids) {
+  if (!TutorMails.TYPES.includes(b.type)) throw new Error('Choose the mail type.');
+  const r = tmailRange(b);
+  const { rows } = tmailRows(r);
+  const from = tmailFrom(b);
+  const who = inTeam(from.id, sender);
+  const chosen = [...new Set((Array.isArray(ids) ? ids : []).map(String))].map((id) => {
+    const row = rows.find((x) => x.id === id);
+    if (!row || !row[b.type].length) throw new Error('A chosen tutor has nothing to mail about in these dates.');
+    const to = TutorMails.addresses((b.tos || {})[id] || row.email, row.name);
+    if (to.length !== 1) throw new Error(`${row.name}: ${to.length ? 'use one mail address' : 'no mail address'}.`);
+    return { row, to: to[0], dates: TutorMails.datesOf(b.type, row) };
+  });
+  if (!chosen.length) throw new Error('Choose at least one tutor.');
+  const cc = TutorMails.addresses(b.cc, 'CC');
+  const bcc = TutorMails.addresses(b.bcc, 'BCC');
+  const tms = (list) => (b.ccTm ? list.map((x) => String(x.row.tmEmail || '').toLowerCase()).filter(Boolean) : []);
+  const uniq = (l, not = []) => [...new Set(l)].filter((x) => !not.includes(x));
+  if (b.group) {
+    const all = uniq([...cc, ...tms(chosen)]);
+    return { from, mails: [{ tutors: chosen, to: from.email, cc: all, bcc: uniq([...chosen.map((x) => x.to), ...bcc], all), ...TutorMails.mail({ type: b.type, ...r, ...tmailText(b.text, true), sender: who }) }] };
+  }
+  return {
+    from,
+    mails: chosen.map((x) => {
+      const copy = uniq([...cc, ...tms([x])], [x.to]);
+      return { tutors: [x], to: x.to, cc: copy, bcc: uniq(bcc, [x.to, ...copy]), ...TutorMails.mail({ type: b.type, row: x.row, ...r, ...tmailText((b.own || {})[x.row.id] || b.text), sender: who }) };
+    }),
+  };
+}
+app.post('/api/tutor-mails/preview', (req, res) => {
+  try {
+    const b = req.body || {};
+    const { from, mails } = tmailBuild(b, b.group ? b.ids : [b.id]);
+    const { tutors, ...m } = mails[0];
+    res.json({ from: `${from.name} <${from.email}>`, ...m });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+// A new draft in the chosen tone. With an instruction, Gemini writes it; it is given only the fields, never a name or a date.
+app.post('/api/tutor-mails/generate', async (req, res) => {
+  const b = req.body || {};
+  const key = (b.group ? 'group_' : '') + b.type;
+  try {
+    const std = TutorMails.STANDARD[key];
+    if (!std || !TutorMails.TYPES.includes(b.type)) throw new Error('Choose the mail type.');
+    const ready = (TutorMails.TONES[key] || {})[b.tone] || std;
+    const ask = String(b.ask || '').trim().slice(0, 500);
+    if (!ask) return res.json(ready);
+    if (!Gemini.key()) throw new Error('Writing from an instruction needs a Gemini key on this server. Clear the instruction to use a ready draft.');
+    const fields = b.group ? TutorMails.GROUP_FIELDS : TutorMails.FIELDS;
+    const { data } = await Gemini.askJson({
+      system: `You write short, clear work mails from a senior tutor manager to tutors, in plain Indian English. Answer JSON {"subject","paragraphs"}: the greeting is the first paragraph, each paragraph is its own string, and each list item is its own string starting with "- ". **bold** is allowed. No sign-off: it is added after. Use these fields in curly braces for facts and no others: ${fields.map((f) => `{${f}}`).join(' ')}. ${b.group ? 'It goes to many tutors at once: no names, dates or counts of one tutor.' : 'One paragraph is exactly {details}: it becomes the table of dates.'} Never invent facts, penalties or policies the instruction does not give.`,
+      parts: [`Starting draft:\nSubject: ${ready.subject}\n\n${ready.body}\n\nChange it as asked: ${ask}`],
+      schema: { type: 'object', properties: { subject: { type: 'string' }, paragraphs: { type: 'array', items: { type: 'string' } } }, required: ['subject', 'paragraphs'] },
+      rounds: 1, timeout: 25000, hedge: 6000, total: 45000, think: 'low',
+    });
+    res.json(tmailText({ subject: data.subject, body: TutorMails.fromParagraphs(data.paragraphs, !b.group) }, Boolean(b.group)));
+  } catch (e) {
+    res.status(400).json({ error: /No free Gemini model/.test(e.message) ? 'Gemini is busy. Try again, or clear the instruction to use a ready draft.' : e.message });
+  }
+});
+// one mail to the sender only, to see it in a real inbox
+app.post('/api/tutor-mails/test', async (req, res) => {
+  try {
+    const b = req.body || {};
+    const attachments = TutorMails.files(b.files);
+    const { from, mails } = tmailBuild(b, b.group ? b.ids : [b.id]);
+    await inTeam(from.id, () => sendCc({ to: from.email, subject: '[TEST] ' + mails[0].subject, html: mails[0].html, attachments, noLog: true }));
+    res.json({ ok: true, to: from.email });
+  } catch (e) {
+    res.status(400).json({ error: mailErr(e) });
+  }
+});
+let tmailSending = false;
+app.post('/api/tutor-mails/send', async (req, res) => {
+  if (tmailSending) return res.status(409).json({ error: 'Mails are already being sent. Please wait.' });
+  tmailSending = true;
+  const results = [];
+  try {
+    const b = req.body || {};
+    const attachments = TutorMails.files(b.files);
+    // every mail is built before the first one goes, so a mistake in a text or an address stops all of them
+    const { from, mails } = tmailBuild(b, b.ids);
+    const before = TutorMails.settings().sent;
+    // the same dates again only when the owner said so
+    const already = (x) => !b.again && before.some((s) => s.type === b.type && s.id === x.row.id && x.dates.every((d) => s.dates.includes(d)));
+    for (const m of mails) {
+      const outs = m.tutors.map((x) => ({ x, out: { id: x.row.id, name: x.row.name } }));
+      results.push(...outs.map((o) => o.out));
+      const go = outs.filter((o) => !already(o.x) || ((o.out.error = 'Already mailed about these dates.'), false));
+      if (!go.length) continue;
+      const skipped = outs.filter((o) => o.out.error).map((o) => o.x.to);
+      try {
+        // noLog: the owner's general mail list is not where these belong; they are kept in this page's own list
+        await inTeam(from.id, () => sendCc({ to: m.to, cc: m.cc, bcc: m.bcc.filter((a) => !skipped.includes(a)), subject: m.subject, html: m.html, attachments, noLog: true }));
+        for (const { x, out } of go) {
+          out.ok = true;
+          TutorMails.recordSent({ at: new Date().toISOString(), type: b.type, id: x.row.id, name: x.row.name, to: x.to, from: from.email, group: Boolean(b.group), files: attachments.length, dates: x.dates, subject: m.subject });
+        }
+        await persist.push().catch((e) => console.log('[tutor mails] ' + e.message)); // so a cut-off run never mails anyone twice
+      } catch (e) {
+        for (const { out } of go) if (!out.ok) out.error = mailErr(e);
+      }
+    }
+    res.json({ sent: results.filter((x) => x.ok).length, results });
+  } catch (e) {
+    res.status(400).json({ error: e.message, results });
+  } finally {
+    tmailSending = false;
+  }
+});
+// The daily save, once from 5 PM. Called by its own cron and by the frequent dashboard refresh. Answers no names.
+async function tutorDaySave() {
+  const now = istNow();
+  if (!TutorMails.due(now, TutorMails.meta().day)) return { saved: false };
+  await TutorMails.sync(now.date, { daily: true });
+  return { saved: true };
+}
+app.get('/api/cron/tutor-day', async (req, res) => {
+  try {
+    res.json({ ok: true, ...(await inTeam(MAIN, tutorDaySave)) });
+  } catch (e) {
+    res.status(502).json({ error: e.message });
+  }
+});
 app.post('/api/tutors/import', (req, res) => {
   if (req.role !== 'owner') return res.status(403).json({ error: 'Only the owner can load tutor data.' });
   const b = req.body || {};
@@ -2669,9 +2878,9 @@ async function lectureMail() {
   const who = LectureAlert.recipients(ownerEmail() || senderAddr(), team());
   return { date, rows, ...who, ...(rows.length ? LectureAlert.buildMail(rows, date, sender()) : {}) };
 }
-async function sendCc({ to, cc, subject, html, attachments }) {
-  if (G.account()) return G.send({ fromName: sender().name, to, cc, subject, html, attachments });
-  return mailer().sendMail({ from: `"${sender().name}" <${senderAddr()}>`, to, cc, subject, html, attachments });
+async function sendCc({ to, cc, bcc, subject, html, attachments, noLog }) {
+  if (G.account()) return G.send({ fromName: sender().name, to, cc, bcc, subject, html, attachments, noLog });
+  return mailer().sendMail({ from: `"${sender().name}" <${senderAddr()}>`, to, cc, bcc, subject, html, attachments, noLog });
 }
 async function runLectureAlert() {
   const now = istNow();
@@ -2719,6 +2928,7 @@ app.get('/api/lecture-alert', async (req, res) => {
 
 // Called every few minutes; reads Lighthouse only when the dashboard is due (see lib/autoRefresh.js). Answers no data.
 app.get('/api/cron/refresh', async (req, res) => {
+  await inTeam(MAIN, tutorDaySave).catch((e) => console.log('[tutor day] ' + e.message));
   const seen = loadLatest();
   if (!AutoRefresh.due(istNow(), seen && seen.fetchedAt)) return res.json({ ok: true, refreshed: false, at: seen ? seen.fetchedAt : null });
   try {

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "TM Hub Auto Refresh",
-  "version": "1.0",
-  "description": "Pushes Vantage Renewals and Tutors to the TM Hub from this signed-in Chrome, Mon-Sat 10:20, 16:20, 19:20. No AI.",
+  "version": "1.1",
+  "description": "Pushes Vantage Renewals (10:20, 16:20, 19:20) and the tutor list (17:00) to the TM Hub from this signed-in Chrome, Mon-Sat. No AI.",
   "permissions": ["alarms", "tabs", "scripting", "storage", "notifications"],
   "host_permissions": ["https://vantage.uprio.com/*", "https://tm-task-mailer.vercel.app/*"],
   "background": { "service_worker": "background.js" },

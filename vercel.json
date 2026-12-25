@@ -140,6 +140,14 @@
       "schedule": "30 14 * * 1-6"
     },
     {
+      "path": "/api/cron/tutor-day",
+      "schedule": "32 11 * * *"
+    },
+    {
+      "path": "/api/cron/tutor-day",
+      "schedule": "15 13 * * *"
+    },
+    {
       "path": "/api/cron/lecture-alert",
       "schedule": "30 9 * * 1-6"
     },

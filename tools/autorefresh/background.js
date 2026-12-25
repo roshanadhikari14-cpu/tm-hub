@@ -1,11 +1,11 @@
 // TM Hub Auto Refresh: runs the same Vantage scripts the Claude task used to run, from plain code.
-// Mon-Sat at 10:20, 16:20 and 19:20 IST (or later the same slot if Chrome was closed then), and on "Run now".
+// Mon-Sat, renewals at 10:20, 16:20 and 19:20 IST and the tutor list once at 17:00 (or later if Chrome was closed then),
+// and everything on "Run now". Tutor check-ins and leaves do not need this: the hub reads them from Lighthouse itself.
 importScripts('config.js'); // self.TMHUB_KEY, written by build.js from tools/vantage/.key (never committed)
 
-const SLOTS = ['10:20', '16:20', '19:20'];
 const JOBS = [
-  { name: 'Renewals', url: 'https://vantage.uprio.com/dashboards/renewals-engagement', file: 'scrape.js' },
-  { name: 'Tutors', url: 'https://vantage.uprio.com/tutor-portal', file: 'tutors.js' },
+  { name: 'Renewals', url: 'https://vantage.uprio.com/dashboards/renewals-engagement', file: 'scrape.js', slots: ['10:20', '16:20', '19:20'] },
+  { name: 'Tutors', url: 'https://vantage.uprio.com/tutor-portal', file: 'tutors.js', slots: ['17:00'] },
 ];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -15,10 +15,10 @@ function ist(d = new Date()) {
   return { day: `${p.year}-${p.month}-${p.day}`, wd: p.weekday, min: Number(p.hour) * 60 + Number(p.minute) };
 }
 const toMin = (s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3));
-// the slot due now: the latest slot already passed today, before the next one starts
-function dueSlot(now = ist()) {
+// a job's slot due now: its latest slot already passed today
+function dueSlot(job, now = ist()) {
   if (now.wd === 'Sun') return null;
-  const past = SLOTS.filter((s) => toMin(s) <= now.min);
+  const past = job.slots.filter((s) => toMin(s) <= now.min);
   return past.length ? past[past.length - 1] : null;
 }
 
@@ -56,7 +56,7 @@ async function runJob(job, windowId) {
 }
 
 let busy = false;
-async function runAll(why) {
+async function runAll(why, jobs = JOBS) {
   if (busy) return;
   busy = true;
   const at = new Date().toISOString();
@@ -64,7 +64,7 @@ async function runAll(why) {
   // a small window of its own, so the user's tabs are not disturbed
   const win = await chrome.windows.create({ url: 'about:blank', focused: false, state: 'normal', width: 900, height: 700, left: 0, top: 0 });
   try {
-    for (const job of JOBS) out.push({ job: job.name, ...(await runJob(job, win.id)) });
+    for (const job of jobs) out.push({ job: job.name, ...(await runJob(job, win.id)) });
   } finally {
     chrome.windows.remove(win.id).catch(() => {});
     busy = false;
@@ -79,13 +79,14 @@ async function runAll(why) {
 
 async function tick() {
   const now = ist();
-  const slot = dueSlot(now);
-  if (!slot) return;
-  const key = `${now.day} ${slot}`;
-  const { done } = await chrome.storage.local.get('done');
-  if (done === key) return;
-  await chrome.storage.local.set({ done: key });
-  await runAll('scheduled ' + slot);
+  if (busy) return; // the next tick, five minutes later, picks up what is due
+  const { ran = {} } = await chrome.storage.local.get('ran'); // job name -> the last slot it ran for
+  const key = (job) => `${now.day} ${dueSlot(job, now)}`;
+  const jobs = JOBS.filter((job) => dueSlot(job, now) && ran[job.name] !== key(job));
+  if (!jobs.length) return;
+  for (const job of jobs) ran[job.name] = key(job);
+  await chrome.storage.local.set({ ran });
+  await runAll('scheduled ' + jobs.map((job) => dueSlot(job, now)).join(', '), jobs);
 }
 
 chrome.runtime.onInstalled.addListener(() => chrome.alarms.create('tick', { periodInMinutes: 5 }));
