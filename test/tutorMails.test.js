@@ -126,3 +126,7 @@ test('a custom message fills each name and has no dates of its own', () => {
   assert.deepStrictEqual(T.unknown('{details} {name}', T.fieldsFor('custom')), ['{details}']);
   assert.notDeepStrictEqual(T.datesOf('custom', row, { subject: 'a', body: 'b' }), T.datesOf('custom', row, { subject: 'a', body: 'c' }));
 });
+
+test('no ready text says a class moves to another tutor, or asks to report a wrong entry', () => {
+  for (const x of [...Object.values(T.STANDARD), ...Object.values(T.TONES).flatMap((o) => Object.values(o))]) assert.doesNotMatch(x.subject + x.body, /another tutor|[Ee]ntry is wrong|continuity|\bTM\b|[Ff]rom \{period\}/);
+});
