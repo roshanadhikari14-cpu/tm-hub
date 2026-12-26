@@ -3022,13 +3022,14 @@ async function lhLoginWarning() {
   if (!until) return null;
   const days = (Date.parse(until) - Date.now()) / 86400000;
   if (days > 3) return null;
-  const c = loadConfig();
-  if (c.last.lhWarn === istNow().date) return null;
-  c.last.lhWarn = istNow().date;
-  saveConfig(c);
+  if (loadConfig().last.lhWarn === istNow().date) return null;
   const when = new Date(until).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
   const head = days <= 0 ? `Your Lighthouse login in the TM Hub ended on ${when}.` : `Your Lighthouse login in the TM Hub ends on ${when} (in ${Math.max(1, Math.round(days))} day${Math.round(days) > 1 ? 's' : ''}).`;
-  await mailTo(ownerEmail() || senderAddr(), days <= 0 ? 'Action needed: Lighthouse login ended' : 'Lighthouse login ends soon', `<p>${head}</p><p>Until a fresh login is saved, the 11 AM, 5 PM and 8 PM mails cannot read new data. Open the hub → Settings → Lighthouse login and paste a fresh one.</p>`).catch(() => {});
+  await mailTo(ownerEmail() || senderAddr(), days <= 0 ? 'Action needed: Lighthouse login ended' : 'Lighthouse login ends soon', `<p>${head}</p><p>Until a fresh login is saved, the 11 AM, 5 PM and 8 PM mails cannot read new data. Open the hub → Settings → Lighthouse login and paste a fresh one.</p>`);
+  // noted only once the mail has gone, so the next morning run tries again after a failure
+  const c = loadConfig();
+  c.last.lhWarn = istNow().date;
+  saveConfig(c);
   return until;
 }
 
@@ -3047,7 +3048,7 @@ app.get('/api/cron/:slot', async (req, res) => {
   // every team in turn, each in its own data and with its own mailbox
   const out = {};
   for (const t of TEAMS()) out[t.id] = t.paused ? { skipped: 'This team is paused.' } : await inTeam(t.id, () => cronSlot(slot)).catch((e) => ({ error: e.message }));
-  if (slot === 'baseline') await inTeam(MAIN, () => lhLoginWarning()).catch(() => {});
+  if (slot === 'baseline') await inTeam(MAIN, () => lhLoginWarning()).catch((e) => console.log(`[login warning] ${e.message}`));
   const main = out[MAIN] || {};
   res.status(main.error ? 500 : 200).json({ ...main, teams: out });
 });
