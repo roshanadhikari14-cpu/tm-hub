@@ -4088,8 +4088,32 @@ document.addEventListener('click', async (e) => {
     if (e.target.closest('.rm-btn')) {
       const cur = (cell.querySelector('.rm-text') || {}).textContent || '';
       rmStore.set(id, cell.innerHTML);
-      cell.innerHTML = `<textarea class="rm-area" rows="3" maxlength="2000" placeholder="How did the PTM go? Parent's concerns, what was agreed, follow-ups…">${esc(cur)}</textarea><div class="rm-act"><button class="btn btn-primary rm-save" type="button">Save</button><button class="btn btn-ghost rm-cancel" type="button">Cancel</button></div>`;
+      cell.innerHTML = `<textarea class="rm-area" rows="3" maxlength="2000" placeholder="How did the PTM go? Parent's concerns, what was agreed, follow-ups…">${esc(cur)}</textarea><div class="rm-act"><button class="btn btn-ghost rm-ai" type="button" title="Gemini turns your rough notes, Hindi or English, into clean English. You check it and then save.">Clean up English</button><button class="btn btn-primary rm-save" type="button">Save</button><button class="btn btn-ghost rm-cancel" type="button">Cancel</button></div>`;
       cell.querySelector('textarea').focus();
+    } else if (e.target.closest('.rm-ai')) {
+      const b = e.target.closest('.rm-ai');
+      const box = cell.querySelector('textarea');
+      if (b.dataset.own !== undefined) {
+        box.value = b.dataset.own;
+        delete b.dataset.own;
+        b.textContent = 'Clean up English';
+        return;
+      }
+      const own = box.value;
+      const save = cell.querySelector('.rm-save');
+      b.disabled = box.readOnly = save.disabled = true; // nothing can be typed or saved half way
+      b.textContent = 'Writing…';
+      try {
+        box.value = (await api('/api/ptm-remark/polish', { body: { text: own } })).text;
+        box.rows = 6;
+        b.dataset.own = own;
+        b.textContent = 'Undo';
+        toast('Please read it once, then press Save.', 'ok');
+      } catch (er) {
+        b.textContent = 'Clean up English';
+        toast(er.message, 'err');
+      }
+      b.disabled = box.readOnly = save.disabled = false;
     } else if (e.target.closest('.rm-cancel')) cell.innerHTML = rmStore.get(id) || '';
     else if (e.target.closest('.rm-save')) {
       const text = cell.querySelector('textarea').value;
@@ -4824,7 +4848,23 @@ async function openTutorPanel({ healthId, tutor }) {
       <div class="th-pillars">${pill('Student rating', w30(d.rating), 5, w30(d.rating) && w30(d.rating).n ? w30(d.rating).n + ' ratings in 30 days' : '')}${pill('Attendance', w30(d.attendance), 10, d.leaves['30d'] ? `leave ${d.leaves['30d'].planned || 0} planned · ${d.leaves['30d'].unplanned || 0} unplanned` : '')}${pill('Class hygiene', w30(d.hygiene), 10, mix.red != null ? `${(mix.blue || 0) + (mix.green || 0)} good · ${mix.yellow || 0} yellow · ${mix.red || 0} red classes` : '')}<div class="th-pillar"><small>Delivery review</small><b>${d.delivery.score == null ? '—' : d.delivery.score}<small> / 5</small></b>${thFlag(d.delivery.flag)}<small style="color:var(--ink-3)">${d.delivery.reviews} reviews · ${d.delivery.last3m} in 3 months</small></div></div>
       ${d.delivery.exit ? '<p class="note" style="color:var(--red)">Marked for an exit discussion.</p>' : ''}</div>` +
     (d.remarks.length ? `<div class="dsec"><h4>Remarks</h4>${d.remarks.map((r) => `<div class="th-rev"><div class="th-rev-h"><b>${esc(r.by)}</b><small>${esc(thDay(r.at))}</small></div><p class="th-p">${esc(r.text)}</p></div>`).join('')}</div>` : '') +
+    `<div class="dsec" id="tpSum" hidden></div>` +
     `<div class="dsec"><h4>Reviewer feedback <small style="font-weight:500;color:var(--ink-3)">${done.length} review${done.length === 1 ? '' : 's'}</small></h4>
       ${next ? `<p class="note">Next review on ${esc(thDay(next.due))}${next.by ? ' by ' + esc(next.by) : ''}${next.reason ? ' · ' + esc(next.reason) : ''}</p>` : ''}
       ${done.map(review).join('') || '<p class="note">No completed review yet.</p>'}</div>`;
+  if (done.length || d.remarks.length) tutorSummary($('#tpSum', dr), h.id);
+}
+// the reviews in three lines, by Gemini; kept on the server until a new review comes
+async function tutorSummary(box, id) {
+  const head = '<h4>Feedback in short <small style="font-weight:500;color:var(--ink-3)">by AI, from the reviews below</small></h4>';
+  box.hidden = false;
+  box.innerHTML = head + '<p class="note">Reading the reviews…</p>';
+  try {
+    const { summary: s } = await api(`/api/tutor-health/${encodeURIComponent(id)}/summary`);
+    if (!s) return void (box.hidden = true);
+    box.innerHTML = head + [['Good', s.good], ['To improve', s.improve], ['Now', s.now]].filter(([, v]) => v).map(([k, v]) => `<div class="th-kv th-sum"><span>${k}</span><b>${esc(v)}</b></div>`).join('');
+  } catch (e) {
+    box.innerHTML = head + `<p class="note">${esc(e.message)}</p><button class="btn btn-ghost" type="button">Try again</button>`;
+    $('button', box).onclick = () => tutorSummary(box, id);
+  }
 }

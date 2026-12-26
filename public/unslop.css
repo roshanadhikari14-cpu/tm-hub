@@ -135,6 +135,9 @@ body { background: var(--bg); }
 .th-kv { display: flex; flex-direction: column; font-size: 13px; min-width: 0; }
 .th-kv span { color: var(--ink-3); font-size: 11.5px; }
 .th-kv b { font-weight: 600; overflow-wrap: anywhere; }
+.th-sum { gap: 2px; line-height: 1.5; }
+.th-sum + .th-sum { margin-top: 10px; }
+.th-sum b { font-weight: 500; }
 .th-wins { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
 .th-win, .th-pillar { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; background: #f7f8fc; border-radius: 12px; padding: 10px; }
 .th-win b, .th-pillar > b { font-size: 18px; }

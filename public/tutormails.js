@@ -300,6 +300,58 @@ const tmNow = () => (!tmState.group && tmState.own[tmState.show]) || tmState.tex
 const tmEdited = () => { const s = tmState, now = s.text && tmNow(); return Boolean(now) && ![tmStd(), s.data.standard[tmKey()], s.made].some((t) => t && t.subject === now.subject && t.body === now.body); };
 const tmOptions = () => { const s = tmState, more = (v) => String(v).split('@').length - 1; return [`From ${tmFrom().name}`, s.group ? 'one group mail in BCC' : 'one mail to each tutor', s.data.settings.ccTm ? 'tutor manager in CC' : '', more(s.cc) ? `${more(s.cc)} more in CC` : '', more(s.bcc) ? `${more(s.bcc)} more in BCC` : ''].filter(Boolean).join(', '); };
 
+// mail addresses offered under a CC or BCC box: arrow keys and Enter, or a click; several can be added one after another
+const tmMatches = (q, taken) => {
+  const people = [...tmState.data.contacts, ...(q ? tmState.data.rows.filter((r) => r.email).map((r) => ({ name: r.name, email: r.email, tutor: true })) : [])];
+  const hit = (p) => p.name.toLowerCase().split(/[\s(]+/).some((w) => w.startsWith(q)) || p.name.toLowerCase().includes(q) || p.email.toLowerCase().startsWith(q);
+  return people.filter((p) => !taken.includes(p.email.toLowerCase()) && (!q || hit(p))).slice(0, 8);
+};
+function tmSuggest(input) {
+  const box = document.createElement('div'), list = document.createElement('ul');
+  box.className = 'tmx-sug';
+  list.id = input.id + 'List';
+  list.hidden = true;
+  list.setAttribute('role', 'listbox');
+  input.replaceWith(box);
+  box.append(input, list);
+  for (const [k, v] of [['role', 'combobox'], ['aria-autocomplete', 'list'], ['aria-controls', list.id], ['aria-expanded', 'false']]) input.setAttribute(k, v);
+  let found = [], at = 0;
+  const parts = () => input.value.split(/[,;]/);
+  const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); };
+  const mark = () => {
+    [...list.children].forEach((li, i) => li.setAttribute('aria-selected', i === at));
+    if (list.children[at]) { input.setAttribute('aria-activedescendant', list.children[at].id); list.children[at].scrollIntoView({ block: 'nearest' }); }
+  };
+  const open = () => {
+    const all = parts(), q = all.pop().trim().toLowerCase();
+    found = tmMatches(q, all.map((x) => x.trim().toLowerCase()));
+    if (!found.length || found.some((p) => p.email === q)) return close();
+    at = q ? 0 : -1; // nothing is chosen until something is typed or an arrow is pressed
+    list.innerHTML = found.map((p, i) => `<li role="option" id="${list.id}${i}" data-i="${i}"><b>${esc(p.name)}</b><span>${esc(p.email)}${p.tutor ? ' · tutor' : ''}</span></li>`).join('');
+    list.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    mark();
+  };
+  const take = (p) => {
+    input.value = [...parts().slice(0, -1).map((x) => x.trim()).filter(Boolean), p.email].join(', ') + ', ';
+    input.dispatchEvent(new Event('input'));
+    close();
+    input.focus();
+  };
+  input.addEventListener('input', open);
+  input.addEventListener('focus', open);
+  input.addEventListener('click', () => list.hidden && open());
+  const leave = () => { if (!list.hidden) { close(); tmPreview(); } };
+  input.addEventListener('blur', leave);
+  input.addEventListener('keydown', (e) => {
+    if (list.hidden) { if (e.key === 'ArrowDown') { e.preventDefault(); open(); } return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = e.key === 'ArrowDown' ? (at + 1) % found.length : (at < 1 ? found.length : at) - 1; mark(); }
+    else if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey && parts().pop().trim())) { e.preventDefault(); if (found[at]) take(found[at]); else close(); }
+    else if (e.key === 'Escape') { e.stopPropagation(); leave(); }
+  });
+  list.onmousedown = (e) => { e.preventDefault(); const li = e.target.closest('li'); if (li) take(found[li.dataset.i]); };
+}
+
 function tmDraftCard() {
   const s = tmState, custom = s.type === 'custom', saved = s.data.settings.custom.includes(tmKey());
   if (!s.text) s.text = tmStd();
@@ -311,8 +363,8 @@ function tmDraftCard() {
       ${tones.length ? `<div class="tmx-tone" role="group" aria-label="Style of the mail">${tones.map(([k, l]) => `<button type="button" data-tone="${k}" aria-pressed="${k === s.tone}">${l}</button>`).join('')}</div>` : ''}
       ${s.data.ai ? `<div class="tmx-ask"><label>${custom ? 'Let AI write it' : 'Ask AI for a change'}<input type="text" id="tmAskAi" maxlength="500" placeholder="${custom ? 'Example: meeting on Monday at 2 PM, all must join' : 'Example: ask them to reply by tomorrow'}" value="${esc(s.ask)}" autocomplete="off"></label><button class="btn btn-ghost" id="tmGen" type="button">Write</button></div>` : ''}
       <div class="tmx-copy">
-        <label for="tmCcMore">CC</label><input type="text" inputmode="email" id="tmCcMore" placeholder="Add mail addresses, with commas" value="${esc(s.cc)}" autocomplete="off">
-        <label for="tmBccMore">BCC</label><input type="text" inputmode="email" id="tmBccMore" placeholder="Add mail addresses, with commas" value="${esc(s.bcc)}" autocomplete="off">
+        <label for="tmCcMore">CC</label><input type="text" inputmode="email" id="tmCcMore" placeholder="Type a name or a mail address" value="${esc(s.cc)}" autocomplete="off">
+        <label for="tmBccMore">BCC</label><input type="text" inputmode="email" id="tmBccMore" placeholder="Type a name or a mail address" value="${esc(s.bcc)}" autocomplete="off">
         <label class="toggle"><input type="checkbox" id="tmCc" ${s.data.settings.ccTm ? 'checked' : ''}><span class="sw"></span>Also CC the tutor manager</label>
         <p class="note" id="tmCopyNote" hidden></p>
       </div>
@@ -411,6 +463,8 @@ function tmDraftCard() {
   };
   $('#tmCcMore').oninput = (e) => { s.cc = e.target.value; later(); };
   $('#tmBccMore').oninput = (e) => { s.bcc = e.target.value; later(); };
+  tmSuggest($('#tmCcMore'));
+  tmSuggest($('#tmBccMore'));
   $('#tmCc').onchange = (e) => { s.data.settings.ccTm = e.target.checked; later(); api('/api/tutor-mails/settings', { body: { ccTm: e.target.checked } }).catch((x) => toast(x.message, 'err')); };
   if (!s.group) {
     const to = (id) => { s.show = id; $('#tmShow').value = id; tmFill(); tmPreview(); };
@@ -527,7 +581,7 @@ const tmAskPreview = (id) => api('/api/tutor-mails/preview', { body: tmBody(tmSt
 let tmAsk = 0;
 async function tmPreview() {
   const s = tmState, me = ++tmAsk;
-  if (!$('#tmFrame')) return;
+  if (!$('#tmFrame') || $('.tmx-sug ul:not([hidden])')) return; // a name is still being typed: the preview follows when the list closes
   if (!s.show) { $('#tmFrame').srcdoc = ''; $('#tmTo2').textContent = ''; return; }
   try {
     const m = await tmAskPreview(s.show);

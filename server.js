@@ -20,6 +20,7 @@ const TutorLeaves = require('./lib/tutorLeaves');
 const TutorHealth = require('./lib/tutorHealth');
 const TutorMails = require('./lib/tutorMails');
 const Gemini = require('./lib/gemini');
+const AiText = require('./lib/aiText');
 const DiskCache = require('./lib/diskCache');
 const ManualPtm = require('./lib/manualPtm');
 const TeamTasks = require('./lib/teamTasks');
@@ -792,6 +793,15 @@ app.get('/api/ptm', async (req, res) => {
     team: tms.map((t) => t.name).filter((n) => req.role !== 'tm' || n === req.myTm),
     meetings: ManualPtm.overlay(data.data, from, to).map((m) => ({ ...m, tm: tmOf(m.host), remark: remarks[m.id] || null, reports: (repIdx[String(m.studentId)] || []).map((r) => ({ id: r.id, month: r.month, at: r.at })) })).filter((m) => req.role !== 'tm' || m.tm === req.myTm),
   });
+});
+// Rough notes made into a clean remark by Gemini. It only comes back to the box: the TM reads it and saves it.
+app.post('/api/ptm-remark/polish', async (req, res) => {
+  if (req.role !== 'owner' && req.role !== 'tm') return res.status(403).json({ error: 'Not allowed.' });
+  try {
+    res.json({ text: await AiText.polish(req.body && req.body.text) });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
 });
 // A TM writes remarks on their own PTMs after the meeting; the owner can write on any.
 app.post('/api/ptm-remark', (req, res) => {
@@ -1925,6 +1935,31 @@ app.get('/api/tutor-health', async (req, res) => {
     res.status(502).json({ error: `Could not load tutor health from Lighthouse: ${e.message}` });
   }
 });
+// Three lines from this tutor's reviews, written by Gemini and kept until a review or remark changes. The main team only.
+const SUMMARIES = () => path.join(dataDir(), 'tutor-summaries.json');
+const summaryRuns = new Map();
+app.get('/api/tutor-health/:id/summary', async (req, res) => {
+  if (!healthGate(req, res)) return;
+  const id = String(req.params.id || '');
+  if (!/^\d{1,9}$/.test(id)) return res.status(400).json({ error: 'Bad tutor id.' });
+  if (teamId() !== MAIN || !Gemini.key()) return res.json({ summary: null });
+  try {
+    const d = await TutorHealth.detail(id);
+    if (!healthMine(req)(d)) return res.status(403).json({ error: 'This tutor is not in your team.' });
+    const text = AiText.material(d);
+    if (!text) return res.json({ summary: null });
+    const key = AiText.keyOf(text);
+    const hit = readJson(SUMMARIES(), {})[id];
+    if (hit && hit.key === key) return res.json({ summary: hit.summary });
+    const run = id + key;
+    if (!summaryRuns.has(run)) summaryRuns.set(run, AiText.summary(text).finally(() => summaryRuns.delete(run)));
+    const summary = await summaryRuns.get(run);
+    writeJson(SUMMARIES(), { ...readJson(SUMMARIES(), {}), [id]: { key, at: new Date().toISOString(), summary } });
+    res.json({ summary });
+  } catch (e) {
+    res.status(502).json({ error: e.message });
+  }
+});
 app.get('/api/tutor-health/:id', async (req, res) => {
   if (!healthGate(req, res)) return;
   const id = String(req.params.id || '');
@@ -1961,7 +1996,7 @@ app.get('/api/tutor-mails', (req, res) => {
     const r = tmailRange(req.query);
     const { saved, rows } = tmailRows(r);
     const { sent, ...set } = TutorMails.settings();
-    res.json({ ...r, today: istNow().date, at: saved.at, savedFrom: saved.from, rows, settings: set, standard: TutorMails.STANDARD, fields: Object.fromEntries(Object.keys(TutorMails.STANDARD).map((k) => [k, TutorMails.fieldsFor(k)])), sent: sent.slice(0, 500), senders: tmailSenders(), ai: Boolean(Gemini.key()) });
+    res.json({ ...r, today: istNow().date, at: saved.at, savedFrom: saved.from, rows, settings: set, contacts: TutorMails.contacts(team()), standard: TutorMails.STANDARD, fields: Object.fromEntries(Object.keys(TutorMails.STANDARD).map((k) => [k, TutorMails.fieldsFor(k)])), sent: sent.slice(0, 500), senders: tmailSenders(), ai: Boolean(Gemini.key()) });
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
