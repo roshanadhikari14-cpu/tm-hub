@@ -2642,7 +2642,7 @@ app.post('/api/cron/mail-sample', express.text({ type: 'text/plain', limit: '4kb
         await sendCc({ to: tm.email, subject: SAMPLE_SUBJECT, html });
       }
       const day = istNow().date;
-      res.json({ sent: G.tidyState(), samples: MailTrack.rows(day, day).rows.filter((r) => r.subject === SAMPLE_SUBJECT).map(({ name, at, ok, error, first, last, n, click }) => ({ name, at, ok, error, first, last, n, click })) });
+      res.json({ sent: { ...G.tidyState(), steps: readJson(SENT_STEPS, []) }, samples: MailTrack.rows(day, day).rows.filter((r) => r.subject === SAMPLE_SUBJECT).map(({ name, at, ok, error, first, last, n, click }) => ({ name, at, ok, error, first, last, n, click })) });
     } catch (e) {
       res.status(502).json({ error: mailErr(e) });
     }
@@ -2786,12 +2786,28 @@ app.get('/auth/mailbox', (req, res) => startGoogle(req, res, 'tm'));
 // Connect the mailbox the hub sends from (also asks for permission to send).
 app.get('/auth/google', (req, res) => startGoogle(req, res, 'send'));
 // the Mail tracker page: the same mailbox, plus permission to swap its Sent copies (lib/google.js, tidySent)
-app.get('/auth/mail-tracker', (req, res) => (tutorMailsOK(req) ? startGoogle(req, res, 'sent') : res.redirect('/')));
+app.get('/auth/mail-tracker', (req, res) => {
+  if (!tutorMailsOK(req)) return res.redirect('/');
+  sentStep('asked Google');
+  startGoogle(req, res, 'sent');
+});
+// how far the last try at that permission came (never a code or a token), so a failed one can be explained
+const SENT_STEPS = path.join(DATA, 'sent-permission.json');
+function sentStep(step) {
+  try {
+    const old = readJson(SENT_STEPS, []);
+    fs.writeFileSync(SENT_STEPS, JSON.stringify([...(Array.isArray(old) ? old : []), { at: new Date().toISOString(), step: String(step).slice(0, 200) }].slice(-12)));
+  } catch (e) {
+    console.log('[sent permission] ' + e.message);
+  }
+}
 app.get('/auth/logout', (req, res) => {
   auth.signOut(req, res);
   res.redirect('/');
 });
 app.get('/auth/google/callback', async (req, res) => {
+  const forSent = (auth.verify(String(req.query.state || '')) || {}).m === 'sent';
+  if (forSent) sentStep(req.query.error ? 'Google said: ' + req.query.error : 'back from Google');
   if (req.query.error) return res.status(400).send(page(false, req.query.error === 'access_denied' ? 'Sign-in was cancelled.' : `Google said: ${req.query.error}`, '/'));
   try {
     const who = await G.finish(String(req.query.code || ''), String(req.query.state || ''), redirectUri(req), auth.cookies(req).tmhub_oauth);
@@ -2813,9 +2829,11 @@ app.get('/auth/google/callback', async (req, res) => {
     if (!who.canSend) throw new Error('Permission to send email was not ticked on the Google screen. Try again and allow it.');
     if (!who.refreshToken) throw new Error('Google did not return a long-term connection. Try again.');
     G.saveSender(who.email, who.name, who.refreshToken, who.canTidy);
+    if (forSent) sentStep(who.canTidy ? 'saved, permission given' : 'saved, but the new permission was not ticked');
     if (who.mode === 'sent' && !who.canTidy) return res.send(page(false, `Connected ${who.email}, but the new Gmail permission was not ticked, so opening your Sent folder can still count. Try again from the Mail tracker page and tick it.`, '/#/mailtracker'));
     res.send(page(true, who.canTidy ? `Connected ${who.email}. From the next mail, your Sent folder no longer counts as an open.` : `Connected ${who.email}. The hub will send mail from this address.`, who.mode === 'sent' ? '/#/mailtracker' : undefined));
   } catch (e) {
+    if (forSent) sentStep('stopped: ' + e.message);
     res.status(400).send(page(false, e.message, '/'));
   }
 });
