@@ -2985,7 +2985,7 @@ async function settings() {
     ${window.Xmas && window.Xmas.season ? `<div class="card rise" style="margin-bottom:18px"><div class="toolbar"><div><h3>🎄 Christmas theme</h3><div class="sub">Snowfall, twinkling lights, a tree, Santa’s sleigh and a sparkle on every click. Saved for this browser only; ends by itself after 6 Jan.</div></div>
       <label class="toggle"><input type="checkbox" id="xmasOn" ${window.Xmas.isOn() ? 'checked' : ''}><span class="sw"></span>Christmas theme</label></div></div>` : ''}
     <div class="card rise" style="margin-bottom:18px"><h3>🎙 My voice for hover read-outs</h3><div id="packBox" class="note">${loader({ small: true })}</div></div>
-    <div class="card rise" style="margin-bottom:18px"><div class="toolbar"><div><h3>🔊 Speak on hover</h3><div class="sub">Rest the pointer on a TM’s card, photo or row and the site reads out their name and today’s numbers. If a TM has recorded a greeting in their own voice, that plays first.</div></div>
+    <div class="card rise" style="margin-bottom:18px"><div class="toolbar"><div><h3>🔊 Speak on hover</h3><div class="sub">Rest the pointer on a TM’s card, photo or row and the site reads out their name, today’s numbers and the work with the most pending, in your voice. If a TM has recorded a greeting in their own voice, that plays first.</div></div>
       <label class="toggle"><input type="checkbox" id="voiceOn" ${voiceOn() ? 'checked' : ''}><span class="sw"></span>Speak on hover</label></div>
       <div class="voice-list" id="voiceList"></div><p class="note" style="margin-top:10px">Each TM records their own greeting: they sign in, open their profile and press “Record my greeting”. Nobody else can record it for them. This switch is saved for this browser only. Sound starts after your first click on the page (browsers block it before that).</p></div>
     ${st.owner ? `<div class="card rise" id="maskCard" style="margin-bottom:18px"><h3>📱 Parent phone numbers</h3><div class="sub" style="margin-bottom:12px">When on, only the first and last 3 digits are shown (for example 900••••345), on every page and in the CSV download. Handy while sharing your screen.</div><label class="toggle"><input type="checkbox" id="maskOn" ${st.config && st.config.maskPhones ? 'checked' : ''}><span class="sw"></span>${st.config && st.config.maskPhones ? 'On: numbers are hidden' : 'Off: full numbers are shown'}</label></div>` : ''}
@@ -3214,7 +3214,9 @@ document.addEventListener('change', (e) => {
   try {
     localStorage.setItem('tmhub.voice', e.target.checked ? 'on' : 'off');
   } catch {}
-  if (!e.target.checked) hush();
+  hush();
+  // hear it at once: the first TM's read-out
+  if (e.target.checked && S.data && S.data.rows[0]) speakTm(S.data.rows[0].name);
   toast(e.target.checked ? 'Speak on hover is on' : 'Speak on hover is off', 'ok');
 });
 const voice = { timer: null, last: '', at: 0, clip: null, run: 0, src: null };
@@ -3228,14 +3230,6 @@ function hush() {
   if (window.speechSynthesis) speechSynthesis.cancel();
   if (voice.clip) voice.clip.pause();
   voice.clip = null;
-}
-function tmLine(r) {
-  const T = r.tasks;
-  const list = S.tasks.filter((t) => t.kind !== 'talk');
-  const pending = list.reduce((n, t) => n + (T[t.key].pending || 0), 0);
-  const done = list.reduce((n, t) => n + ((t.kind === 'list' ? T[t.key].closed : T[t.key].done) || 0), 0);
-  const s = (n) => (n === 1 ? '' : 's');
-  return `${r.first}. ${pending} task${s(pending)} pending. ${done} task${s(done)} completed.`;
 }
 function sayText(text) {
   if (!window.speechSynthesis) return;
@@ -3256,18 +3250,30 @@ async function packKeys(force) {
     ]).then(([shipped, mine]) => ({ ...Object.fromEntries(Object.keys(shipped).map((k) => [k, 's1'])), ...mine }));
   return packCache;
 }
+// 0 to 50 have a clip each; above that a number is put together ("sixty" "four", "one" "hundred" "twelve")
+function numberParts(n) {
+  if (n >= 1000) return [{ key: '', text: String(n) }];
+  if (n >= 100) return [...numberParts(Math.floor(n / 100)), { key: 'hundred', text: 'hundred' }, ...(n % 100 ? numberParts(n % 100) : [])];
+  if (n > 50 && n % 10) return [...numberParts(n - (n % 10)), ...numberParts(n % 10)];
+  return [{ key: 'n-' + n, text: String(n) }];
+}
+// what a TM's read-out says: name, tasks pending and completed, then the two kinds of work with the most pending
+const WORK_SAY = { onboarding: 'onboarding', negfb: 'negative feedback', concerns: 'concerns', nc15: 'parent calls', ic2: 'improvement classes', eval: 'evaluation classes', chapters: 'chapter planning', approvals: 'approvals' };
 function lineParts(r) {
   const T = r.tasks;
-  const list = S.tasks.filter((t) => t.kind !== 'talk');
-  const pending = list.reduce((n, t) => n + (T[t.key].pending || 0), 0);
+  const list = S.tasks.filter((t) => t.kind !== 'talk' && T[t.key]);
+  const left = (t) => T[t.key].pending || 0;
+  const pending = list.reduce((n, t) => n + left(t), 0);
   const done = list.reduce((n, t) => n + ((t.kind === 'list' ? T[t.key].closed : T[t.key].done) || 0), 0);
   const one = (n, word) => ({ key: n === 1 ? 'task-' + word : 'tasks-' + word, text: `${n === 1 ? 'task' : 'tasks'} ${word}` });
+  const most = list.filter((t) => left(t) && WORK_SAY[t.key]).sort((a, b) => left(b) - left(a)).slice(0, 2).map((t) => ({ key: 'k-' + t.key, text: WORK_SAY[t.key] }));
   return [
     { key: 'name-' + slugOf(r.first), text: r.first },
-    { key: 'n-' + pending, text: String(pending) },
+    ...numberParts(pending),
     one(pending, 'pending'),
-    { key: 'n-' + done, text: String(done) },
+    ...numberParts(done),
     one(done, 'completed'),
+    ...(most.length ? [{ key: 'focus-on', text: 'please work on' }, most[0], ...(most[1] ? [{ key: 'and', text: 'and' }, most[1]] : [])] : pending ? [] : [{ key: 'all-clear', text: 'all clear' }]),
   ];
 }
 let audioCtx = null;
@@ -3456,16 +3462,18 @@ async function speakTm(name) {
   const r = S.data && S.data.rows.find((x) => x.name === name);
   if (!r) return;
   hush();
-  const pack = await packKeys();
+  const run = voice.run;
+  const [pack, all] = await Promise.all([packKeys(), voices()]);
+  if (voice.run !== run) return; // the pointer moved on while the clips were looked up
   const parts = lineParts(r);
-  if (parts.some((p) => pack[p.key])) return playParts(parts, pack);
-  const text = tmLine(r);
-  const v = (await voices())[name];
-  if (!v || !v.has) return sayText(text);
+  const read = (list) => (list.some((p) => pack[p.key]) ? playParts(list, pack) : sayText(list.map((p) => p.text).join(' ') + '.'));
+  const v = all[name];
+  if (!v || !v.has) return read(parts);
+  // the TM's own greeting first, then the numbers
   const clip = new Audio(voiceUrl(name, v.v));
   voice.clip = clip;
-  clip.onended = () => voice.clip === clip && sayText(text);
-  clip.onerror = () => voice.clip === clip && sayText(text);
+  clip.onended = () => voice.clip === clip && read(parts.slice(1));
+  clip.onerror = () => voice.clip === clip && read(parts);
   clip.play().catch(() => {});
 }
 
