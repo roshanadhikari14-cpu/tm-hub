@@ -2618,6 +2618,32 @@ app.get('/api/mail-tracker', (req, res) => {
   res.json({ today, from, to, ...MailTrack.rows(from, to, { log: MailLog.load(), runs: loadConfig().log || [], tutors: TutorMails.settings().sent || [] }) });
 });
 
+// From the owner's PC only (its private key): one fixed sample mail to a TM of this team, and how the samples are doing.
+const SAMPLE_SUBJECT = 'Test mail from the Lighthouse hub';
+app.post('/api/cron/mail-sample', express.text({ type: 'text/plain', limit: '4kb' }), async (req, res) => {
+  let b = {};
+  try {
+    b = JSON.parse(req.body);
+    if (!b.key || keyHash(b.key) !== JSON.parse(fs.readFileSync(RENEWAL_KEY_FILE, 'utf8')).hash) throw new Error('key');
+  } catch {
+    return res.status(403).json({ error: 'Wrong key.' });
+  }
+  await inTeam(MAIN, async () => {
+    try {
+      if (b.to) {
+        const tm = team().find((t) => t.name === b.to);
+        if (!tm) return res.status(404).json({ error: 'No such TM.' });
+        const html = `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#111a2e;line-height:1.6"><p>Hi ${escHtml(tm.name.split(' ')[0])},</p><p>This is a test mail from the Lighthouse hub, to check that its mails are working properly.</p><p>Please open the hub once from here: <a href="${escHtml(APP_URL())}/#/dashboard">Open Lighthouse</a>.</p><p>Nothing else is needed.</p><p>${escHtml(sender().name)}<br>${escHtml(sender().title)}</p></div>`;
+        await sendCc({ to: tm.email, subject: SAMPLE_SUBJECT, html });
+      }
+      const day = istNow().date;
+      res.json({ samples: MailTrack.rows(day, day).rows.filter((r) => r.subject === SAMPLE_SUBJECT).map(({ name, at, ok, error, first, last, n, click }) => ({ name, at, ok, error, first, last, n, click })) });
+    } catch (e) {
+      res.status(502).json({ error: mailErr(e) });
+    }
+  });
+});
+
 app.get('/api/mail-log', (req, res) => res.json({ mails: MailLog.load().slice(0, 40) }));
 
 app.post('/api/config', (req, res) => {
