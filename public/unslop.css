@@ -172,6 +172,28 @@ body { background: var(--bg); }
 .sidebar::-webkit-scrollbar { display: none; }
 .nav .nav-group { margin-top: 10px; }
 .side-status { flex-shrink: 0; }
+/* computers: "Switch team" and "Last refresh at" stay at the foot of every screen. The links sit closer together on a
+   shorter window, and only when even that is not enough do the links (not the foot) scroll. */
+@media (min-width: 821px) {
+  .sidebar { overflow: hidden; padding-bottom: 14px; gap: 10px; }
+  .sidebar > * { flex-shrink: 0; }
+  .sidebar > .nav { flex: 1 1 0; min-height: 0; margin: 0 -16px; padding: 0 16px; overflow-y: auto; scrollbar-width: none; }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav a, .nav .nav-group { flex-shrink: 0; }
+  .nav a { padding-block: clamp(4px, calc((100vh - 690px) / 30), 10px); }
+  .nav-ind { left: 0; }
+  .side-switch { margin: 0; padding: 8px 14px; font-size: 13.5px; }
+  .mb-link { margin: 0 14px; }
+  .mb-link:empty { display: none; }
+  .side-status { flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: space-between; padding: 9px 14px; margin-top: 0; }
+  .side-status small { text-transform: none; letter-spacing: 0; font-size: 12px; }
+  .side-status small.err { width: 100%; }
+}
+@media (min-width: 821px) and (max-height: 820px) {
+  .nav { margin-top: 0; }
+  .nav .nav-group { margin-top: 5px; margin-bottom: 2px; }
+}
+@media (max-width: 820px) { .side-switch { flex: 0 0 auto; margin: 0 4px; padding: 6px 10px; font-size: 11px; white-space: nowrap; } }
 
 /* page toolbars, the same order everywhere: search first, then filters and period, then actions on the right.
    One height for every control; search keeps a sensible width so the actions stay on the right edge. */
