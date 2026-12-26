@@ -86,7 +86,11 @@ test('upload, analyse and open a report; a TM never sees another TM’s student'
   const [job] = (await (await call('GET', '/api/papers', null, tmA)).json()).jobs;
   assert.deepStrictEqual([job.status, job.report.score, job.report.name], ['ready', 9, 'Corrected.pdf']);
   assert.equal(mails.length, 1);
-  assert.equal(fs.existsSync(path.join(DATA, 'papers', id, 'r-0')), false); // the old copy is removed
+  assert.equal(fs.existsSync(path.join(DATA, 'papers', id, 'r-0')), false);
+  // mailed once more, with points for the parent
+  assert.equal((await pc({ action: 'remail', id, parent: ['One', 'Two', 'Three', 'Four', 'Five'] })).status, 200);
+  assert.deepStrictEqual(mails.slice(1), [[id, 'ready', fixed.toString()]]);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(DATA, 'paper-jobs.json'), 'utf8')).find((j) => j.id === id).report.parent, ['One', 'Two', 'Three', 'Four']); // the old copy is removed
   assert.equal((await call('DELETE', `/api/papers/${id}`, null, tmA)).status, 200);
   assert.equal(fs.existsSync(path.join(DATA, 'papers', id, 'r1-0')), false);
   assert.deepStrictEqual((await (await call('GET', '/api/papers')).json()).jobs, []);

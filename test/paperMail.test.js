@@ -19,6 +19,11 @@ test('marks to verify are in the mail, and only when there are some', () => {
   assert.match(m.html, /Please verify the marks before sharing/);
   assert.match(m.html, /<li>Q4: 0 &lt;or&gt; 1\.5<\/li>/);
 });
+test('points for the parent come under the marks to verify, and only when there are some', () => {
+  assert.doesNotMatch(Mail.build(job, Buffer.from('%PDF x'), opts).html, /discuss with the parent/);
+  const m = Mail.build({ ...job, report: { ...job.report, verify: ['Q4'], parent: ['Focus: <sums>'] } }, Buffer.from('%PDF x'), opts);
+  assert.match(m.html, /verify the marks[\s\S]*Points to discuss with the parent[\s\S]*<li>Focus: &lt;sums&gt;<\/li>/);
+});
 test('without a known TM it goes to the STM only; a very large report is linked, not attached', () => {
   const m = Mail.build({ ...job, tm: 'Someone else' }, Buffer.alloc(Mail.ATTACH_MAX + 1), opts);
   assert.deepStrictEqual([m.to, m.cc, m.attachments], ['stm@example.com', [], []]);
