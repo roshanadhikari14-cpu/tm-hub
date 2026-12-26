@@ -2,6 +2,7 @@
 // Mon-Sat, renewals at 10:20, 16:20 and 19:20 IST and the tutor list once at 17:00 (or later if Chrome was closed then),
 // and everything on "Run now". Tutor check-ins and leaves do not need this: the hub reads them from Lighthouse itself.
 importScripts('config.js'); // self.TMHUB_KEY, written by build.js from tools/vantage/.key (never committed)
+chrome.storage.local.set({ bg: chrome.runtime.getManifest().version }); // tells the popup which code is really running
 
 const JOBS = [
   { name: 'Renewals', url: 'https://vantage.uprio.com/dashboards/renewals-engagement', file: 'scrape.js', slots: ['10:20', '16:20', '19:20'] },

@@ -10,7 +10,7 @@ function start(iso, answer) {
   const on = { addListener() {} };
   const chrome = {
     alarms: { create() {}, onAlarm: on },
-    runtime: { onInstalled: on, onStartup: on, onMessage: on },
+    runtime: { getManifest: () => ({ version: '9' }), onInstalled: on, onStartup: on, onMessage: on },
     storage: { local: { get: async (k) => structuredClone({ [k]: w.store[k] }), set: async (o) => void Object.assign(w.store, structuredClone(o)) } },
     windows: { create: async () => ({ id: 1 }), remove: async () => {} },
     tabs: { create: async (o) => ((w.url = o.url), { id: 1 }), get: async () => ({ status: 'complete', url: w.url }), reload: async () => void w.reloads++, remove: async () => {} },
@@ -66,4 +66,23 @@ test('nothing runs on a Sunday', async () => {
   const w = start('2026-12-27T12:00:00+05:30', () => 'SENT');
   await w.api.tick();
   assert.equal(w.runs, 0);
+});
+
+test('the popup reloads the extension when older code is running, but not over and over', async () => {
+  const popup = fs.readFileSync(path.join(__dirname, '../tools/autorefresh/popup.js'), 'utf8');
+  const open = async (store) => {
+    let reloads = 0;
+    const el = {};
+    const chrome = {
+      runtime: { reload: () => reloads++ },
+      storage: { local: { get: async (k) => Object.fromEntries([k].flat().filter((x) => x in store).map((x) => [x, store[x]])), set: async (o) => void Object.assign(store, o) } },
+    };
+    new Function('chrome', 'document', 'fetch', popup)(chrome, { getElementById: () => el }, async () => ({ json: async () => ({ version: '1.3' }) }));
+    await new Promise((r) => setTimeout(r, 20));
+    return reloads;
+  };
+  const old = {};
+  assert.equal(await open(old), 1);
+  assert.equal(await open(old), 0);
+  assert.equal(await open({ bg: '1.3' }), 0);
 });
