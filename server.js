@@ -617,6 +617,7 @@ const status = (req) => {
     version: VERSION,
     owner: req ? isOwner(req) : true,
     tutorMails: req ? tutorMailsOK(req) : false,
+    papers: req ? papersOK(req) : false,
     hubName: teamCfg().id === MAIN ? process.env.HUB_NAME || teamCfg().name : teamCfg().name,
     team: teamId(),
     fedByChrome: fedByChrome(),
@@ -1263,8 +1264,17 @@ app.get('/api/reports/file/:id', async (req, res) => {
 });
 
 // Paper Analysis: uploads from the TMs, reports made on the owner's PC (lib/paperRoutes.js)
+// Who has the Paper Analysis tab: the main team (its owners and TMs), another team's senior TM but not that team's TMs,
+// and the approved people named in teams.json ("papers").
+const papersOK = (req) =>
+  req.role === 'owner' ||
+  (req.role === 'tm' && teamId() === MAIN) ||
+  (req.role === 'viewer' && (teamCfg().papers || []).some((e) => String(e).toLowerCase() === String(req.user || '').toLowerCase()));
 const PaperMail = require('./lib/paperMail');
 require('./lib/paperRoutes')(app, {
+  allowed: papersOK,
+  teams: () => TEAMS().map((t) => t.id),
+  mailsOff: () => teamPaused(),
   studentAllowed,
   findStudent: (id) => {
     const A = loadLatest() || {};

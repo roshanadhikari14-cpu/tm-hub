@@ -1,5 +1,5 @@
 [
-  { "id": "main", "name": "Roshan's team", "stm": "Roshan Adhikari" },
+  { "id": "main", "name": "Roshan's team", "stm": "Roshan Adhikari", "papers": ["shriya.r@uprio.com"] },
   {
     "id": "dibya",
     "paused": true,

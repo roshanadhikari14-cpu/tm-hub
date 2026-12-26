@@ -178,6 +178,7 @@ function paPaint() {
 async function paLoad() {
   const j = await api('/api/papers');
   paState.jobs = j.jobs;
+  if (j.mails === false && $('#paMailed')) $('#paMailed').textContent = 'It then appears in the list below, ready to open or download';
   paPaint();
   clearTimeout(paTimer);
   if (j.jobs.some((x) => x.status === 'waiting' || x.status === 'working')) paTimer = setTimeout(() => paOpen() && paLoad().catch(() => {}), document.hidden ? 180000 : 60000);
@@ -202,7 +203,7 @@ async function papersPage() {
     <label>Test<input id="paTest" maxlength="80" placeholder="e.g. Unit Test III"></label>
   </div>
   <div class="pa-drops">${paDrop('qp', '1. Question paper', 'One PDF, or photos in page order')}${paDrop('ans', '2. Answer sheet', 'The checked sheet: one PDF, or photos in page order')}</div>
-  <div class="pa-go"><button class="btn btn-primary" id="paGo">Analyse</button><p class="note">The report is made on the office PC after you upload, usually within the same working day (Monday to Saturday). It is then mailed to ${member ? 'you, with Roshan in CC' : 'the TM and STM'}, and the question paper and answer sheet are deleted. Please read a report before sharing it with a parent.</p></div>
+  <div class="pa-go"><button class="btn btn-primary" id="paGo">Analyse</button><p class="note">The report is made on the office PC after you upload, usually within the same working day (Monday to Saturday). <span id="paMailed">It is then mailed to ${member ? 'you, with Roshan in CC' : 'the TM and STM'}</span>, and the question paper and answer sheet are deleted. Please read a report before sharing it with a parent.</p></div>
 </div>
 <div class="toolbar"><div class="search"><input id="paQ" placeholder="Search reports by student or test…" autocomplete="off"></div></div>
 <div class="card" style="padding:0"><div class="table-wrap"><table class="tbl"><thead><tr><th>Student</th><th>Test</th>${owner ? '<th>TM</th>' : ''}<th>Uploaded</th><th>Status</th><th></th></tr></thead><tbody id="paBody"><tr><td colspan="6" class="pa-empty"><span class="pa-spin big"></span>Loading reports…</td></tr></tbody></table></div></div>`;

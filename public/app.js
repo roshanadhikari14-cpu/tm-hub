@@ -459,6 +459,7 @@ const ROLE_ROUTES = { tm: ['dashboard', 'tm', 'tasks', 'tracker', 'ptm', 'studen
 function roleOK(name) {
   const role = S.status && S.status.role;
   if (name === 'tutormails') return !S.status || !!S.status.tutorMails; // one person's page, not every owner's
+  if (name === 'papers' && S.status && S.status.papers === false) return false; // only the people it was opened for
   return !role || role === 'owner' || (ROLE_ROUTES[role] || []).includes(name);
 }
 // "Connect my mailbox" link in the sidebar (TMs; the owner already has the hub mailbox)
