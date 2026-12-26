@@ -39,3 +39,7 @@
 }
 .mk-me { display: block; margin-top: 4px; padding: 2px 0; border: 0; background: none; font: inherit; font-size: 12.5px; color: var(--teal); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .mk-me:disabled { opacity: 0.5; cursor: default; }
+
+.mk-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-bottom: 16px; }
+.mk-ask > div { flex: 1 1 320px; }
+.mk-ask p { margin: 4px 0 0; color: var(--ink-2); font-size: 13.5px; line-height: 1.55; }

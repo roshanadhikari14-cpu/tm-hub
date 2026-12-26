@@ -54,6 +54,7 @@ function mkDraw() {
       <div class="mk-seg" role="group" aria-label="Period">${MK_SPANS.map(([k, t]) => `<button type="button" data-mk-span="${k}" aria-pressed="${mk.span === k}">${t}</button>`).join('')}</div>
       <div class="mk-seg" role="group" aria-label="Sent to">${[['', 'Everyone'], ['tm', 'TMs'], ['tutor', 'Tutors']].map(([k, t]) => `<button type="button" data-mk-who="${k}" aria-pressed="${mk.who === k}">${t}</button>`).join('')}</div>
     </div>
+    ${mk.data.canConnect && !mk.data.sentSafe ? `<div class="card mk-ask"><div><b>Your Sent folder still counts</b><p>If you open someone’s copy from Sent, it shows as “Opened”. Allow one more Gmail permission and the hub will keep a copy without the marker in Sent and move the marked one to Trash.</p></div><a class="btn btn-primary" href="/auth/mail-tracker">Allow in Google</a></div>` : ''}
     <div class="mk-figs" id="mkFigs"></div>
     <p class="note mk-since">${since ? `Tracking started on ${esc(fmtTime(since))}. Mails sent before that are listed as “Not tracked”.` : 'Tracking starts with the next mail the hub sends. The mails below went out before that, so nobody can tell whether they were opened.'}</p>
     <div class="card mk-card">
@@ -69,7 +70,7 @@ function mkDraw() {
       <li><b>Opened</b> means the mail was displayed with its pictures. It does not prove it was read to the end.</li>
       <li><b>Not opened</b> can be wrong when pictures are switched off, or when only the notification was read.</li>
       <li><b>Link clicked</b> is the surest sign: a hub link in the mail was used.</li>
-      <li>Your own copy never counts. Opening someone’s copy from your Sent folder does count: press “That was me” to undo it.</li>
+      <li>Your own copy never counts. ${mk.data.sentSafe ? 'Your Sent folder does not count either; only the marked copy in Trash does.' : 'Opening someone’s copy from your Sent folder does count: press “That was me” to undo it.'}</li>
       <li>Only mails sent by the hub are tracked, not the ones you write in Gmail. Parents are never tracked.</li></ul></details>`;
   $('#mkQ').oninput = (e) => { mk.q = e.target.value; mk.shown = 60; mkPaint(); };
   $('#mkPerson').onchange = (e) => { mk.person = e.target.value; mkPaint(); };

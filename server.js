@@ -2620,7 +2620,7 @@ app.get('/api/mail-tracker', (req, res) => {
   const day = (v, or) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : or);
   const to = day(req.query.to, today);
   const from = day(req.query.from, MailTrack.dayOf(Date.now() - 6 * 86400000));
-  res.json({ today, from, to, ...MailTrack.rows(from, to, { log: MailLog.load(), runs: loadConfig().log || [], tutors: TutorMails.settings().sent || [] }) });
+  res.json({ today, from, to, sentSafe: Boolean((G.account() || {}).tidy), canConnect: Boolean(GATED && G.account()), ...MailTrack.rows(from, to, { log: MailLog.load(), runs: loadConfig().log || [], tutors: TutorMails.settings().sent || [] }) });
 });
 
 // From the owner's PC only (its private key): one fixed sample mail to a TM of this team, and how the samples are doing.
@@ -2785,6 +2785,8 @@ app.get('/auth/login', (req, res) => startGoogle(req, res, 'login'));
 app.get('/auth/mailbox', (req, res) => startGoogle(req, res, 'tm'));
 // Connect the mailbox the hub sends from (also asks for permission to send).
 app.get('/auth/google', (req, res) => startGoogle(req, res, 'send'));
+// the Mail tracker page: the same mailbox, plus permission to swap its Sent copies (lib/google.js, tidySent)
+app.get('/auth/mail-tracker', (req, res) => (tutorMailsOK(req) ? startGoogle(req, res, 'sent') : res.redirect('/')));
 app.get('/auth/logout', (req, res) => {
   auth.signOut(req, res);
   res.redirect('/');
@@ -2806,12 +2808,13 @@ app.get('/auth/google/callback', async (req, res) => {
       G.saveTm(who.email, who.name, who.refreshToken);
       return res.send(page(true, `Connected ${who.email}. Mails can now be sent from your own address when a rule asks for it. You can disconnect any time from the sidebar.`));
     }
-    if (who.mode !== 'send') return res.redirect('/');
+    if (who.mode !== 'send' && who.mode !== 'sent') return res.redirect('/');
     if (GATED && who.email !== ownerEmail()) throw new Error(`Only ${ownerEmail() || 'the owner'} can connect the mailbox. You signed in as ${who.email}.`);
     if (!who.canSend) throw new Error('Permission to send email was not ticked on the Google screen. Try again and allow it.');
     if (!who.refreshToken) throw new Error('Google did not return a long-term connection. Try again.');
-    G.saveSender(who.email, who.name, who.refreshToken);
-    res.send(page(true, `Connected ${who.email}. The hub will send mail from this address.`));
+    G.saveSender(who.email, who.name, who.refreshToken, who.canTidy);
+    if (who.mode === 'sent' && !who.canTidy) return res.send(page(false, `Connected ${who.email}, but the new Gmail permission was not ticked, so opening your Sent folder can still count. Try again from the Mail tracker page and tick it.`, '/#/mailtracker'));
+    res.send(page(true, who.canTidy ? `Connected ${who.email}. From the next mail, your Sent folder no longer counts as an open.` : `Connected ${who.email}. The hub will send mail from this address.`, who.mode === 'sent' ? '/#/mailtracker' : undefined));
   } catch (e) {
     res.status(400).send(page(false, e.message, '/'));
   }
