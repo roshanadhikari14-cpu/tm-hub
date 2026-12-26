@@ -137,3 +137,9 @@ test('CC and BCC take plain addresses and what Gmail copies', () => {
   assert.deepEqual(addresses('', 'CC'), []);
   assert.throws(() => addresses('Asha Rao, a@uprio.com', 'CC'), /CC: asha, rao is not a mail address/);
 });
+
+test('a line the AI made with an unknown field is left out', () => {
+  const { onlyFields } = require('../lib/tutorMails');
+  assert.deepEqual(onlyFields(['Dear {name},', 'Meeting link: {link}', 'Monday at 2 PM'], ['name', 'tm']), ['Dear {name},', 'Monday at 2 PM']);
+  assert.deepEqual(onlyFields(undefined, []), []);
+});

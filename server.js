@@ -2078,14 +2078,17 @@ app.post('/api/tutor-mails/generate', async (req, res) => {
     if (!ask && custom) throw new Error('Write what the mail should say, then generate.');
     if (!ask) return res.json(ready);
     if (!Gemini.key()) throw new Error('Writing from an instruction needs a Gemini key on this server. Clear the instruction to use a ready draft.');
-    const fields = TutorMails.fieldsFor(key);
+    // {cutoff} is the daily check-in time: offered for a custom mail only when the instruction is about check-in, or it
+    // ends up in place of a meeting's time
+    const fields = TutorMails.fieldsFor(key).filter((f) => f !== 'cutoff' || !custom || /check|log.?in/i.test(ask));
     const { data } = await Gemini.askJson({
-      system: `You write short, clear work mails from a senior tutor manager to tutors, in plain Indian English. Answer JSON {"subject","paragraphs"}: the greeting is the first paragraph, each paragraph is its own string, and each list item is its own string starting with "- ". **bold** is allowed. No sign-off: it is added after. Use these fields in curly braces for facts and no others: ${fields.map((f) => `{${f}}`).join(' ')}. ${b.group ? 'It goes to many tutors at once: no names, dates or counts of one tutor.' : custom ? 'Greet with Dear {name},' : 'One paragraph is exactly {details}: it becomes the table of dates.'} Never invent facts, penalties or policies the instruction does not give.`,
+      system: `You write short, clear work mails from a senior tutor manager to tutors, in plain Indian English. Answer JSON {"subject","paragraphs"}: the greeting is the first paragraph, each paragraph is its own string, and each list item is its own string starting with "- ". **bold** is allowed. No sign-off: it is added after. Use these fields in curly braces for facts and no others: ${fields.map((f) => `{${f}}`).join(' ')}. ${b.group ? 'It goes to many tutors at once: no names, dates or counts of one tutor.' : custom ? 'Greet with Dear {name},' : 'One paragraph is exactly {details}: it becomes the table of dates.'} ${fields.includes('cutoff') ? '{cutoff} is only the daily check-in time, never the time of anything else. ' : ''}Copy every time, date, day, place and link from the instruction exactly as given. The instruction may be in Hindi or Hinglish; the mail is in English. Never invent facts, reasons, agendas, penalties or policies the instruction does not give.`,
+      models: Gemini.EASY,
       parts: [custom ? `Write the mail for this: ${ask}` : `Starting draft:\nSubject: ${ready.subject}\n\n${ready.body}\n\nChange it as asked: ${ask}`],
       schema: { type: 'object', properties: { subject: { type: 'string' }, paragraphs: { type: 'array', items: { type: 'string' } } }, required: ['subject', 'paragraphs'] },
       rounds: 1, timeout: 25000, hedge: 6000, total: 45000, think: 'low',
     });
-    res.json(tmailText({ subject: data.subject, body: TutorMails.fromParagraphs(data.paragraphs, !b.group && !custom) }, key));
+    res.json(tmailText({ subject: data.subject, body: TutorMails.fromParagraphs(TutorMails.onlyFields(data.paragraphs, fields), !b.group && !custom) }, key));
   } catch (e) {
     res.status(400).json({ error: /No free Gemini model/.test(e.message) ? 'Gemini is busy. Try again, or clear the instruction to use a ready draft.' : e.message });
   }
