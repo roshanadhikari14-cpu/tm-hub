@@ -2620,7 +2620,7 @@ app.get('/api/mail-tracker', (req, res) => {
   const day = (v, or) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : or);
   const to = day(req.query.to, today);
   const from = day(req.query.from, MailTrack.dayOf(Date.now() - 6 * 86400000));
-  res.json({ today, from, to, sentSafe: Boolean((G.account() || {}).tidy), canConnect: Boolean(GATED && G.account()), ...MailTrack.rows(from, to, { log: MailLog.load(), runs: loadConfig().log || [], tutors: TutorMails.settings().sent || [] }) });
+  res.json({ today, from, to, sentSafe: Boolean((G.account() || {}).tidy), safeFrom: (G.account() || {}).tidy ? G.account().at : '', canConnect: Boolean(GATED && G.account()), ...MailTrack.rows(from, to, { log: MailLog.load(), runs: loadConfig().log || [], tutors: TutorMails.settings().sent || [] }) });
 });
 
 // From the owner's PC only (its private key): one fixed sample mail to a TM of this team, and how the samples are doing.
