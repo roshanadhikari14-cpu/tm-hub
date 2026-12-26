@@ -298,7 +298,7 @@ function tmToText(el) {
 const tmNow = () => (!tmState.group && tmState.own[tmState.show]) || tmState.text;
 // typed changes that no button can bring back
 const tmEdited = () => { const s = tmState, now = s.text && tmNow(); return Boolean(now) && ![tmStd(), s.data.standard[tmKey()], s.made].some((t) => t && t.subject === now.subject && t.body === now.body); };
-const tmOptions = () => { const s = tmState, more = (v) => String(v).split(/[\s,;]+/).filter(Boolean).length; return [`From ${tmFrom().name}`, s.group ? 'one group mail in BCC' : 'one mail to each tutor', s.data.settings.ccTm ? 'tutor manager in CC' : '', more(s.cc) ? `${more(s.cc)} more in CC` : '', more(s.bcc) ? `${more(s.bcc)} more in BCC` : ''].filter(Boolean).join(', '); };
+const tmOptions = () => { const s = tmState, more = (v) => String(v).split('@').length - 1; return [`From ${tmFrom().name}`, s.group ? 'one group mail in BCC' : 'one mail to each tutor', s.data.settings.ccTm ? 'tutor manager in CC' : '', more(s.cc) ? `${more(s.cc)} more in CC` : '', more(s.bcc) ? `${more(s.bcc)} more in BCC` : ''].filter(Boolean).join(', '); };
 
 function tmDraftCard() {
   const s = tmState, custom = s.type === 'custom', saved = s.data.settings.custom.includes(tmKey());
@@ -310,6 +310,12 @@ function tmDraftCard() {
     <div class="form">
       ${tones.length ? `<div class="tmx-tone" role="group" aria-label="Style of the mail">${tones.map(([k, l]) => `<button type="button" data-tone="${k}" aria-pressed="${k === s.tone}">${l}</button>`).join('')}</div>` : ''}
       ${s.data.ai ? `<div class="tmx-ask"><label>${custom ? 'Let AI write it' : 'Ask AI for a change'}<input type="text" id="tmAskAi" maxlength="500" placeholder="${custom ? 'Example: meeting on Monday at 2 PM, all must join' : 'Example: ask them to reply by tomorrow'}" value="${esc(s.ask)}" autocomplete="off"></label><button class="btn btn-ghost" id="tmGen" type="button">Write</button></div>` : ''}
+      <div class="tmx-copy">
+        <label for="tmCcMore">CC</label><input type="text" inputmode="email" id="tmCcMore" placeholder="Add mail addresses, with commas" value="${esc(s.cc)}" autocomplete="off">
+        <label for="tmBccMore">BCC</label><input type="text" inputmode="email" id="tmBccMore" placeholder="Add mail addresses, with commas" value="${esc(s.bcc)}" autocomplete="off">
+        <label class="toggle"><input type="checkbox" id="tmCc" ${s.data.settings.ccTm ? 'checked' : ''}><span class="sw"></span>Also CC the tutor manager</label>
+        <p class="note" id="tmCopyNote" hidden></p>
+      </div>
       <div class="tmx-field"><span id="tmSubL">Subject</span><div class="tmx-edit one" id="tmSubject" contenteditable="true" role="textbox" aria-labelledby="tmSubL"></div></div>
       <div class="tmx-field"><div class="tmx-msg"><span id="tmMsgL">Message</span><span><button type="button" class="tmx-fmt" id="tmBold"><b>Bold</b></button><button type="button" class="tmx-fmt" id="tmBullets">List</button></span></div>
       <div class="tmx-edit" id="tmText" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="tmMsgL"></div></div>
@@ -322,17 +328,19 @@ function tmDraftCard() {
           <label>From<select class="sel" id="tmSender">${s.data.senders.map((x) => `<option value="${esc(x.id)}" ${x.ok ? '' : 'disabled'} ${x.id === s.sender ? 'selected' : ''}>${esc(x.name)}${x.ok ? '' : ` (${esc(x.why)})`}</option>`).join('')}</select></label>
           <label>Send as<select class="sel" id="tmGroup"><option value="">One mail to each tutor</option><option value="1" ${s.group ? 'selected' : ''}>One group mail (tutors in BCC)</option></select></label>
         </div>
-        <label class="toggle"><input type="checkbox" id="tmCc" ${s.data.settings.ccTm ? 'checked' : ''}><span class="sw"></span>Tutor manager in CC</label>
-        <div class="tmx-two">
-          <label>More in CC<input type="text" id="tmCcMore" placeholder="Addresses, with commas" value="${esc(s.cc)}" autocomplete="off"></label>
-          <label>More in BCC<input type="text" id="tmBccMore" placeholder="Addresses, with commas" value="${esc(s.bcc)}" autocomplete="off"></label>
-        </div></div></details>
+        </div></details>
       <div class="tmx-acts"><button class="tmx-link" id="tmSave" type="button">Save as my template</button>${saved ? '<button class="tmx-link" id="tmReset" type="button">Delete my template</button>' : ''}</div>
     </div>
     <div class="tmx-prev"><div class="tmx-who"><h3>Preview</h3>${s.group ? '' : '<div class="tmx-nav"><button type="button" class="tmx-fmt" data-turn="-1" aria-label="Previous tutor">‹</button><select class="sel" id="tmShow" aria-label="Tutor to preview"></select><button type="button" class="tmx-fmt" data-turn="1" aria-label="Next tutor">›</button></div>'}</div>
       ${s.group ? '' : '<label class="tmx-to">To<input type="email" id="tmToAddr" autocomplete="off"></label>'}
       <div class="tmx-head" id="tmTo2"></div><iframe id="tmFrame" title="Mail preview" sandbox="allow-popups"></iframe></div></div>`;
-  const later = () => { clearTimeout(tmDraftCard.t); tmDraftCard.t = setTimeout(tmPreview, 350); $('#tmOpt').textContent = tmOptions(); };
+  // with one mail to each tutor, whoever is copied gets every one of them
+  const copyNote = () => {
+    const n = tmChosen().length, on = !s.group && n > 1 && Boolean(s.cc.trim() || s.bcc.trim());
+    $('#tmCopyNote').hidden = !on;
+    $('#tmCopyNote').textContent = on ? `The people you add here get ${n} mails, one for each tutor. For a single mail, choose "One group mail" in Sending options.` : '';
+  };
+  const later = () => { clearTimeout(tmDraftCard.t); tmDraftCard.t = setTimeout(tmPreview, 350); $('#tmOpt').textContent = tmOptions(); copyNote(); };
   const sub = $('#tmSubject'), msg = $('#tmText');
   const edit = () => {
     const t = { subject: tmToText(sub).replace(/\*\*/g, '').replace(/\s+/g, ' ').trim(), body: tmToText(msg) };
@@ -427,6 +435,7 @@ function tmDraftCard() {
   $('#tmSave').onclick = () => saveText({ ...tmNow() }, 'Saved. This mail type now opens with your template.');
   if ($('#tmReset')) $('#tmReset').onclick = async () => { if (await confirmBox('Delete your template?', 'The standard text comes back in its place.', 'Delete')) saveText(null, 'Standard text is back'); };
   $('#tmOpt').textContent = tmOptions();
+  copyNote();
   tmFilesList();
   tmShown();
 }

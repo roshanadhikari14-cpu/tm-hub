@@ -85,6 +85,12 @@
 .tmx-days > span small { white-space: normal; }
 .tmx-days > span.far { background: var(--red-bg); color: var(--red); }
 /* step 2 */
+.tmx-draft > .form { max-width: none; }
+.tmx-copy { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; align-items: center; }
+.tmx-copy > label[for] { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.tmx-copy > input { width: 100%; height: 40px; padding: 0 14px; border: 1px solid #ddd7c8; border-radius: 10px; background: #fff; font: inherit; font-size: 14px; font-weight: 400; color: var(--ink); }
+.tmx-copy > input:focus { outline: none; border-color: var(--teal-2); box-shadow: 0 0 0 3px rgba(51, 55, 158, 0.16); }
+.tmx-copy > .toggle, .tmx-copy > .note { grid-column: 2; }
 .tmx-fmt { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; color: var(--ink); }
 .tmx-fmt:hover:not(:disabled) { background: var(--mint); }
 .tmx-fmt:disabled { opacity: 0.45; cursor: default; }

@@ -130,3 +130,10 @@ test('a custom message fills each name and has no dates of its own', () => {
 test('no ready text says a class moves to another tutor, or asks to report a wrong entry', () => {
   for (const x of [...Object.values(T.STANDARD), ...Object.values(T.TONES).flatMap((o) => Object.values(o))]) assert.doesNotMatch(x.subject + x.body, /another tutor|[Ee]ntry is wrong|continuity|\bTM\b|[Ff]rom \{period\}/);
 });
+
+test('CC and BCC take plain addresses and what Gmail copies', () => {
+  const { addresses } = require('../lib/tutorMails');
+  assert.deepEqual(addresses('a@uprio.com, Asha Rao <B@uprio.com>; "Rao, Asha" <c@uprio.com> a@uprio.com', 'CC'), ['a@uprio.com', 'b@uprio.com', 'c@uprio.com']);
+  assert.deepEqual(addresses('', 'CC'), []);
+  assert.throws(() => addresses('Asha Rao, a@uprio.com', 'CC'), /CC: asha, rao is not a mail address/);
+});
