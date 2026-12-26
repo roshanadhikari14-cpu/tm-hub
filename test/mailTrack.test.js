@@ -101,3 +101,36 @@ test('older mails are listed as not tracked', () => {
   assert.equal(since, '');
   assert.deepStrictEqual(rows.map((r) => [r.name, r.kind, r.untracked]), [['Tm A', 'Paper analysis', true], ['Tm B', 'Daily tasks', true]]);
 });
+
+test('two mails loaded in the same moment are only "maybe" opened, until a second look or a click', async () => {
+  clear();
+  let html = [];
+  const go = async (to) => { html = []; await T.send({ to, subject: 'S', html: '<p>x</p>' }, BOSS, async (m) => html.push(m.html)); return /o\/(\w+)\.gif/.exec(html[0])[1]; };
+  const [one, two, other] = [await go('a@example.com'), await go('a@example.com'), await go('b@example.com')];
+  const t = Date.now() + 40000;
+  T.seen(one, 'open', t);
+  T.seen(two, 'open', t + 469);
+  T.seen(other, 'open', t + 100); // somebody else at the same moment says nothing
+  const m = () => Object.fromEntries(mine().map((r) => [r.id, Boolean(r.maybe)]));
+  assert.deepStrictEqual(m(), { [one]: true, [two]: true, [other]: false });
+  T.seen(one, 'open', t + 120000);
+  T.seen(two, 'click', t + 130000);
+  assert.deepStrictEqual(m(), { [one]: false, [two]: false, [other]: false });
+});
+
+test('the list is saved right after a mail, and a copy Gmail did not answer for is never sent twice', async () => {
+  clear();
+  let saved = 0;
+  T.configure({ url, people: () => people, save: async () => (saved += mine().length) });
+  const tried = [];
+  await T.send({ to: ['a@example.com', 'b@example.com'], subject: 'S', html: 'x' }, BOSS, async (m) => {
+    tried.push(m.to);
+    if (m.to === 'b@example.com') throw Object.assign(new Error('Gmail did not answer'), { timeout: true });
+  });
+  assert.deepStrictEqual(tried, ['a@example.com', 'b@example.com']);
+  assert.equal(saved, 2);
+  // a failed save never makes a sent mail look failed
+  T.configure({ url, people: () => people, save: async () => { throw new Error('db'); } });
+  await T.send({ to: 'a@example.com', subject: 'S', html: 'x' }, BOSS, async () => {});
+  T.configure({ url, people: () => people });
+});

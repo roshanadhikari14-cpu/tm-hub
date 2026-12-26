@@ -6,7 +6,7 @@ const MK_STATES = { opened: ['Opened', 'clear'], waiting: ['Not opened', 'watch'
 const MK_WHO = { tm: 'TM', tutor: 'Tutor' };
 
 const mkState = (r) => (r.untracked ? 'none' : !r.ok ? 'failed' : r.first ? 'opened' : 'waiting');
-const mkPill = (r) => { const [t, c] = MK_STATES[mkState(r)]; return `<span class="pill ${c}">${t}</span>`; };
+const mkPill = (r) => { const [t, c] = r.maybe ? ['Maybe opened', 'ok'] : MK_STATES[mkState(r)]; return `<span class="pill ${c}">${t}</span>`; };
 const mkAgo = (min) => (min < 1 ? 'under a minute' : min < 60 ? `${Math.round(min)} min` : min < 1440 ? `${Math.round(min / 6) / 10} h` : `${Math.round(min / 144) / 10} days`);
 const mkTook = (r) => (Date.parse(r.first) - Date.parse(r.at)) / 60000;
 const mkMid = (list) => { const s = [...list].sort((a, b) => a - b); return s.length ? s[Math.floor((s.length - 1) / 2)] : null; };
@@ -68,6 +68,7 @@ function mkDraw() {
     </div>
     <details class="card mk-help"><summary>How sure is “Opened”?</summary><ul>
       <li><b>Opened</b> means the mail was displayed with its pictures. It does not prove it was read to the end.</li>
+      <li><b>Maybe opened</b> means two or more mails of the same person were loaded in the same moment. A mail app does that by itself, so it may not have been the person. It turns into “Opened” when the mail is looked at again or a link is clicked.</li>
       <li><b>Not opened</b> can be wrong when pictures are switched off, or when only the notification was read.</li>
       <li><b>Link clicked</b> is the surest sign: a hub link in the mail was used.</li>
       <li>Your own copy never counts. ${mk.data.sentSafe ? 'Your Sent folder does not count either; only the marked copy in Trash does.' : 'Opening someone’s copy from your Sent folder does count: press “Opened it yourself? Undo”.'}</li>
@@ -86,7 +87,7 @@ function mkPaint() {
   const fig = (key, label, val, sub) => `<button type="button" class="card mk-fig" data-mk-state="${key}" aria-pressed="${mk.state === key}"><span>${label}</span><b>${val}</b><small>${sub}</small></button>`;
   $('#mkFigs').innerHTML =
     fig('', 'Sent', base.length, `${new Set(base.map((r) => r.m)).size} mails, counted per person`) +
-    fig('opened', 'Opened', n.opened, pct === null ? 'nothing tracked yet' : `${pct}% of tracked${n.clicked ? `, ${n.clicked} clicked a link` : ''}`) +
+    fig('opened', 'Opened', n.opened, pct === null ? 'nothing tracked yet' : `${pct}% of tracked${base.some((r) => r.maybe) ? `, ${base.filter((r) => r.maybe).length} not sure` : ''}${n.clicked ? `, ${n.clicked} clicked a link` : ''}`) +
     fig('waiting', 'Not opened', n.waiting, mid === null ? 'waiting for a first look' : `usual time to open: ${mkAgo(mid)}`) +
     (n.failed ? fig('failed', 'Not delivered', n.failed, 'the mail server refused it') : '') +
     (n.none ? fig('none', 'Not tracked', n.none, 'sent before tracking') : '');

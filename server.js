@@ -2575,6 +2575,7 @@ app.post('/api/send', async (req, res) => {
 // ---------- Mail tracker (lib/mailTrack.js) ----------
 // whose copies are tracked: this team's TMs and the tutors, never a parent
 MailTrack.configure({
+  save: () => persist.push(),
   get url() {
     return APP_URL().replace(/\/+$/, '');
   },
@@ -2591,7 +2592,15 @@ async function trackSeen(id, what) {
   if (!MailTrack.validId(id)) return;
   try {
     // this server may not have the mail yet: another one sent it
-    if (!MailTrack.find(id) && persist.enabled && Date.now() - lastPull > 3000) await persist.pull().then(() => (lastPull = Date.now()));
+    // (at most one look at the database every 3 seconds, so made-up ids cannot keep it busy)
+    if (!MailTrack.find(id) && persist.enabled) {
+      const wait = 3000 - (Date.now() - lastPull);
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      if (!MailTrack.find(id) && Date.now() - lastPull >= 3000) {
+        if (!pulling) pulling = persist.pull().then(() => (lastPull = Date.now())).finally(() => (pulling = null));
+        await pulling;
+      }
+    }
     MailTrack.seen(id, what);
   } catch (e) {
     console.log('[mail tracker] ' + e.message);

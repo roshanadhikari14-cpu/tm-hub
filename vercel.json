@@ -93,6 +93,22 @@
     },
     {
       "path": "/api/cron/closure",
+      "schedule": "0 14 * * 1-6"
+    },
+    {
+      "path": "/api/cron/closure",
+      "schedule": "10 14 * * 1-6"
+    },
+    {
+      "path": "/api/cron/closure",
+      "schedule": "15 14 * * 1-6"
+    },
+    {
+      "path": "/api/cron/closure",
+      "schedule": "25 14 * * 1-6"
+    },
+    {
+      "path": "/api/cron/closure",
       "schedule": "30 14 * * 1-6"
     },
     {
