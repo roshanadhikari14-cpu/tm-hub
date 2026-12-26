@@ -28,6 +28,7 @@ const TaskRem = require('./lib/taskReminders');
 const LectureAlert = require('./lib/lectureAlert');
 const AutoRefresh = require('./lib/autoRefresh');
 const MailLog = require('./lib/mailLog');
+const MailTrack = require('./lib/mailTrack');
 const { parseTask, findStudents } = require('./lib/taskParse');
 const AutoTasks = require('./lib/autoTasks');
 const StudentPending = require('./lib/studentPending');
@@ -225,7 +226,7 @@ function mailer() {
     transporter.sendMail = async (m) => {
       if (teamPaused()) throw new Error('This team is paused: no mails are sent.');
       try {
-        const out = await plain(m);
+        const out = await MailTrack.send(m, senderAddr(), plain);
         MailLog.record(m, senderAddr());
         return out;
       } catch (e) {
@@ -533,7 +534,8 @@ app.use(async (req, res, next) => {
   const acc = req.user ? accessOf(req.user) : { role: null, tm: '' };
   req.role = GATED ? acc.role : 'owner';
   req.myTm = acc.tm || '';
-  if (GATED && req.path.startsWith('/api/') && !req.path.startsWith('/api/cron/') && !req.user)
+  // /api/m/ is loaded by mail apps, which cannot sign in: it answers a blank picture or a hub link, never any data
+  if (GATED && req.path.startsWith('/api/') && !req.path.startsWith('/api/cron/') && !req.path.startsWith('/api/m/') && !req.user)
     return res.status(401).json({ error: 'Please sign in.', login: true, clientReady: G.clientReady(), domain: G.DOMAIN });
   next();
 });
@@ -617,6 +619,7 @@ const status = (req) => {
     version: VERSION,
     owner: req ? isOwner(req) : true,
     tutorMails: req ? tutorMailsOK(req) : false,
+    mailTracker: req ? tutorMailsOK(req) : false,
     papers: req ? papersOK(req) : false,
     hubName: teamCfg().id === MAIN ? process.env.HUB_NAME || teamCfg().name : teamCfg().name,
     team: teamId(),
@@ -2567,6 +2570,52 @@ app.post('/api/send', async (req, res) => {
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
+});
+
+// ---------- Mail tracker (lib/mailTrack.js) ----------
+// whose copies are tracked: this team's TMs and the tutors, never a parent
+MailTrack.configure({
+  get url() {
+    return APP_URL().replace(/\/+$/, '');
+  },
+  people: () =>
+    inTeam(MAIN, () => {
+      const out = new Map();
+      for (const t of (loadTutors() || {}).rows || []) if (t.email) out.set(String(t.email).trim().toLowerCase(), { name: t.name, who: 'tutor' });
+      for (const t of team()) if (t.email) out.set(String(t.email).trim().toLowerCase(), { name: t.name, who: 'tm' });
+      for (const o of mainOwners()) out.delete(o);
+      return out;
+    }),
+});
+async function trackSeen(id, what) {
+  if (!MailTrack.validId(id)) return;
+  try {
+    // this server may not have the mail yet: another one sent it
+    if (!MailTrack.find(id) && persist.enabled && Date.now() - lastPull > 3000) await persist.pull().then(() => (lastPull = Date.now()));
+    MailTrack.seen(id, what);
+  } catch (e) {
+    console.log('[mail tracker] ' + e.message);
+  }
+}
+app.get('/api/m/o/:id.gif', async (req, res) => {
+  await trackSeen(req.params.id, 'open');
+  res.setHeader('Content-Type', 'image/gif');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+  res.end(MailTrack.GIF);
+});
+app.get('/api/m/c/:id', async (req, res) => {
+  const e = MailTrack.find(req.params.id);
+  // someone else, signed in to the hub (the sender, from the Sent folder), is not the person the mail was for
+  if (!(req.user && e && req.user !== e.to)) await trackSeen(req.params.id, 'click');
+  res.redirect(302, MailTrack.target(req.query.to, APP_URL().replace(/\/+$/, '')));
+});
+app.get('/api/mail-tracker', (req, res) => {
+  if (!tutorMailsOK(req)) return res.status(403).json({ error: 'Not allowed.' });
+  const today = istNow().date;
+  const day = (v, or) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : or);
+  const to = day(req.query.to, today);
+  const from = day(req.query.from, MailTrack.dayOf(Date.now() - 6 * 86400000));
+  res.json({ today, from, to, ...MailTrack.rows(from, to, { log: MailLog.load(), runs: loadConfig().log || [], tutors: TutorMails.settings().sent || [] }) });
 });
 
 app.get('/api/mail-log', (req, res) => res.json({ mails: MailLog.load().slice(0, 40) }));

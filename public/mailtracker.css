@@ -1,0 +1,39 @@
+/* Mail tracker page */
+.mk-bar, .mk-tools { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.mk-bar { justify-content: space-between; margin-bottom: 16px; }
+.mk-seg { display: inline-flex; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.mk-seg button { height: 34px; padding: 0 14px; border: 0; border-radius: 9px; background: none; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
+.mk-seg button:hover { color: var(--ink); }
+.mk-seg button[aria-pressed='true'] { background: var(--teal); color: #fff; }
+.mk-figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
+.mk-fig { display: grid; gap: 4px; padding: 16px 18px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+.mk-fig span { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.mk-fig b { font-size: 30px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.mk-fig small { font-size: 12.5px; color: var(--ink-mute, var(--ink-3)); }
+.main .mk-fig[aria-pressed='true'] { border-color: var(--teal); box-shadow: inset 0 0 0 1px var(--teal); }
+.mk-since { margin: 12px 2px 16px; }
+.mk-card { padding: 0; }
+.mk-tools { padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.mk-tools input { flex: 1 1 200px; min-width: 0; height: 42px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; font: inherit; color: var(--ink); background: #fff; }
+.mk-tools .sel { height: 42px; max-width: 240px; font: inherit; font-size: 14px; }
+.mk-tbl td { vertical-align: top; }
+.mk-tbl td small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--ink-mute, var(--ink-3)); }
+.mk-tbl td b { overflow-wrap: anywhere; }
+.mk-tbl .mk-time { white-space: nowrap; }
+.mk-tbl .mk-bad { color: var(--red); }
+.mk-tbl .mk-sub td { background: #fafbfd; }
+.pill.mk-none { background: #eef0f6; color: var(--ink-2); }
+.mk-more { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--teal); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; text-align: left; }
+.mk-rate { width: 120px; height: 6px; margin-top: 7px; border-radius: 6px; background: #e9ebf3; overflow: hidden; }
+.mk-rate i { display: block; height: 100%; background: var(--teal); }
+.mk-empty { margin: 0; padding: 36px 16px; text-align: center; color: var(--ink-mute, var(--ink-3)); }
+.mk-next { padding: 14px; text-align: center; }
+.mk-help { margin-top: 16px; }
+.mk-help summary { cursor: pointer; font-weight: 600; }
+.mk-help ul { margin: 12px 0 0; padding-left: 20px; line-height: 1.7; }
+@media (max-width: 640px) {
+  .mk-bar .mk-seg, .mk-tools .mk-seg { display: flex; width: 100%; }
+  .mk-seg button { flex: 1; padding: 0 6px; font-size: 13px; }
+  .mk-tools .sel { flex: 1 1 40%; min-width: 0; max-width: none; }
+  .mk-figs { grid-template-columns: 1fr 1fr; gap: 10px; }
+}

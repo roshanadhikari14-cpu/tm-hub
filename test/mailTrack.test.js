@@ -1,0 +1,97 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'mail-track-'));
+let team = 'main';
+require.cache[require.resolve('../lib/paths')] = { id: 'paths', filename: 'paths', loaded: true, exports: { DATA, CLOUD: false, MAIN: 'main', teamId: () => team, dataDir: () => DATA, inTeam: (id, fn) => fn() } };
+const T = require('../lib/mailTrack');
+const url = 'https://hub.example';
+// made-up people
+const people = new Map([['a@example.com', { name: 'Tm A', who: 'tm' }], ['b@example.com', { name: 'Tm B', who: 'tm' }], ['t@example.com', { name: 'Tutor T', who: 'tutor' }]]);
+T.configure({ url, people: () => people });
+const BOSS = 'boss@example.com';
+const today = T.dayOf(Date.now());
+const mine = () => T.rows(today, today).rows;
+const clear = () => fs.rmSync(path.join(DATA, 'mail-track'), { recursive: true, force: true });
+test.after(() => fs.rmSync(DATA, { recursive: true, force: true }));
+
+test('each TM gets their own marked copy; the sender’s copy has no mark', async () => {
+  clear();
+  const sent = [];
+  await T.send({ to: [BOSS], cc: ['a@example.com', 'B@example.com'], subject: 'Team Task Board', html: `<p>Hi</p><a href="${url}/#/papers">x</a><a href="https://other.example/p">y</a>` }, BOSS, async (m) => sent.push(m));
+  assert.deepStrictEqual(sent.map((m) => [m.to, m.cc]), [['a@example.com', undefined], ['B@example.com', undefined], [[BOSS], undefined]]);
+  const ids = sent.slice(0, 2).map((m) => /\/api\/m\/o\/(\w+)\.gif/.exec(m.html)[1]);
+  assert.notEqual(ids[0], ids[1]);
+  assert.match(sent[0].html, new RegExp(`${url}/api/m/c/${ids[0]}\\?to=%2F%23%2Fpapers`));
+  assert.match(sent[0].html, /href="https:\/\/other\.example\/p"/);
+  assert.match(sent[0].html, /Also sent to: Tm B/);
+  assert.doesNotMatch(sent[2].html, /\/api\/m\//);
+  assert.deepStrictEqual(mine().map((r) => [r.name, r.kind, r.ok, r.first]), [['Tm A', 'Daily tasks', true, undefined], ['Tm B', 'Daily tasks', true, undefined]]);
+});
+test('a mail with no TM or tutor in it goes out exactly as written', async () => {
+  clear();
+  const msg = { to: 'parent@example.com', cc: 'x@example.com', subject: 'S', html: '<p>x</p>' };
+  const sent = [];
+  await T.send(msg, BOSS, async (m) => sent.push(m));
+  assert.deepStrictEqual(sent, [msg]);
+  assert.deepStrictEqual(mine(), []);
+});
+test('people in BCC get their own mail and are never named', async () => {
+  clear();
+  const sent = [];
+  await T.send({ to: BOSS, cc: ['a@example.com'], bcc: ['t@example.com', 'z@example.com'], subject: 'Note', html: '<p>x</p>' }, BOSS, async (m) => sent.push(m));
+  assert.deepStrictEqual(sent.map((m) => [m.to, m.bcc]), [['a@example.com', undefined], ['t@example.com', undefined], [[BOSS], ['z@example.com']]]);
+  for (const m of sent) assert.doesNotMatch(m.html, /Tutor T|t@example|z@example/);
+  assert.match(sent[1].html, /Also sent to: Tm A/);
+});
+test('another team’s mails are not tracked', async () => {
+  team = 'other';
+  const sent = [];
+  await T.send({ to: 'a@example.com', subject: 'S', html: 'x' }, BOSS, async (m) => sent.push(m));
+  team = 'main';
+  assert.equal(sent[0].html, 'x');
+});
+test('one refused copy is tried again and then shown; the mail fails only when no copy went', async () => {
+  clear();
+  let tries = 0;
+  await T.send({ to: ['a@example.com', 'b@example.com'], subject: 'S', html: 'x' }, BOSS, async (m) => {
+    if (m.to === 'b@example.com') { tries++; throw new Error('refused'); }
+  });
+  assert.equal(tries, 2);
+  assert.deepStrictEqual(mine().map((r) => [r.name, r.ok, r.error]), [['Tm A', true, undefined], ['Tm B', false, 'refused']]);
+  clear();
+  await assert.rejects(T.send({ to: ['a@example.com', 'b@example.com'], subject: 'S', html: 'x' }, BOSS, async () => { throw new Error('down'); }), /down/);
+  assert.deepStrictEqual(mine(), []);
+});
+test('opening and clicking are noted; a scanner in the first seconds is not', async () => {
+  clear();
+  await T.send({ to: 'a@example.com', subject: 'S', html: 'x' }, BOSS, async () => {});
+  const { id, at } = mine()[0];
+  const t = Date.parse(at);
+  assert.equal(T.seen(id, 'open', t + 3000), false);
+  assert.equal(T.seen(id, 'open', t + 60000), true);
+  assert.equal(T.seen(id, 'open', t + 61000), false); // the same look
+  assert.equal(T.seen(id, 'click', t + 62000), true);
+  assert.equal(T.seen(id, 'open', t + 600000), true);
+  const e = mine()[0];
+  assert.deepStrictEqual([e.n, Date.parse(e.first) - t, Date.parse(e.last) - t, Date.parse(e.click) - t], [2, 60000, 600000, 62000]);
+  assert.equal(T.seen('../../config', 'open'), false);
+  assert.equal(T.seen(id.slice(0, 8) + '0'.repeat(20), 'open'), false);
+});
+test('a link leads only to the hub', () => {
+  assert.equal(T.target('/#/papers', url), '/#/papers');
+  for (const bad of ['https://evil.example/x', '//evil.example', '/\\evil.example', 'javascript:alert(1)']) assert.equal(T.target(bad, url), '/');
+});
+test('older mails are listed as not tracked', () => {
+  clear();
+  const at = new Date(Date.now() - 1000).toISOString();
+  const { since, rows } = T.rows(today, T.dayOf(Date.now()), {
+    log: [{ at, to: ['a@example.com'], cc: [BOSS], subject: 'Paper analysis ready: X', ok: true }],
+    runs: [{ at, slot: 'morning', to: ['b@example.com', BOSS] }, { at, slot: 'morning', test: true, to: ['b@example.com'] }],
+  });
+  assert.equal(since, '');
+  assert.deepStrictEqual(rows.map((r) => [r.name, r.kind, r.untracked]), [['Tm A', 'Paper analysis', true], ['Tm B', 'Daily tasks', true]]);
+});

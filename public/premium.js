@@ -50,7 +50,7 @@
     '🎥': 'video', '📅': 'calendar', '🗓': 'calendar', '✅': 'check', '📈': 'trend', '🚀': 'rocket', '💬': 'chat', '🚫': 'ban', '📞': 'phone', '☎': 'phone', '⏰': 'clock', '🔁': 'repeat', '📚': 'book', '📖': 'book',
     '📵': 'phoneOff', '📝': 'pencil', '🔑': 'key', '🔒': 'lock', '🔐': 'lock', '🗑': 'trash', '📱': 'mobile', '👁': 'eye', '👪': 'users', '✨': 'sparkle',
   };
-  const NAV = { dashboard: 'grid', team: 'users', tasks: 'columns', tracker: 'check', ptm: 'handshake', students: 'grad', renewals: 'repeat', tutors: 'badge', health: 'heart', tutormails: 'mail', papers: 'paper', reports: 'mail', schedule: 'clock', settings: 'sliders' };
+  const NAV = { dashboard: 'grid', team: 'users', tasks: 'columns', tracker: 'check', ptm: 'handshake', students: 'grad', renewals: 'repeat', tutors: 'badge', health: 'heart', tutormails: 'mail', mailtracker: 'eye', papers: 'paper', reports: 'mail', schedule: 'clock', settings: 'sliders' };
   const emojiRe = new RegExp('(' + Object.keys(MAP).sort((a, b) => b.length - a.length).join('|') + ')\uFE0F?', 'g');
 
   function nav() {

@@ -459,6 +459,7 @@ const ROLE_ROUTES = { tm: ['dashboard', 'tm', 'tasks', 'tracker', 'ptm', 'studen
 function roleOK(name) {
   const role = S.status && S.status.role;
   if (name === 'tutormails') return !S.status || !!S.status.tutorMails; // one person's page, not every owner's
+  if (name === 'mailtracker') return !S.status || !!S.status.mailTracker; // the same person's
   if (name === 'papers' && S.status && S.status.papers === false) return false; // only the people it was opened for
   return !role || role === 'owner' || (ROLE_ROUTES[role] || []).includes(name);
 }
@@ -1914,7 +1915,7 @@ function tkDraw(j) {
     if (again) popup(again);
   }
 }
-const routes = { dashboard, team, tm, tasks, tracker, ptm, students, renewals, tutors, health, papers: papersPage, tutormails: tutorMails, reports, schedule, settings };
+const routes = { dashboard, team, tm, tasks, tracker, ptm, students, renewals, tutors, health, papers: papersPage, tutormails: tutorMails, mailtracker: mailTracker, reports, schedule, settings };
 let navToken = 0;
 const AGAIN = '<button class="btn btn-ghost try-again" type="button" style="margin-top:12px">Try again</button>';
 document.addEventListener('click', (e) => e.target.closest('.try-again') && route());
