@@ -178,7 +178,7 @@ function paPaint() {
 async function paLoad() {
   const j = await api('/api/papers');
   paState.jobs = j.jobs;
-  if (j.mails === false && $('#paMailed')) $('#paMailed').textContent = 'It then appears in the list below, ready to open or download';
+  if (j.mails === false && $('#paMailed')) $('#paMailed').textContent = 'It is then mailed to you and Roshan';
   paPaint();
   clearTimeout(paTimer);
   if (j.jobs.some((x) => x.status === 'waiting' || x.status === 'working')) paTimer = setTimeout(() => paOpen() && paLoad().catch(() => {}), document.hidden ? 180000 : 60000);

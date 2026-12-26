@@ -1294,6 +1294,16 @@ require('./lib/paperRoutes')(app, {
   ownerName: () => ownerEmail() || 'this PC',
   // the finished report goes to the student's TM, with the STM (owner) in To as well
   notify: async (job, pdf) => {
+    if (teamPaused()) {
+      // Roshan's one exception to the pause (26 Dec 2026): to that team's senior TM and the owner, from the main team's mailbox
+      const owner = teamCfg().owner;
+      return inTeam(MAIN, async () => {
+        const m = PaperMail.buildForStm(job, pdf, { owner, main: ownerEmail() || senderAddr(), url: APP_URL(), sender: sender() });
+        if (!m) throw new Error('No mail address to send to.');
+        await sendCc(m);
+        return [].concat(m.to);
+      });
+    }
     const m = PaperMail.build(job, pdf, { team: team(), stm: ownerEmail() || senderAddr(), url: APP_URL(), sender: sender() });
     if (!m) throw new Error('No mail address to send to.');
     await sendCc(m);

@@ -46,3 +46,9 @@ test('a failed analysis says it could not be done and why', () => {
   assert.match(m.html, /could not be done/);
   assert.match(m.html, /Answer pages missing\./);
 });
+test('a paused team’s report goes to its senior TM and the main owner only, never to its TM', () => {
+  const m = Mail.buildForStm(job, Buffer.from('%PDF x'), { owner: 'Second.Stm@example.com', main: 'stm@example.com', url: opts.url, sender: opts.sender });
+  assert.deepStrictEqual([m.to, m.cc], [['second.stm@example.com', 'stm@example.com'], []]);
+  assert.match(m.html, /Hi Second,/);
+  assert.equal(Mail.buildForStm(job, Buffer.from('x'), { ...opts, main: 'stm@example.com' }), null);
+});
