@@ -7,7 +7,7 @@ const ENV_FILE = path.join(__dirname, '..', '.env');
 require('dotenv').config({ path: ENV_FILE });
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
-const nodemailer = require('nodemailer');
+const Net = require('./lib/net');
 const { useAuth, useSnapshot, fetchAll, feedBegin, feedEnd, slimStudent, loadPasscodes, loadLatest, istDate, addDays, ptmMeetings, ptmRecordings, studentPasscode, studentPtms, lectureIssues, trackerClasses, batchSchools } = require('./lib/lighthouse');
 const M = require('./lib/model');
 const { tmEmail, teamEmail, SLOT } = require('./lib/emails');
@@ -219,7 +219,7 @@ let transporter = null;
 function mailer() {
   if (!smtpConfigured()) throw new Error('Email is not set up. Sign in with Google in Settings.');
   if (!transporter) {
-    transporter = nodemailer.createTransport({ host: smtpHost(), port: smtpPort(), secure: smtpPort() === 465, auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } });
+    transporter = require('nodemailer').createTransport({ host: smtpHost(), port: smtpPort(), secure: smtpPort() === 465, auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } });
     const plain = transporter.sendMail.bind(transporter);
     transporter.sendMail = async (m) => {
       if (teamPaused()) throw new Error('This team is paused: no mails are sent.');
@@ -413,6 +413,7 @@ if (!CLOUD) setInterval(() => {
 
 // ---------- Routes ----------
 
+Net.catchAsync(require('express/lib/router/layer'));
 const app = express();
 app.use(express.json({ limit: '6mb' }));
 
@@ -490,7 +491,9 @@ app.use(async (req, res, next) => {
         // Changes and cron jobs always wait for the latest data. A plain read on a warm server answers from what it
         // has (checked within the last minute) and brings itself up to date behind the reply, saving a database trip.
         if (!pulling) pulling = persist.pull().then(() => (lastPull = Date.now())).finally(() => (pulling = null));
-        if (must) {
+        const reading = req.method === 'GET' && req.path.startsWith('/api/') && !req.path.startsWith('/api/cron/');
+        if (must && reading) checked = await Net.checkOrCopy(pulling, { age: Date.now() - lastPull });
+        else if (must) {
           await pulling;
           checked = true;
         } else pulling.catch(() => {});
@@ -3097,7 +3100,11 @@ app.post('/api/email-check', async (req, res) => {
   }
 });
 
+app.use(Net.onError);
 module.exports = app;
+
+// A forgotten background error is written to the log; it must not stop the server for everyone else.
+if (CLOUD || require.main === module) process.on('unhandledRejection', (e) => console.log(`[error] ${(e && e.stack) || e}`));
 
 // On Vercel the app is loaded by api/index.js; only a direct start listens on a port.
 if (require.main === module) app.listen(PORT, '127.0.0.1', () => {

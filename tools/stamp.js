@@ -6,7 +6,15 @@ const path = require('path');
 const crypto = require('crypto');
 const PUB = path.join(__dirname, '..', 'public');
 const file = path.join(PUB, 'index.html');
-const html = fs.readFileSync(file, 'utf8').replace(/(src|href)="([\w.-]+\.(?:js|css))(?:\?v=[\w]+)?"/g, (m, attr, name) => {
+// The stylesheets are joined, in their order, into one file: one trip to the server before the page can be drawn, not eight.
+function joinCss(html) {
+  const links = [...html.matchAll(/<link rel="stylesheet" href="([\w.-]+\.css)(?:\?v=\w+)?">\r?\n/g)];
+  if (links.length < 2) return html;
+  fs.writeFileSync(path.join(PUB, 'all.css'), links.map((m) => `/* ${m[1]} */\n` + fs.readFileSync(path.join(PUB, m[1]), 'utf8').replace(/^\uFEFF/, '')).join('\n'));
+  links.forEach((m, i) => (html = html.replace(m[0], i ? '' : '<link rel="stylesheet" href="all.css">\n')));
+  return html;
+}
+const html = joinCss(fs.readFileSync(file, 'utf8')).replace(/(src|href)="([\w.-]+\.(?:js|css))(?:\?v=[\w]+)?"/g, (m, attr, name) => {
   const full = path.join(PUB, name);
   if (!fs.existsSync(full)) return m;
   const v = crypto.createHash('md5').update(fs.readFileSync(full)).digest('hex').slice(0, 10);

@@ -8,3 +8,6 @@ data/
 seed/
 tools/vantage/.key
 tools/autorefresh/dist/
+
+# made by tools/stamp.js at build time
+public/all.css

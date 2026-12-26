@@ -17,14 +17,56 @@ document.body.insertAdjacentHTML(
 );
 
 // ---------- helpers ----------
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const GET_LIMIT = 90000;
+// Reading is safe to repeat, so a dropped connection or a busy server is tried once more before anyone sees an error.
+// Anything that changes data or sends mail goes out exactly once.
+async function readOnce(path) {
+  for (let last = false; ; last = true) {
+    try {
+      const res = await fetch(path, window.AbortSignal && AbortSignal.timeout ? { signal: AbortSignal.timeout(GET_LIMIT) } : {});
+      if (last || ![502, 503, 504].includes(res.status)) return { status: res.status, ok: res.ok, text: await res.text() };
+    } catch (e) {
+      if (last || e.name === 'TimeoutError' || navigator.onLine === false) throw e;
+    }
+    await pause(700);
+  }
+}
+// two parts of a page asking for the same thing at the same moment share one trip to the server
+const reading = new Map();
+function read(path) {
+  if (!reading.has(path)) {
+    const p = readOnce(path).finally(() => reading.get(path) === p && reading.delete(path));
+    reading.set(path, p);
+  }
+  return reading.get(path);
+}
+const parsed = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return {};
+  }
+};
 async function api(path, opts) {
   let res;
+  let j;
   try {
-    res = await fetch(path, opts && opts.body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(opts.body) } : opts);
-  } catch {
-    throw new Error(navigator.onLine === false ? 'You are offline. Check the internet connection and try again.' : 'Could not reach the hub. Please try again in a moment.');
+    if (!opts) {
+      res = await read(path);
+      j = parsed(res.text);
+    } else {
+      // what is being read now, or was read a moment ago, may be older than this change
+      reading.clear();
+      swrAt.clear();
+      res = await fetch(path, opts.body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(opts.body) } : opts);
+      j = parsed(await res.text().catch(() => ''));
+      reading.clear();
+      swrAt.clear();
+    }
+  } catch (e) {
+    throw new Error(navigator.onLine === false ? 'You are offline. Check the internet connection and try again.' : e.name === 'TimeoutError' ? 'The hub is taking too long to answer. Please try again in a moment.' : 'Could not reach the hub. Please try again in a moment.');
   }
-  const j = await res.json().catch(() => ({}));
   if (res.status === 401 && j.login) showLogin(j);
   if (!res.ok) throw new Error(j.error || (res.status >= 500 ? 'The hub is busy right now. Please try again in a minute.' : `Something went wrong (code ${res.status}). Please try again.`));
   return j;
@@ -62,6 +104,7 @@ function cachedApi(path, ttl = 120000) {
 // Pages that open at once: the last answer (kept on this device for this person) is drawn straight away, the fresh
 // one is fetched behind it and the page is drawn again only if something changed (never while someone is typing).
 const swrMem = new Map();
+const swrAt = new Map(); // when each copy was read, so a page drawn again with new data does not ask for it a second time
 // the person's address is remembered, so a page opened directly finds its saved copy before the sign-in answer is in
 const swrUser = () => {
   if (S.status && S.status.user) {
@@ -87,6 +130,7 @@ function swrPeek(path) {
 async function swrFetch(path, rerender, routeHash) {
   const key = swrKey(path);
   let raw = swrMem.get(key);
+  if (raw && Date.now() - (swrAt.get(key) || 0) < 3000) return JSON.parse(raw);
   if (!raw) {
     try {
       raw = localStorage.getItem(key);
@@ -96,6 +140,7 @@ async function swrFetch(path, rerender, routeHash) {
     const s = JSON.stringify(j);
     const changed = Boolean(raw) && s !== raw;
     swrMem.set(key, s);
+    swrAt.set(key, Date.now());
     try {
       localStorage.setItem(key, s);
     } catch {}
@@ -114,7 +159,20 @@ async function swrFetch(path, rerender, routeHash) {
       return JSON.parse(raw);
     } catch {}
   }
-  return fresh;
+  return routeHash ? stillOn(fresh) : fresh;
+}
+// The page a person left must not draw itself over the one they are on now: its answer is then simply dropped.
+const pageNow = () => location.hash.replace(/^#\/?/, '').split('/')[0] || 'dashboard';
+async function stillOn(p) {
+  const page = pageNow();
+  const gone = () => new Promise(() => {});
+  try {
+    const j = await p;
+    return pageNow() === page ? j : gone();
+  } catch (e) {
+    if (pageNow() !== page) return gone();
+    throw e;
+  }
 }
 // After sign-in the main lists are fetched quietly, so the first visit to a page is already instant.
 async function swrWarm() {
@@ -126,6 +184,7 @@ async function swrWarm() {
       try {
         const s = JSON.stringify(await api(p));
         swrMem.set(swrKey(p), s);
+        swrAt.set(swrKey(p), Date.now());
         localStorage.setItem(swrKey(p), s);
       } catch {}
     })
@@ -306,7 +365,7 @@ async function load(force) {
       .catch(() => {});
     return S.data;
   }
-  useBoard(await fresh);
+  useBoard(await stillOn(fresh));
   return S.data;
 }
 function useBoard(j) {
@@ -678,7 +737,7 @@ async function renewals() {
   try {
     j = await swrFetch('/api/renewals' + (rnState.month ? '?month=' + encodeURIComponent(rnState.month) : ''), renewals, '#/renewals');
   } catch (err) {
-    view.innerHTML = `<div class="card"><h3>No renewal data loaded</h3><p class="note">${esc(err.message)}</p>${rnIsOwner() ? '<button class="btn btn-primary" id="rnUp" type="button">⬆ Upload renewal data (.json)</button>' : ''}</div>`;
+    view.innerHTML = `<div class="card"><h3>No renewal data loaded</h3><p class="note">${esc(err.message)}</p>${AGAIN}${rnIsOwner() ? '<button class="btn btn-primary" id="rnUp" type="button">⬆ Upload renewal data (.json)</button>' : ''}</div>`;
     const up = $('#rnUp');
     if (up) {
       rnEnsureInput();
@@ -981,7 +1040,7 @@ async function tutors() {
   try {
     j = await swrFetch('/api/tutors', tutors, '#/tutors');
   } catch (err) {
-    view.innerHTML = `<div class="card"><h3>No tutor data loaded</h3><p class="note">${esc(err.message)}</p>${rnIsOwner() ? '<button class="btn btn-primary" id="ttUp" type="button">⬆ Upload tutor data (.csv)</button>' : ''}</div>`;
+    view.innerHTML = `<div class="card"><h3>No tutor data loaded</h3><p class="note">${esc(err.message)}</p>${AGAIN}${rnIsOwner() ? '<button class="btn btn-primary" id="ttUp" type="button">⬆ Upload tutor data (.csv)</button>' : ''}</div>`;
     if ($('#ttUp')) { ttInput(); $('#ttUp').onclick = () => ttInput().click(); }
     return;
   }
@@ -1269,7 +1328,7 @@ async function tracker(opt) {
     } catch (err) {
       if (seq !== tkSeq || !location.hash.startsWith('#/tracker')) return;
       if (saved) return toast('Showing the last saved tasks. Could not refresh: ' + err.message, 'err');
-      view.innerHTML = '<div class="card"><h3>Could not load tasks</h3><p class="note">' + esc(err.message) + '</p></div>';
+      view.innerHTML = '<div class="card"><h3>Could not load tasks</h3><p class="note">' + esc(err.message) + '</p>' + AGAIN + '</div>';
       return;
     }
     if (seq !== tkSeq) return;
@@ -1856,8 +1915,18 @@ function tkDraw(j) {
 }
 const routes = { dashboard, team, tm, tasks, tracker, ptm, students, renewals, tutors, health, papers: papersPage, tutormails: tutorMails, reports, schedule, settings };
 let navToken = 0;
+const AGAIN = '<button class="btn btn-ghost try-again" type="button" style="margin-top:12px">Try again</button>';
+document.addEventListener('click', (e) => e.target.closest('.try-again') && route());
+window.addEventListener('online', () => $('.try-again') && route()); // the connection is back
+const plain = (s) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
 async function route(keepScroll) {
-  const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
+  const parts = location.hash.replace(/^#\/?/, '').split('/').map(plain);
   const name = routes[parts[0]] ? parts[0] : 'dashboard';
   if (!keepScroll) {
     pcCache.clear(); // passcodes are read again for each page that shows them
@@ -1877,7 +1946,9 @@ async function route(keepScroll) {
   try {
     await routes[name](parts.slice(1));
   } catch (err) {
-    view.innerHTML = `<div class="card"><h3>Something went wrong</h3><p class="note">${esc(err.message)}</p></div>`;
+    if (token !== navToken) return;
+    console.error(err);
+    view.innerHTML = `<div class="card"><h3>Something went wrong</h3><p class="note">${esc(err.message)}</p>${AGAIN}</div>`;
   }
   if (token !== navToken) return;
   view.classList.remove('out');
@@ -1986,7 +2057,7 @@ async function students() {
   try {
     j = await swrFetch('/api/students-all', students, '#/students');
   } catch (err) {
-    view.innerHTML = `<div class="card"><h3>Could not load students</h3><p class="note">${esc(err.message)}</p></div>`;
+    view.innerHTML = `<div class="card"><h3>Could not load students</h3><p class="note">${esc(err.message)}</p>${AGAIN}</div>`;
     return;
   }
   stRows = j.rows;
@@ -3095,7 +3166,8 @@ function userBusy() {
   const el = document.activeElement;
   return (
     reportBusy ||
-    (el && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) ||
+    (el && (el.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName))) ||
+    (typeof tmState !== 'undefined' && pageNow() === 'tutormails' && (tmState.step !== 'pick' || tmState.picked.size)) || // a tutor mail being made
     ($('#modal') && !$('#modal').hidden) ||
     document.querySelector('.ms-pop:not([hidden])') ||
     [...document.querySelectorAll('textarea')].some((t) => t.value.trim())
@@ -3111,6 +3183,7 @@ function redrawIfNewData(at) {
   route(true);
 }
 async function keepCurrent() {
+  if (document.hidden) return; // checked again as soon as the tab is looked at
   // Quietly keep the sidebar status current.
   try {
     S.status = await api('/api/status');
@@ -3639,7 +3712,7 @@ async function ptm() {
     j = await swrFetch('/api/ptm', ptm, '#/ptm');
   } catch (e) {
     title('PTM', '');
-    view.innerHTML = `<div class="card rise"><h3>PTMs could not be loaded</h3><p class="note">${esc(e.message)}</p></div>`;
+    view.innerHTML = `<div class="card rise"><h3>PTMs could not be loaded</h3><p class="note">${esc(e.message)}</p>${AGAIN}</div>`;
     return;
   }
   title('PTM', `Parent-teacher meetings · from Lighthouse at ${fmtTime(j.fetchedAt)}`);
@@ -4595,7 +4668,7 @@ async function health() {
   try {
     j = await swrFetch('/api/tutor-health', health, '#/health');
   } catch (e) {
-    view.innerHTML = `<div class="card rise"><h3>Tutor health could not be loaded</h3><p class="note">${esc(e.message)}</p></div>`;
+    view.innerHTML = `<div class="card rise"><h3>Tutor health could not be loaded</h3><p class="note">${esc(e.message)}</p>${AGAIN}</div>`;
     return;
   }
   const thTeams = j.teams || [];
