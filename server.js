@@ -2642,7 +2642,7 @@ app.post('/api/cron/mail-sample', express.text({ type: 'text/plain', limit: '4kb
         await sendCc({ to: tm.email, subject: SAMPLE_SUBJECT, html });
       }
       const day = istNow().date;
-      res.json({ samples: MailTrack.rows(day, day).rows.filter((r) => r.subject === SAMPLE_SUBJECT).map(({ name, at, ok, error, first, last, n, click }) => ({ name, at, ok, error, first, last, n, click })) });
+      res.json({ sent: G.tidyState(), samples: MailTrack.rows(day, day).rows.filter((r) => r.subject === SAMPLE_SUBJECT).map(({ name, at, ok, error, first, last, n, click }) => ({ name, at, ok, error, first, last, n, click })) });
     } catch (e) {
       res.status(502).json({ error: mailErr(e) });
     }
