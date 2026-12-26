@@ -69,7 +69,7 @@ function mkDraw() {
       <li><b>Opened</b> means the mail was displayed with its pictures. It does not prove it was read to the end.</li>
       <li><b>Not opened</b> can be wrong when pictures are switched off, or when only the notification was read.</li>
       <li><b>Link clicked</b> is the surest sign: a hub link in the mail was used.</li>
-      <li>Your own copy never counts. Opening someone’s copy from your Sent folder does count, so use this page instead.</li>
+      <li>Your own copy never counts. Opening someone’s copy from your Sent folder does count: press “That was me” to undo it.</li>
       <li>Only mails sent by the hub are tracked, not the ones you write in Gmail. Parents are never tracked.</li></ul></details>`;
   $('#mkQ').oninput = (e) => { mk.q = e.target.value; mk.shown = 60; mkPaint(); };
   $('#mkPerson').onchange = (e) => { mk.person = e.target.value; mkPaint(); };
@@ -115,7 +115,7 @@ function mkWhen(r) {
   if (r.untracked) return '';
   if (!r.ok) return `<small class="mk-bad">${esc(r.error || '')}</small>`;
   if (!r.first) return `<small>Sent ${mkAgo((Date.now() - Date.parse(r.at)) / 60000)} ago</small>`;
-  return `${esc(fmtTime(r.first))}<small>after ${mkAgo(mkTook(r))}${r.n > 1 ? `, seen ${r.n} times` : ''}${r.click ? ', link clicked' : ''}</small>`;
+  return `${esc(fmtTime(r.first))}<small>after ${mkAgo(mkTook(r))}${r.n > 1 ? `, seen ${r.n} times` : ''}${r.click ? ', link clicked' : ''}</small><button type="button" class="mk-me" data-mk-me="${esc(r.id)}" title="You opened this copy yourself: set it back to Not opened">That was me</button>`;
 }
 
 function mkPeople(rows) {
@@ -131,13 +131,24 @@ function mkPeople(rows) {
 }
 
 document.addEventListener('click', async (e) => {
-  const b = e.target.closest && e.target.closest('[data-mk-span],[data-mk-who],[data-mk-by],[data-mk-state],[data-mk-open],[data-mk-person],[data-mk-next]');
+  const b = e.target.closest && e.target.closest('[data-mk-span],[data-mk-who],[data-mk-by],[data-mk-state],[data-mk-open],[data-mk-person],[data-mk-next],[data-mk-me]');
   if (!b) return;
   const d = b.dataset;
   if ('mkSpan' in d) {
     mk.span = d.mkSpan;
     mk.shown = 60;
     return mailTracker();
+  }
+  if ('mkMe' in d) {
+    b.disabled = true;
+    try {
+      await api('/api/mail-tracker/not-them', { body: { id: d.mkMe } });
+      await mkLoad();
+      toast('Set back to Not opened.', 'ok');
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+    return mkPaint();
   }
   if ('mkWho' in d) { mk.who = d.mkWho; return mkDraw(); }
   if ('mkBy' in d) { mk.by = d.mkBy; return mkDraw(); }

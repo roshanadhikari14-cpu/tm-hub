@@ -78,6 +78,12 @@ test('opening and clicking are noted; a scanner in the first seconds is not', as
   assert.equal(T.seen(id, 'open', t + 600000), true);
   const e = mine()[0];
   assert.deepStrictEqual([e.n, Date.parse(e.first) - t, Date.parse(e.last) - t, Date.parse(e.click) - t], [2, 60000, 600000, 62000]);
+  // the sender had looked at it: back to not opened, and the next look counts again
+  assert.equal(T.notThem(id), true);
+  assert.deepStrictEqual([mine()[0].first, mine()[0].click, mine()[0].ok], [undefined, undefined, true]);
+  assert.equal(T.seen(id, 'open', t + 700000), true);
+  assert.equal(mine()[0].n, 1);
+  assert.equal(T.notThem(id.slice(0, 8) + '0'.repeat(20)), false);
   assert.equal(T.seen('../../config', 'open'), false);
   assert.equal(T.seen(id.slice(0, 8) + '0'.repeat(20), 'open'), false);
 });

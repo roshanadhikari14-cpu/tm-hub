@@ -2609,6 +2609,11 @@ app.get('/api/m/c/:id', async (req, res) => {
   if (!(req.user && e && req.user !== e.to)) await trackSeen(req.params.id, 'click');
   res.redirect(302, MailTrack.target(req.query.to, APP_URL().replace(/\/+$/, '')));
 });
+app.post('/api/mail-tracker/not-them', (req, res) => {
+  if (!tutorMailsOK(req)) return res.status(403).json({ error: 'Not allowed.' });
+  if (!MailTrack.notThem((req.body || {}).id)) return res.status(404).json({ error: 'This mail is not in the list any more.' });
+  res.json({ ok: true });
+});
 app.get('/api/mail-tracker', (req, res) => {
   if (!tutorMailsOK(req)) return res.status(403).json({ error: 'Not allowed.' });
   const today = istNow().date;

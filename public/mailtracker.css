@@ -37,3 +37,5 @@
   .mk-tools .sel { flex: 1 1 40%; min-width: 0; max-width: none; }
   .mk-figs { grid-template-columns: 1fr 1fr; gap: 10px; }
 }
+.mk-me { display: block; margin-top: 4px; padding: 2px 0; border: 0; background: none; font: inherit; font-size: 12.5px; color: var(--teal); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.mk-me:disabled { opacity: 0.5; cursor: default; }
