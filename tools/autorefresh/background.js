@@ -32,13 +32,33 @@ async function waitLoaded(tabId, ms = 45000) {
   return chrome.tabs.get(tabId);
 }
 
+// Right after the laptop wakes up the internet is often not back yet, and Chrome then shows its own error page instead
+// of Vantage. The page is loaded again after a wait; a script cannot run on an error page, which is how it is noticed.
+async function pageOpens(tabId, waits = [10000, 20000, 40000]) {
+  for (let i = 0; ; i++) {
+    try {
+      await chrome.scripting.executeScript({ target: { tabId }, func: () => 1 });
+      return true;
+    } catch (e) {
+      if (!/error page/i.test(e.message)) throw e;
+      if (i >= waits.length) return false;
+    }
+    await sleep(waits[i]);
+    await chrome.tabs.reload(tabId);
+    await sleep(1000);
+    await waitLoaded(tabId);
+    await sleep(4000);
+  }
+}
+
 async function runJob(job, windowId) {
   const tab = await chrome.tabs.create({ windowId, url: job.url, active: true });
   try {
     let t = await waitLoaded(tab.id);
     await sleep(5000); // the page draws its table after load
+    if (!(await pageOpens(tab.id))) return { ok: false, msg: 'Vantage did not open. Check the internet connection.' };
     t = await chrome.tabs.get(tab.id);
-    if (/\/login|accounts\.google/.test(t.url || '')) return { ok: false, msg: 'Vantage is signed out. Sign in once in Chrome.' };
+    if (/\/login|accounts\.google/.test(t.url || '')) return { ok: false, stop: true, msg: 'Vantage is signed out. Sign in once in Chrome.' };
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func: (k) => { window.__TMHUB_KEY = k; }, args: [self.TMHUB_KEY] });
     let res = null;
     for (let i = 0; i < 2; i++) {
@@ -47,7 +67,7 @@ async function runJob(job, windowId) {
       if (!/^ERROR/.test(res) || /WRONG TEAM/.test(res)) break;
       await sleep(10000);
     }
-    return { ok: !/^ERROR/.test(res), msg: res };
+    return { ok: !/^ERROR/.test(res), stop: /WRONG TEAM/.test(res), msg: res };
   } catch (e) {
     return { ok: false, msg: 'ERROR: ' + e.message };
   } finally {
@@ -56,7 +76,8 @@ async function runJob(job, windowId) {
 }
 
 let busy = false;
-async function runAll(why, jobs = JOBS) {
+const TRIES = 4; // a failed job is tried again every five minutes, this many times in all for one slot
+async function runAll(why, jobs = JOBS, final = () => true) {
   if (busy) return;
   busy = true;
   const at = new Date().toISOString();
@@ -69,27 +90,39 @@ async function runAll(why, jobs = JOBS) {
     chrome.windows.remove(win.id).catch(() => {});
     busy = false;
   }
-  const ok = out.every((x) => x.ok);
-  await chrome.storage.local.set({ last: { at, why, ok, out } });
+  // every job keeps its own last result, so a good run of one never hides a failure of the other
+  const { results = {} } = await chrome.storage.local.get('results');
+  for (const x of out) results[x.job] = { at, why, ok: x.ok, msg: x.msg };
+  await chrome.storage.local.set({ results });
+  const ok = Object.values(results).every((x) => x.ok);
   chrome.action.setBadgeText({ text: ok ? '' : '!' });
   chrome.action.setBadgeBackgroundColor({ color: '#c0392b' });
-  if (!ok) chrome.notifications.create({ type: 'basic', iconUrl: 'icon.png', title: 'TM Hub refresh failed', message: out.filter((x) => !x.ok).map((x) => `${x.job}: ${x.msg}`).join('\n').slice(0, 250) });
+  const tell = out.filter((x) => !x.ok && final(x)); // nothing is said while it will still be tried again
+  if (tell.length) chrome.notifications.create({ type: 'basic', iconUrl: 'icon.png', title: 'TM Hub refresh failed', message: tell.map((x) => `${x.job}: ${x.msg}`).join('\n').slice(0, 250) });
   return out;
 }
 
 async function tick() {
   const now = ist();
   if (busy) return; // the next tick, five minutes later, picks up what is due
-  const { ran = {} } = await chrome.storage.local.get('ran'); // job name -> the last slot it ran for
+  const { slots = {} } = await chrome.storage.local.get('slots'); // job name -> { key: its latest slot, tries, done }
   const key = (job) => `${now.day} ${dueSlot(job, now)}`;
-  const jobs = JOBS.filter((job) => dueSlot(job, now) && ran[job.name] !== key(job));
+  const jobs = JOBS.filter((job) => {
+    const s = slots[job.name];
+    return dueSlot(job, now) && !(s && s.key === key(job) && (s.done || s.tries >= TRIES));
+  });
   if (!jobs.length) return;
-  for (const job of jobs) ran[job.name] = key(job);
-  await chrome.storage.local.set({ ran });
-  await runAll('scheduled ' + jobs.map((job) => dueSlot(job, now)).join(', '), jobs);
+  for (const job of jobs) {
+    const s = slots[job.name];
+    slots[job.name] = { key: key(job), tries: s && s.key === key(job) ? s.tries + 1 : 1, done: false };
+  }
+  await chrome.storage.local.set({ slots }); // counted before the run, so a run that is cut off cannot repeat for ever
+  const out = await runAll('scheduled ' + jobs.map((job) => dueSlot(job, now)).join(', '), jobs, (x) => x.stop || slots[x.job].tries >= TRIES);
+  for (const x of out || []) if (x.ok || x.stop) slots[x.job].done = true;
+  await chrome.storage.local.set({ slots });
 }
 
-chrome.runtime.onInstalled.addListener(() => chrome.alarms.create('tick', { periodInMinutes: 5 }));
+chrome.runtime.onInstalled.addListener(() => { chrome.alarms.create('tick', { periodInMinutes: 5 }); tick(); });
 chrome.runtime.onStartup.addListener(() => { chrome.alarms.create('tick', { periodInMinutes: 5 }); tick(); });
 chrome.alarms.onAlarm.addListener((a) => a.name === 'tick' && tick());
 chrome.runtime.onMessage.addListener((m, _s, reply) => {
