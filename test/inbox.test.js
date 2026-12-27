@@ -167,3 +167,19 @@ test('whose turn it is: named in the mail, otherwise in To, never him from CC al
   assert.deepStrictEqual(who(m(['Boss Man'], [], 'Please confirm'), undefined), [true, '']);
   assert.deepStrictEqual(who(m(['Boss Man'], [], 'Thanks'), [1], 'info'), [false, '']);
 });
+
+test('a mail he closed leaves the list until a newer one arrives in it', async () => {
+  const th = 'c105ed000001', now = Date.now();
+  let mails = [msg('c105ed0000a1', 'asha@uprio.com', now - 5000)];
+  const get = async (p) => (/^threads\?/.test(p) ? { threads: [{ id: th, historyId: String(mails.length) }] } : { id: th, messages: mails });
+  const look = async () => { const j = await Inbox.waiting(get, ME); return [j.rows.length, j.closed.length]; };
+  assert.deepStrictEqual(await look(), [1, 0]);
+  assert.equal(Inbox.close('../x', 'c105ed0000a1', true), null);
+  Inbox.close(th, 'c105ed0000a1', true);
+  assert.deepStrictEqual(await look(), [0, 1]);
+  Inbox.close(th, 'c105ed0000a1', false);
+  assert.deepStrictEqual(await look(), [1, 0]);
+  Inbox.close(th, 'c105ed0000a1', true);
+  mails = [...mails, msg('c105ed0000a2', 'asha@uprio.com', now)];
+  assert.deepStrictEqual(await look(), [1, 0]);
+});

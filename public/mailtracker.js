@@ -87,7 +87,7 @@ async function mkGmailRead() {
     }
   };
   try {
-    await list((cost) => mkStep(() => api('/api/mail-inbox'), (j) => { mk.inbox = j; mkSort(); }, cost), (e) => { mk.inErr = e; });
+    await list((cost) => mkStep(() => api('/api/mail-inbox'), mkTake, cost), (e) => { mk.inErr = e; });
     if (mk.inbox) await mkMarks();
     await list(mkLoadGmail, (e) => { mk.gmailErr = e; });
     // he chose 30 days while the first two weeks were being read
@@ -138,6 +138,31 @@ const mkInNeeds = () => ((mk.inbox || {}).rows || []).filter(mkMyTurn);
 const mkTabs = () => `<div class="mk-tabs" role="group" aria-label="Mails">${[['home', 'Overview'], ['inbox', `Waiting for your reply${mk.inbox ? ` (${mkInNeeds().length})` : ''}`], ['sent', 'Sent by you'], ['write', 'Write a mail']].map(([k, t]) => `<button type="button" data-mk-tab="${k}" aria-pressed="${mk.tab === k}">${t}</button>`).join('')}</div>`;
 
 /* ---- importance of the waiting mails ---- */
+// what he closed or opened again on this page counts at once, also against a list that was already on its way
+const mkShut = new Map();
+function mkTake(j) {
+  const all = [...j.rows, ...(j.closed || [])];
+  const was = new Set((j.closed || []).map((r) => r.id));
+  const shut = (r) => (mkShut.has(r.id) ? mkShut.get(r.id) : was.has(r.id));
+  mk.inbox = { ...j, rows: all.filter((r) => !shut(r)), closed: all.filter(shut) };
+  mkSort();
+}
+async function mkSetClosed(b, closed) {
+  const r = [...mk.inbox.rows, ...mk.inbox.closed].find((x) => x.id === mk.panel.inbox);
+  if (!r) return;
+  b.disabled = true;
+  try {
+    await api('/api/mail-inbox/close', { body: { thread: r.thread, id: r.id, closed } });
+  } catch (e) {
+    b.disabled = false;
+    return toast(e.message, 'err');
+  }
+  mkShut.set(r.id, closed);
+  mkTake(mk.inbox);
+  mkClose();
+  mkShow();
+  toast(closed ? 'Closed. It comes back if a new mail arrives in it.' : 'Open again.');
+}
 function mkSort() {
   const rank = (r) => { const i = MK_RANK.indexOf(r.mark); return i < 0 ? 3 : i; };
   mk.inbox.rows.sort((a, b) => mkMyTurn(b) - mkMyTurn(a) || rank(a) - rank(b) || b.direct - a.direct || b.at.localeCompare(a.at));
@@ -502,11 +527,14 @@ function mkInDraw() {
 }
 function mkInPaint() {
   const q = mk.inQ.trim().toLowerCase();
-  const all = mk.inbox.rows.filter((r) => (!mk.inWho || (r.who === 'tutor') === (mk.inWho === 'tutor')) && (!q || `${r.name} ${r.from} ${r.subject} ${r.line || ''}`.toLowerCase().includes(q)));
+  const pass = (r) => (!mk.inWho || (r.who === 'tutor') === (mk.inWho === 'tutor')) && (!q || `${r.name} ${r.from} ${r.subject} ${r.line || ''}`.toLowerCase().includes(q));
+  const all = mk.inbox.rows.filter(pass);
+  const shut = mk.inbox.closed.filter(pass).sort((a, b) => b.at.localeCompare(a.at));
+  if (mk.inFor === 'closed' && !shut.length) mk.inFor = 'needs';
   const has = { '': () => true, needs: mkMyTurn, others: mkTheirs, info: (r) => r.mark === 'info' };
   const f = (k) => has[k] || ((r) => r.mine && r.mark === k);
-  $('#mkInFor').innerHTML = [['needs', 'Your turn'], ...MK_RANK.filter((k) => k !== 'info').map((k) => [k, MK_MARKS[k][0]]), ['others', 'Waiting for someone else'], ['info', MK_MARKS.info[0]], ['', 'All']].map(([k, t]) => `<button type="button" data-mk-for="${k}" aria-pressed="${mk.inFor === k}">${t} <i>${all.filter(f(k)).length}</i></button>`).join('');
-  const rows = all.filter(f(mk.inFor));
+  $('#mkInFor').innerHTML = [['needs', 'Your turn'], ...MK_RANK.filter((k) => k !== 'info').map((k) => [k, MK_MARKS[k][0]]), ['others', 'Waiting for someone else'], ['info', MK_MARKS.info[0]], ['', 'All'], ...(shut.length ? [['closed', 'Closed by you']] : [])].map(([k, t]) => `<button type="button" data-mk-for="${k}" aria-pressed="${mk.inFor === k}">${t} <i>${k === 'closed' ? shut.length : all.filter(f(k)).length}</i></button>`).join('');
+  const rows = mk.inFor === 'closed' ? shut : all.filter(f(mk.inFor));
   $('#mkInList').innerHTML = !rows.length ? `<p class="mk-empty">${mk.inbox.rows.length ? 'No mail here.' : 'Nothing is waiting for your reply.'}</p>` : `<ul class="mk-in">${rows.map(mkInRow).join('')}</ul>`;
 }
 // what is wanted, and from whom
@@ -516,14 +544,16 @@ function mkAsks(r, ask) {
   return `<dl class="mk-act"><dt>To do</dt><dd>${esc(ask)}</dd><dt>By</dt><dd><b>${esc(who)}</b>${r.mine ? '' : `<small>${r.direct ? 'You are in To, but the mail asks someone else.' : 'You are only in CC. Nothing is asked from you.'}</small>`}</dd></dl>`;
 }
 function mkInMail(p) {
-  const r = mk.inbox.rows.find((x) => x.id === p.inbox) || { name: '', subject: 'Mail', at: new Date(), thread: '' };
+  const shut = mk.inbox.closed.some((x) => x.id === p.inbox);
+  const r = [...mk.inbox.rows, ...mk.inbox.closed].find((x) => x.id === p.inbox) || { name: '', subject: 'Mail', at: new Date(), thread: '' };
   const url = '/api/mail-inbox/' + encodeURIComponent(p.inbox);
   mkText('s:' + p.inbox, url + '/summary', { body: {} });
   const sum = mk.texts.get('s:' + p.inbox);
   const again = (k) => `<button type="button" class="mk-me" data-mk-again="${esc(k + p.inbox)}">Try again</button>`;
   return [
     `<h3>${esc(r.subject)}</h3><div class="sub">${esc(r.name)}, ${esc(mkTime(r.at))}</div>`,
-    `<section class="dsec"><header class="mk-sumhead"><h4>Summary</h4>${r.mark ? mkMark(r) : ''}</header>${sum.wait ? '<p class="note">Making the summary</p>' : sum.error ? `<p class="note">${esc(sum.error)}</p>${again('s:')}` : `<ul class="mk-points">${sum.points.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${mkAsks(r, sum.ask)}<p class="note">Written by Gemini. Check the mail below before acting on it.</p>`}</section>${mkTalk(r.thread)}`,
+    `<section class="dsec"><header class="mk-sumhead"><h4>Summary</h4>${r.mark ? mkMark(r) : ''}</header>${sum.wait ? '<p class="note">Making the summary</p>' : sum.error ? `<p class="note">${esc(sum.error)}</p>${again('s:')}` : `<ul class="mk-points">${sum.points.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${mkAsks(r, sum.ask)}<p class="note">Written by Gemini. Check the mail below before acting on it.</p>`}
+      ${r.thread ? `<div class="mk-shut"><button type="button" class="btn btn-ghost" data-mk-shut="${shut ? '' : '1'}">${shut ? 'Open again' : 'Mark as closed'}</button><span>${shut ? 'You closed this mail. It is in no list and not in the 7 PM mail.' : 'No reply needed? It leaves every list and the 7 PM mail.'}</span></div>` : ''}</section>${mkTalk(r.thread)}`,
   ];
 }
 
@@ -604,7 +634,7 @@ async function mkSend() {
 }
 
 document.addEventListener('click', async (e) => {
-  const b = e.target.closest && e.target.closest('[data-mk-span],[data-mk-who],[data-mk-by],[data-mk-state],[data-mk-mail],[data-mk-person],[data-mk-next],[data-mk-me],[data-mk-tab],[data-mk-for],[data-mk-in],[data-mk-close],[data-mk-back],[data-mk-again],[data-mk-go],[data-mk-src],[data-mk-from],[data-mk-with],[data-mk-sort]');
+  const b = e.target.closest && e.target.closest('[data-mk-span],[data-mk-who],[data-mk-by],[data-mk-state],[data-mk-mail],[data-mk-person],[data-mk-next],[data-mk-me],[data-mk-tab],[data-mk-for],[data-mk-in],[data-mk-close],[data-mk-back],[data-mk-again],[data-mk-go],[data-mk-src],[data-mk-from],[data-mk-with],[data-mk-shut],[data-mk-sort]');
   if (!b) return;
   const d = b.dataset;
   if ('mkClose' in d) return mkClose();
@@ -614,6 +644,7 @@ document.addEventListener('click', async (e) => {
   if ('mkSrc' in d) { mk.src = d.mkSrc; mk.state = ''; return mkDraw(); }
   if ('mkFrom' in d) { mk.inWho = d.mkFrom; return mkInDraw(); }
   if ('mkSort' in d) return mkMarks().catch(() => {});
+  if ('mkShut' in d) return mkSetClosed(b, Boolean(d.mkShut));
   if ('mkWith' in d) { mk.panel.with = d.mkWith; return mkPanel(); }
   if ('mkIn' in d) return mkOpen({ inbox: d.mkIn });
   if ('mkFor' in d) { mk.inFor = d.mkFor; return mkInPaint(); }

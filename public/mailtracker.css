@@ -250,3 +250,6 @@
 .mk-one header { justify-content: flex-start; }
 .mk-one header > .pill { margin-left: auto; }
 @media (max-width: 1100px) { .mk-in button { grid-template-columns: minmax(0, 1fr) auto; } }
+
+/* closed by him: no reply needed */
+.mk-shut { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }

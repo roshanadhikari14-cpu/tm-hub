@@ -2698,6 +2698,13 @@ app.get('/api/mail-inbox', ownMail(async (req, box) => {
   await persist.push();
   return out;
 }));
+app.post('/api/mail-inbox/close', async (req, res) => {
+  if (!tutorMailsOK(req)) return res.status(403).json({ error: 'Not allowed.' });
+  const b = req.body || {};
+  const out = Inbox.close(b.thread, b.id, b.closed === true);
+  if (!out) return res.status(400).json({ error: 'Which mail?' });
+  res.json(out);
+});
 app.post('/api/mail-inbox/marks', ownMail((req, box) => Inbox.mark(box.get, Array.isArray(req.body && req.body.ids) ? req.body.ids : [], box.me, undefined, () => persist.push())));
 app.get('/api/mail-written', ownMail(async (req, box) => {
   const days = Math.min(30, Math.max(1, Number(req.query.days) || 14));
