@@ -129,13 +129,17 @@ function mkRows() {
   const own = ((mk.gmail || {}).rows || []).filter((r) => day(r.at) >= mkDay(back) && day(r.at) <= mkDay(till));
   return [...(mk.src === 'gmail' ? [] : mk.data ? mk.data.rows : []), ...(mk.src === 'hub' ? [] : own)].sort((a, b) => b.at.localeCompare(a.at) || a.name.localeCompare(b.name));
 }
-const mkInNeeds = () => ((mk.inbox || {}).rows || []).filter((r) => r.mark !== 'info');
-const mkTabs = () => `<div class="mk-tabs" role="group" aria-label="Mails">${[['home', 'Overview'], ['inbox', `Waiting for your reply${mk.inbox ? ` (${mk.inbox.rows.length}${mk.inbox.more ? '+' : ''})` : ''}`], ['sent', 'Sent by you'], ['write', 'Write a mail']].map(([k, t]) => `<button type="button" data-mk-tab="${k}" aria-pressed="${mk.tab === k}">${t}</button>`).join('')}</div>`;
+// his turn, or somebody else's; mails that ask nothing belong to neither
+const mkMyTurn = (r) => r.mine && r.mark !== 'info';
+const mkTheirs = (r) => !r.mine && r.mark !== 'info';
+const mkOwner = (r) => (r.mark === 'info' ? '' : [...(r.mine ? ['You'] : []), ...(r.owners || [])].join(', '));
+const mkInNeeds = () => ((mk.inbox || {}).rows || []).filter(mkMyTurn);
+const mkTabs = () => `<div class="mk-tabs" role="group" aria-label="Mails">${[['home', 'Overview'], ['inbox', `Waiting for your reply${mk.inbox ? ` (${mkInNeeds().length})` : ''}`], ['sent', 'Sent by you'], ['write', 'Write a mail']].map(([k, t]) => `<button type="button" data-mk-tab="${k}" aria-pressed="${mk.tab === k}">${t}</button>`).join('')}</div>`;
 
 /* ---- importance of the waiting mails ---- */
 function mkSort() {
   const rank = (r) => { const i = MK_RANK.indexOf(r.mark); return i < 0 ? 3 : i; };
-  mk.inbox.rows.sort((a, b) => rank(a) - rank(b) || b.direct - a.direct || b.at.localeCompare(a.at));
+  mk.inbox.rows.sort((a, b) => mkMyTurn(b) - mkMyTurn(a) || rank(a) - rank(b) || b.direct - a.direct || b.at.localeCompare(a.at));
 }
 async function mkMarks() {
   if (mk.marking) return;
@@ -168,7 +172,7 @@ const mkMarkNote1 = () => {
   const left = mk.inbox ? mk.inbox.rows.filter((r) => !r.mark).length : 0;
   return mk.marking && left ? `<p class="note mk-since" role="status">Gemini is reading ${left} mails to mark what is urgent.</p>` : mk.markErr && left ? `<p class="note mk-since">${left} mails are not sorted yet: ${esc(mk.markErr)} <button type="button" class="mk-me mk-inline" data-mk-sort>Try again</button></p>` : '';
 };
-const mkInRow = (r) => `<li><button type="button" data-mk-in="${esc(r.id)}"${r.unread ? ' class="new"' : ''}><span class="who">${esc(r.name)}<small>${MK_WHO[r.who] || 'Team'}${r.direct ? '' : ', you in CC'}</small></span><span class="what"><b>${esc(r.subject)}</b><small>${esc(r.line || '')}</small></span><span class="when">${mkMark(r)}<small>${esc(mkTime(r.at))}</small></span></button></li>`;
+const mkInRow = (r) => `<li><button type="button" data-mk-in="${esc(r.id)}"${r.unread ? ' class="new"' : ''}><span class="who">${esc(r.name)}<small>${MK_WHO[r.who] || 'Team'}${r.direct ? '' : ', you in CC'}</small></span><span class="what"><b>${esc(r.subject)}</b><small>${esc(r.line || '')}</small>${mkOwner(r) ? `<small class="mk-turn${r.mine ? ' me' : ''}">${r.mine ? 'Your turn' : 'Waiting for'}${r.mine && !(r.owners || []).length ? '' : ` ${r.mine ? 'with ' : ''}${esc(r.owners.join(', '))}`}</small>` : ''}</span><span class="when">${mkMark(r)}<small>${esc(mkTime(r.at))}</small></span></button></li>`;
 
 /* ---- overview ---- */
 function mkHome() {
@@ -183,22 +187,23 @@ function mkHome() {
   const byMail = new Map();
   for (const r of own || []) byMail.set(r.m, [...(byMail.get(r.m) || []), r]);
   const silent = [...byMail.values()].filter((l) => l.every((r) => !r.reply && !r.report)).reverse();
-  const first = (inb || []).filter((r) => r.mark ? r.mark !== 'info' : r.direct);
+  const first = (inb || []).filter(mkMyTurn);
+  const theirs = (inb || []).filter(mkTheirs);
   const people = new Map();
   for (const r of (mk.data || {}).rows || []) if (r.who === 'tm') people.set(r.to, [...(people.get(r.to) || []), r]);
   const tms = [...people.values()].map((l) => ({ l, n: mkCount(l) })).filter((x) => x.n.known).sort((a, b) => mkPct(a.n) - mkPct(b.n) || b.n.waiting - a.n.waiting);
   view.innerHTML = `${mkTabs()}
     <div class="mk-figs">
-      ${fig('urgent', 'Urgent', count((r) => r.mark === 'urgent'), 'needs you today or tomorrow')}
-      ${fig('approval', 'Approval pending', count((r) => r.mark === 'approval'), 'waiting for your yes or no')}
-      ${fig('important', 'Important', count((r) => r.mark === 'important'), 'complaints, exits, salary matters')}
-      ${fig('tutor', 'From tutors', count((r) => r.who === 'tutor'), 'not answered yet')}
+      ${fig('urgent', 'Urgent', count((r) => r.mine && r.mark === 'urgent'), 'needs you today or tomorrow')}
+      ${fig('approval', 'Approval pending', count((r) => r.mine && r.mark === 'approval'), 'waiting for your yes or no')}
+      ${fig('important', 'Important', count((r) => r.mine && r.mark === 'important'), 'complaints, exits, salary matters')}
+      ${fig('tutor', 'From tutors', count((r) => r.who === 'tutor' && mkMyTurn(r)), 'not answered yet')}
       ${fig('quiet', 'No reply to you', own ? silent.length : mk.gmailErr ? '?' : '…', 'your Gmail mails, reports left out')}
       ${fig('opened', 'Hub mails opened', n ? (mkPct(n) === null ? '0%' : mkPct(n) + '%') : mk.sentErr ? '?' : '…', n ? `${n.opened} of ${n.known} tracked` : '')}
     </div>
     ${mkMarkNote()}
     <section class="card mk-card mk-part"><header><h3>Needs you first</h3><button type="button" class="mk-me" data-mk-go="needs">See all${inb ? ` (${mkInNeeds().length})` : ''}</button></header>
-      ${!inb ? (mk.inErr ? bad(mk.inErr) : wait) : first.length ? `<ul class="mk-in">${first.slice(0, 8).map(mkInRow).join('')}</ul>` : '<p class="mk-empty">Nothing needs your reply.</p>'}</section>
+      ${!inb ? (mk.inErr ? bad(mk.inErr) : wait) : first.length ? `<ul class="mk-in">${first.slice(0, 8).map(mkInRow).join('')}</ul>` : '<p class="mk-empty">Nothing needs your reply.</p>'}${theirs.length ? `<p class="mk-other"><button type="button" class="mk-me" data-mk-go="others">${theirs.length} more ${theirs.length === 1 ? 'mail waits' : 'mails wait'} for someone else, you are only copied or not the one asked</button></p>` : ''}</section>
     <div class="mk-two">
       <section class="card mk-card mk-part"><header><h3>Nobody replied to you yet</h3><button type="button" class="mk-me" data-mk-go="quiet">See all</button></header>
         ${!own ? (mk.gmailErr ? bad(mk.gmailErr) : wait) : silent.length ? `<ul class="mk-mails">${silent.slice(0, 6).map((l) => `<li><button type="button" data-mk-mail="${esc(l[0].m)}"><span><b>${esc(l[0].subject)}</b><small>${l.length > 1 ? `${l.length} people` : esc(l[0].name)}, sent ${mkGap(l[0].at, new Date()).split(' ').slice(0, 2).join(' ')} ago</small></span></button></li>`).join('')}</ul>` : '<p class="mk-empty">Every mail you wrote has a reply.</p>'}</section>
@@ -207,7 +212,7 @@ function mkHome() {
     </div>`;
 }
 function mkGo(to) {
-  if (['urgent', 'approval', 'important', 'needs', 'tutor'].includes(to)) Object.assign(mk, { tab: 'inbox', inQ: '', inFor: to === 'tutor' ? '' : to, inWho: to === 'tutor' ? 'tutor' : '' });
+  if (['urgent', 'approval', 'important', 'needs', 'others', 'tutor'].includes(to)) Object.assign(mk, { tab: 'inbox', inQ: '', inFor: to === 'tutor' ? 'needs' : to, inWho: to === 'tutor' ? 'tutor' : '' });
   else Object.assign(mk, { tab: 'sent', q: '', who: '', person: '', kind: '', by: to === 'people' ? 'person' : 'mail', src: to === 'quiet' ? 'gmail' : 'hub', state: to === 'people' ? '' : to });
   mkShow();
   scrollTo(0, 0);
@@ -464,7 +469,7 @@ function mkInDraw() {
     return;
   }
   view.innerHTML = `${mkTabs()}
-    <p class="note mk-since">Mails from @uprio.com and tutors in your inbox, last ${mk.inbox.days} days, that you have not replied to. Mails from admin, calendar invitations and automatic answers are left out.${mk.inbox.more ? ' Only the newest are shown.' : ''}</p>
+    <p class="note mk-since">Mails from @uprio.com and tutors in your inbox, last ${mk.inbox.days} days, that you have not replied to. “Your turn” and “Waiting for” go by the newest mail of the conversation: whom it names or asks, otherwise who is in To. Mails from admin, calendar invitations and automatic answers are left out.${mk.inbox.more ? ' Only the newest are shown.' : ''}</p>
     ${mk.inErr ? `<p class="note mk-since">The list could not be refreshed: ${esc(mk.inErr)}</p>` : ''}${mkMarkNote()}
     <div class="card mk-card"><div class="mk-tools">
       <div class="mk-seg" role="group" aria-label="From">${[['', 'Everyone'], ['team', 'Team'], ['tutor', 'Tutors']].map(([k, t]) => `<button type="button" data-mk-from="${k}" aria-pressed="${mk.inWho === k}">${t}</button>`).join('')}</div>
@@ -478,11 +483,17 @@ function mkInDraw() {
 function mkInPaint() {
   const q = mk.inQ.trim().toLowerCase();
   const all = mk.inbox.rows.filter((r) => (!mk.inWho || (r.who === 'tutor') === (mk.inWho === 'tutor')) && (!q || `${r.name} ${r.from} ${r.subject} ${r.line || ''}`.toLowerCase().includes(q)));
-  const has = { '': () => true, needs: (r) => r.mark !== 'info' };
-  const f = (k) => has[k] || ((r) => r.mark === k);
-  $('#mkInFor').innerHTML = [['needs', 'Needs you'], ...MK_RANK.map((k) => [k, MK_MARKS[k][0]]), ['', 'All']].map(([k, t]) => `<button type="button" data-mk-for="${k}" aria-pressed="${mk.inFor === k}">${t} <i>${all.filter(f(k)).length}</i></button>`).join('');
+  const has = { '': () => true, needs: mkMyTurn, others: mkTheirs, info: (r) => r.mark === 'info' };
+  const f = (k) => has[k] || ((r) => r.mine && r.mark === k);
+  $('#mkInFor').innerHTML = [['needs', 'Your turn'], ...MK_RANK.filter((k) => k !== 'info').map((k) => [k, MK_MARKS[k][0]]), ['others', 'Waiting for someone else'], ['info', MK_MARKS.info[0]], ['', 'All']].map(([k, t]) => `<button type="button" data-mk-for="${k}" aria-pressed="${mk.inFor === k}">${t} <i>${all.filter(f(k)).length}</i></button>`).join('');
   const rows = all.filter(f(mk.inFor));
   $('#mkInList').innerHTML = !rows.length ? `<p class="mk-empty">${mk.inbox.rows.length ? 'No mail here.' : 'Nothing is waiting for your reply.'}</p>` : `<ul class="mk-in">${rows.map(mkInRow).join('')}</ul>`;
+}
+// what is wanted, and from whom
+function mkAsks(r, ask) {
+  const who = mkOwner(r);
+  if (!ask || !who) return `<p class="mk-asks">${esc(ask || 'Nothing is asked.')}</p>`;
+  return `<dl class="mk-act"><dt>To do</dt><dd>${esc(ask)}</dd><dt>By</dt><dd><b>${esc(who)}</b>${r.mine ? '' : `<small>${r.direct ? 'You are in To, but the mail asks someone else.' : 'You are only in CC. Nothing is asked from you.'}</small>`}</dd></dl>`;
 }
 function mkInMail(p) {
   const r = mk.inbox.rows.find((x) => x.id === p.inbox) || { name: '', subject: 'Mail', at: new Date(), thread: '' };
@@ -494,7 +505,7 @@ function mkInMail(p) {
   const again = (k) => `<button type="button" class="mk-me" data-mk-again="${esc(k + p.inbox)}">Try again</button>`;
   return [
     `<h3>${esc(r.subject)}</h3><div class="sub">${esc(r.name)}, ${esc(mkTime(r.at))}</div>`,
-    `<section class="dsec"><header class="mk-sumhead"><h4>Summary</h4>${r.mark ? mkMark(r) : ''}</header>${sum.wait ? '<p class="note">Making the summary</p>' : sum.error ? `<p class="note">${esc(sum.error)}</p>${again('s:')}` : `<ul class="mk-points">${sum.points.map((x) => `<li>${esc(x)}</li>`).join('')}</ul><p class="mk-asks"><b>${sum.ask ? 'Wants from you: ' : ''}</b>${esc(sum.ask || 'Nothing is asked from you.')}</p><p class="note">Written by Gemini. Check the mail below before acting on it.</p>`}${m.mail ? mkGmail(m.me, m.mail.thread) : ''}</section>
+    `<section class="dsec"><header class="mk-sumhead"><h4>Summary</h4>${r.mark ? mkMark(r) : ''}</header>${sum.wait ? '<p class="note">Making the summary</p>' : sum.error ? `<p class="note">${esc(sum.error)}</p>${again('s:')}` : `<ul class="mk-points">${sum.points.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${mkAsks(r, sum.ask)}<p class="note">Written by Gemini. Check the mail below before acting on it.</p>`}${m.mail ? mkGmail(m.me, m.mail.thread) : ''}</section>
      <section class="mk-mailbox"><h4>Full mail</h4>${m.wait ? '<p class="note">Reading the mail</p>' : m.error ? `<p class="note">${esc(m.error)}</p>${again('m:')}` : mkLetter(m.mail, m.me)}</section>`,
   ];
 }

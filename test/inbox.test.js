@@ -83,7 +83,7 @@ test('marks are asked once, checked, and kept without the text', async () => {
   let calls = 0;
   const ai = async (o) => { calls++; assert.doesNotMatch(o.parts[0], /9876543210/); return { data: { mails: [{ n: 1, mark: 'approval', line: 'Wants leave approved' }, { n: 2, mark: 'nonsense', line: 'x' }, { n: 9, mark: 'urgent', line: 'x' }] } }; };
   const ids = ['aaaaaaaaaaa1', 'aaaaaaaaaaa2', '../profile'];
-  assert.deepStrictEqual((await Inbox.mark(get, ids, ME, ai)).marks, { aaaaaaaaaaa1: { mark: 'approval', line: 'Wants leave approved' } });
+  assert.deepStrictEqual((await Inbox.mark(get, ids, ME, ai)).marks, { aaaaaaaaaaa1: { mark: 'approval', line: 'Wants leave approved', mine: true, owners: [] } });
   await Inbox.mark(get, ['aaaaaaaaaaa1'], ME, ai);
   assert.equal(calls, 1);
   assert.match((await Inbox.mark(get, ['aaaaaaaaaaa3'], ME, async () => { throw new Error('x'); })).error, /busy/);
@@ -115,7 +115,7 @@ test('Gmail is read in steps, only for what changed, and a full minute is not an
 test('an urgent mark is made again after two days, other marks stay', async () => {
   const f = require('path').join(DATA, 'mail-track', 'marks.json');
   const days = (n) => new Date(Date.now() - n * 86400000).toISOString();
-  const k = (mark, on) => ({ mark, line: 'x', at: days(4), on, v: 2 });
+  const k = (mark, on) => ({ mark, line: 'x', at: days(4), on, v: 3 });
   require('fs').writeFileSync(f, JSON.stringify({ c00000000000: k('urgent', days(3)), c00000000001: k('urgent', days(1)), c00000000002: k('reply', days(3)), c00000000003: { mark: 'reply', line: 'x', at: days(4) } }));
   const get = async (p) => (p.startsWith('threads?') ? { threads: [0, 1, 2, 3].map((i) => ({ id: 'c0000000000' + i, historyId: '7' })) } : assert.fail(p));
   assert.deepStrictEqual((await Inbox.waiting(get, ME)).rows.map((r) => [r.id.slice(-1), r.mark]).sort(), [['0', undefined], ['1', 'urgent'], ['2', 'reply'], ['3', undefined]]);
@@ -145,4 +145,18 @@ test('a mail keeps its layout, without scripts, markers and the older mails', as
   const own = (to) => async () => msg('2', ME, 5, { h: { To: to }, body: { mimeType: 'text/plain', body: { data: b64('ok') } } });
   assert.equal((await Inbox.sent(own('asha@uprio.com'), { id: 'aaaaaaaaaaaa' }, ME)).text, 'ok');
   assert.equal(await Inbox.sent(own('mum@other.example'), { id: 'aaaaaaaaaaaa' }, ME), null);
+});
+
+test('whose turn it is: named in the mail, otherwise in To, never him from CC alone', () => {
+  const p = (name) => ({ name, addr: name === 'Boss Man' ? ME : name.split(' ')[0].toLowerCase() + '@uprio.com' });
+  const m = (to, cc, text) => ({ toList: to.map(p), ccList: cc.map(p), text });
+  const who = (x, act, mark = 'reply') => { const r = Inbox.actors(x, ME, act, mark); return [r.mine, r.owners.join()]; };
+  assert.deepStrictEqual(who(m(['Aman C'], ['Adesh C', 'Boss Man'], 'Hi Sir, please cancel'), [1]), [false, 'Aman C']);
+  assert.deepStrictEqual(who(m(['Aman C'], ['Boss Man'], 'Hi Sir, please cancel'), [2]), [false, 'Aman C']); // Gemini picked him without a reason
+  assert.deepStrictEqual(who(m(['Aman C'], ['Boss Man'], 'Boss, please approve'), [2]), [true, '']);
+  assert.deepStrictEqual(who(m(['Gaurav K'], ['Rahul S', 'Boss Man'], 'Hello Rahul, please share the book'), [2]), [false, 'Rahul S']);
+  assert.deepStrictEqual(who(m(['Boss Man'], ['Aman C'], '@Aman C please check'), [2]), [false, 'Aman C']);
+  assert.deepStrictEqual(who(m(['Boss Man', 'Dibya K'], [], 'Please confirm'), [2]), [true, 'Dibya K']); // To both, nobody named
+  assert.deepStrictEqual(who(m(['Boss Man'], [], 'Please confirm'), undefined), [true, '']);
+  assert.deepStrictEqual(who(m(['Boss Man'], [], 'Thanks'), [1], 'info'), [false, '']);
 });

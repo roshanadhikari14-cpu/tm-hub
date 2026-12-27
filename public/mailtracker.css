@@ -168,3 +168,15 @@
   .mk-letter time { grid-column: 2; }
   .mk-paper { padding: 14px; }
 }
+
+/* whose turn it is */
+.mk-in .mk-turn { font-weight: 600; color: #8a5a00; }
+.mk-in .mk-turn.me { color: var(--teal); }
+.mk-other { margin: 0; padding: 12px 16px; border-top: 1px solid var(--line); }
+.mk-other .mk-me { margin: 0; }
+.mk-act { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; margin: 14px 0 10px; }
+.mk-act dt { color: var(--ink-2); }
+.mk-act dd { margin: 0; }
+.mk-act small { display: block; margin-top: 2px; font-size: 13px; color: var(--ink-2); }
+.mk-from summary:focus:not(:focus-visible) { outline: none; }
+.mk-from summary:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; border-radius: 4px; }
