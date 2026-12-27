@@ -2653,14 +2653,19 @@ app.post('/api/cron/mail-sample', express.text({ type: 'text/plain', limit: '4kb
   }
   await inTeam(MAIN, async () => {
     try {
-      if (b.to) {
-        const tm = team().find((t) => t.name === b.to);
+      if (b.to || b.test) {
+        // b.test: one of the owner's own addresses
+        const mine = String(b.test || '').trim().toLowerCase();
+        if (b.test && !/^[^\s@<>,;]+@[^\s@<>,;]+\.[a-z]+$/.test(mine)) return res.status(400).json({ error: 'That is not one address.' });
+        const tm = mine ? { name: sender().name, email: mine } : team().find((t) => t.name === b.to);
         if (!tm) return res.status(404).json({ error: 'No such TM.' });
-        const html = `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#111a2e;line-height:1.6"><p>Hi ${escHtml(tm.name.split(' ')[0])},</p><p>This is a test mail from the Lighthouse hub, to check that its mails are working properly.</p><p>Please open the hub once from here: <a href="${escHtml(APP_URL())}/#/dashboard">Open Lighthouse</a>.</p><p>Nothing else is needed.</p><p>${escHtml(sender().name)}<br>${escHtml(sender().title)}</p></div>`;
-        await sendCc({ to: tm.email, subject: SAMPLE_SUBJECT, html });
+        const html = `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#111a2e;line-height:1.6"><p>Hi ${escHtml(tm.name.split(' ')[0])},</p><p>This is a test mail from the Lighthouse hub, to check that its mails are working properly.</p><p>Please open the hub once from here: <a href="${escHtml(APP_URL())}/#/dashboard">Open Lighthouse</a>.</p>${mine ? '<p>Then reply to this mail with "ok", and look at the Mail tracker page.</p>' : '<p>Nothing else is needed.</p>'}<p>${escHtml(sender().name)}<br>${escHtml(sender().title)}</p></div>`;
+        await sendCc({ to: tm.email, subject: SAMPLE_SUBJECT, html, ...(mine ? { testFor: { to: mine, name: tm.name + ' (test)' } } : {}) });
       }
       const day = istNow().date;
-      res.json({ sent: { ...G.tidyState(), steps: readJson(SENT_STEPS, []) }, samples: MailTrack.rows(day, day).rows.filter((r) => r.subject === SAMPLE_SUBJECT).map(({ name, at, ok, error, first, last, n, click }) => ({ name, at, ok, error, first, last, n, click })) });
+      let replies = 'ok';
+      if (b.replies) replies = await MailTrack.findReplies(G.answers).catch((e) => e.message);
+      res.json({ replies, sent: { ...G.tidyState(), steps: readJson(SENT_STEPS, []) }, samples: MailTrack.rows(day, day).rows.filter((r) => r.subject === SAMPLE_SUBJECT).map(({ name, at, ok, error, first, last, n, click, reply, bounce, looks, thread }) => ({ name, at, ok, error, first, last, n, click, reply, bounce, looks, thread: Boolean(thread) })) });
     } catch (e) {
       res.status(502).json({ error: mailErr(e) });
     }
@@ -3117,8 +3122,8 @@ async function lectureMail() {
   const who = LectureAlert.recipients(ownerEmail() || senderAddr(), team());
   return { date, rows, ...who, ...(rows.length ? LectureAlert.buildMail(rows, date, sender()) : {}) };
 }
-async function sendCc({ to, cc, bcc, subject, html, attachments, noLog }) {
-  if (G.account()) return G.send({ fromName: sender().name, to, cc, bcc, subject, html, attachments, noLog });
+async function sendCc({ to, cc, bcc, subject, html, attachments, noLog, testFor }) {
+  if (G.account()) return G.send({ fromName: sender().name, to, cc, bcc, subject, html, attachments, noLog, testFor });
   return mailer().sendMail({ from: `"${sender().name}" <${senderAddr()}>`, to, cc, bcc, subject, html, attachments, noLog });
 }
 async function runLectureAlert() {

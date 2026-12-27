@@ -156,3 +156,11 @@ test('a machine that loads the picture or tries the link never counts, but is in
   assert.deepStrictEqual(Object.values(mine()[0].looks), [{ what: 'open', from: 'Gmail', why: 'soon' }, { what: 'click', from: 'Mail security check', why: 'auto' }, { what: 'open', from: 'Gmail' }]);
   assert.doesNotMatch(JSON.stringify(mine()[0]), /17\.58|Mozilla/); // no address, no app details
 });
+
+test('a test mail to the sender’s own other address is tracked, and only that address', async () => {
+  clear();
+  const sent = [];
+  await T.send({ to: ['me@other.example', 'parent@other.example'], subject: 'S', html: 'x', testFor: { to: 'me@other.example', name: 'Me (test)' } }, BOSS, async (m) => sent.push([m.to, /\/api\/m\/o\//.test(m.html)]));
+  assert.deepStrictEqual(sent, [['me@other.example', true], [['parent@other.example'], false]]);
+  assert.deepStrictEqual(mine().map((r) => [r.name, r.who]), [['Me (test)', 'test']]);
+});
