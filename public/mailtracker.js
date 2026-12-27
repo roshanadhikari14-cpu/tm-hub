@@ -47,7 +47,7 @@ async function mailTracker() {
 }
 // Gmail lets one person read only so much a minute, and the hub's own mails need part of it. So a list comes in steps:
 // the newest first, the rest as the minute allows. What was read is remembered, so the next visit is quick.
-const MK_MINUTE = 3000;
+const MK_MINUTE = 3400;
 let mkSpent = [];
 try { mkSpent = JSON.parse(sessionStorage.mkSpent || '[]'); } catch {}
 async function mkStep(ask, next, cost) {
