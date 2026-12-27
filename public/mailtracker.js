@@ -2,7 +2,7 @@
    tutors he has not answered, marked by importance. Sent: the hub's mails (opened, replied) and his own from Gmail (replied). A click opens a side panel, so the list never moves.
    Uses the helpers of app.js ($, api, esc, title, view, loader, fmtTime). Nothing here is kept in the browser. */
 const mk = { span: 'week', who: '', person: '', kind: '', state: '', q: '', by: 'mail', data: null, shown: 60, tab: 'home', src: '', gmail: null, gmailErr: '', inbox: null, inErr: '', inWho: '', inFor: 'needs', inQ: '', marking: false, markErr: '', panel: null, texts: new Map() };
-const MK_WHY = { auto: 'automatic, not counted', soon: 'seconds after sending, not counted', you: 'undone by you' };
+const MK_WHY = { auto: 'automatic, not counted', soon: 'seconds after sending, not counted', you: 'you looked at it yourself, not counted' };
 const MK_SPANS = [['today', 'Today', 0, 0], ['yesterday', 'Yesterday', 1, 1], ['week', 'Last 7 days', 6, 0], ['month', 'Last 30 days', 29, 0]];
 const MK_STATES = { opened: ['Opened', 'clear'], waiting: ['Not opened', 'watch'], failed: ['Not delivered', 'critical'], none: ['Not tracked', 'mk-none'], replied: ['Replied', 'clear'], quiet: ['No reply yet', 'watch'] };
 // how much a waiting mail matters, most first

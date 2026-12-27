@@ -2679,7 +2679,7 @@ app.get('/api/mail-tracker/reply', ownMail(async (req, box) => {
 // a mail he sent, as the others got it: written in Gmail (its id), or by the hub (one of its copies)
 app.get('/api/mail-sent', ownMail(async (req, box) => {
   const e = req.query.id ? null : MailTrack.find(req.query.copy);
-  const mail = await Inbox.sent(box.get, req.query.id ? { id: req.query.id } : { thread: e && e.thread }, box.me);
+  const mail = await Inbox.sent(box.get, req.query.id ? { id: req.query.id } : { thread: e && e.thread, to: e && e.to }, box.me);
   return mail && { mail };
 }));
 // who somebody is: a TM or tutor of the hub's own lists
