@@ -2257,7 +2257,7 @@ function tmCard(r, i, top = false) {
         <div class="go" data-go="#/tasks/talk" title="Talk time done today (calls + PTMs). Click for the task board"><b>${dur(t.talk.minutes, 'm')}</b><span>talk time done</span></div>
         <div class="go" data-go="#/ptm" title="PTMs booked for today. Click for the PTM tab"><b data-ptmcard="${esc(r.name)}">…</b><span data-ptmsub>PTMs today</span></div>
         <div class="go" data-go="#/tasks/ic2" title="Open IC2 bookings"><b>${t.ic2.done}/${t.ic2.morning}</b><span>IC2 booked today</span></div>
-        <div class="go" data-go="#/tasks/chapters" title="Open chapter planning"><b>${r.perf.batches ? (t.chapters ? t.chapters.pending : 0) : '—'}</b><span>${r.perf.batches ? 'chapters missing' : 'chapters: no batches in Lighthouse'}</span></div>
+        <div class="go" data-go="#/tasks/chapters" title="Open chapter planning"><b>${r.perf.noBatches ? '—' : t.chapters ? t.chapters.pending : 0}</b><span>${r.perf.noBatches ? 'chapters: no batches in Lighthouse' : 'chapters missing'}</span></div>
         <div class="go" data-go="#/tasks/approvals" title="Open approvals"><b>${t.approvals ? t.approvals.pending : 0}</b><span>approvals pending</span></div>
         <div title="Student Learning Progress: TM process done (Maths)"><b>${r.perf.metrics.tmprocess && r.perf.metrics.tmprocess.maths != null ? r.perf.metrics.tmprocess.maths + '%' : '—'}</b><span>Maths TM process done</span></div>
         <div><b data-count="${open}">0</b><span>open items</span></div>
@@ -2575,7 +2575,7 @@ async function tm([name, focus]) {
   const openCount = S.tasks.filter((t) => t.kind !== 'talk').reduce((a, t) => a + r.tasks[t.key].items.length, 0);
 
   const scoreList = S.score || S.tasks;
-  const wTotal = scoreList.reduce((n, t) => n + (t.weight || 0), 0) || 1;
+  const wTotal = scoreList.reduce((n, t) => n + (P.metrics[t.key] && P.metrics[t.key].value != null ? t.weight || 0 : 0), 0) || 1; // what is not counted has no share
   const metricRows = scoreList
     .filter((t) => P.metrics[t.key])
     .map((t, i) => {
@@ -2584,7 +2584,7 @@ async function tm([name, focus]) {
       const cls = v >= 70 ? '' : v >= 40 ? 'amber' : 'red';
       const share = Math.round((1000 * (t.weight || 0)) / wTotal) / 10;
       const tier = i && (scoreList[i - 1].weight || 0) !== (t.weight || 0) ? ' tier-gap' : '';
-      return `<div class="metric-row${tier}"><div class="nm">${t.icon} ${esc(t.short)} <span class="wt" title="Share of the score">${share}%</span><small>${esc(m.label)}</small></div><div class="prog ${cls}"><i data-w="${v}"></i></div><div class="v">${m.value == null ? '—' : v}</div></div>`;
+      return `<div class="metric-row${tier}"><div class="nm">${t.icon} ${esc(t.short)} ${m.value == null ? '' : `<span class="wt" title="Share of the score">${share}%</span>`}<small>${esc(m.label)}</small></div><div class="prog ${cls}"><i data-w="${v}"></i></div><div class="v">${m.value == null ? '—' : v}</div></div>`;
     })
     .join('');
 
@@ -2612,7 +2612,7 @@ async function tm([name, focus]) {
       <div class="blur" style="background-image:url('${photo(r)}')"></div>
       ${bit('TiltedCard', { imageSrc: photo(r), altText: r.name, containerHeight: '156px', containerWidth: '156px', imageHeight: '148px', imageWidth: '148px', rotateAmplitude: 14, scaleOnHover: 1.08, showTooltip: false, flipOnClick: false, gyroscope: false, radius: 30, glare: 0.5 }, '', 'display:block;width:156px;height:156px')}
       <div><h2>${esc(r.name)}</h2><div class="meta">Tutor Manager · ${esc(r.email)}</div><div class="voice-box" data-voice="${esc(r.name)}"></div>
-        <div class="chips"><span class="chip">🏅 Rank ${rank} of ${j.team.length}</span><span class="chip">👩‍🎓 ${P.students} students</span><span class="chip">🏫 ${P.batches ? `${P.batches} batches` : 'No batches in Lighthouse'}</span><span class="chip">${bit('ShinyText', { text: P.grade, color: '#dfe0fa', shineColor: '#ffffff', speed: 2.5 })}</span>${r.concerns.length ? `<span class="chip" style="background:rgba(255,120,100,.3)">⚠ ${r.concerns.length} critical</span>` : ''}</div></div>
+        <div class="chips"><span class="chip">🏅 Rank ${rank} of ${j.team.length}</span><span class="chip">👩‍🎓 ${P.students} students</span><span class="chip">🏫 ${P.noBatches ? 'No batches in Lighthouse' : `${P.batches} batches`}</span><span class="chip">${bit('ShinyText', { text: P.grade, color: '#dfe0fa', shineColor: '#ffffff', speed: 2.5 })}</span>${r.concerns.length ? `<span class="chip" style="background:rgba(255,120,100,.3)">⚠ ${r.concerns.length} critical</span>` : ''}</div></div>
       ${ring(P.score, 'lg')}
     </div>
     <div class="grid g-2" style="margin-top:18px">
