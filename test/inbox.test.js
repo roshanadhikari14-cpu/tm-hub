@@ -1,12 +1,13 @@
 const test = require('node:test');
+const DATA = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'inbox-'));
+require.cache[require.resolve('../lib/paths')] = { id: 'paths', filename: 'paths', loaded: true, exports: { DATA, dataDir: () => DATA } };
 const assert = require('node:assert');
 const Inbox = require('../lib/inbox');
 
 // made-up people
 const ME = 'boss@uprio.com';
-const D = 'uprio.com';
 const msg = (id, from, at, x = {}) => ({ id, threadId: 'aaaaaaaaaaaa', internalDate: String(at), labelIds: x.labels || ['INBOX'], snippet: x.snippet || 'Hello &amp; hi', payload: { headers: Object.entries({ From: from, To: ME, Subject: 'S', ...x.h }).map(([name, value]) => ({ name, value })), ...x.body } });
-const row = (...m) => Inbox.row({ id: 'aaaaaaaaaaaa', messages: m }, ME, D);
+const row = (...m) => Inbox.row({ id: 'aaaaaaaaaaaa', messages: m }, ME);
 const b64 = (s) => Buffer.from(s).toString('base64url');
 
 test('only a colleague’s mail that has no answer is waiting', () => {
@@ -34,8 +35,8 @@ test('the text of a mail leaves out what is quoted below it', () => {
 
 test('a mail that is not from a colleague is never opened', async () => {
   const get = async () => msg('bbbbbbbbbbbb', 'bank@other.example', 1);
-  assert.equal(await Inbox.mail(get, 'bbbbbbbbbbbb', ME, D), null);
-  assert.equal(await Inbox.mail(() => assert.fail('asked'), '../profile', ME, D), null);
+  assert.equal(await Inbox.mail(get, 'bbbbbbbbbbbb', ME), null);
+  assert.equal(await Inbox.mail(() => assert.fail('asked'), '../profile', ME), null);
 });
 
 test('the list asks for headers only, and a reply is found by its sender', async () => {
@@ -44,7 +45,7 @@ test('the list asks for headers only, and a reply is found by its sender', async
     asked.push(p);
     return p.startsWith('threads?') ? { threads: [{ id: 'aaaaaaaaaaaa' }] } : { id: 'aaaaaaaaaaaa', messages: [msg('1', ME, 1), msg('2', 'asha@uprio.com', 2, { body: { mimeType: 'text/plain', body: { data: b64('ok') } } })] };
   };
-  const l = await Inbox.waiting(get, ME, D);
+  const l = await Inbox.waiting(get, ME);
   assert.equal(l.rows.length, 1);
   assert.ok(asked.slice(1).every((p) => /format=metadata/.test(p)));
   assert.deepStrictEqual((await Inbox.reply(get, 'aaaaaaaaaaaa', 'asha@uprio.com')).map((m) => m.text), ['ok']);
@@ -55,4 +56,35 @@ test('the summary hides phone numbers and addresses from Gemini', async () => {
   const ai = async (o) => { sent = o.parts[0]; return { data: { points: ['- Fee is 500'], ask: 'Approve it' } }; };
   assert.deepStrictEqual(await Inbox.summary({ subject: 'Fee', name: 'Asha', text: 'Fee 500, call 9876543210 or a@b.com' }, ai), { points: ['Fee is 500'], ask: 'Approve it' });
   assert.doesNotMatch(sent, /9876543210|a@b\.com/);
+});
+
+test('answering one person does not settle what another one wrote to him', () => {
+  const now = Date.now();
+  const r = row(msg('1', ME, now - 5000), msg('2', 'asha@upriotutor.com', now - 4000), msg('3', 'bina@upriotutor.com', now - 3000), msg('4', ME, now - 2000, { h: { To: 'bina@upriotutor.com' } }));
+  assert.equal(r.id, '2');
+  assert.equal(row(msg('1', 'asha@uprio.com', now - 3000), msg('2', ME, now - 2000, { h: { To: 'asha@uprio.com' } })), null);
+  // in CC and he wrote afterwards: settled
+  assert.equal(row(msg('1', 'asha@uprio.com', now - 3000, { h: { To: 'x@uprio.com', Cc: ME } }), msg('2', ME, now - 2000, { h: { To: 'x@uprio.com' } })), null);
+});
+
+test('his own Gmail mails: a row per person, the first reply, no parents, no hub mails', () => {
+  const t = { id: 'aaaaaaaaaaaa', messages: [
+    msg('1', ME, 1000, { h: { To: ME, Bcc: 'asha@upriotutor.com, bina@upriotutor.com, mum@other.example', Cc: 'chief@uprio.com' } }),
+    msg('2', 'Asha One <asha@upriotutor.com>', 2000, { h: { 'Auto-Submitted': 'auto-replied' } }),
+    msg('3', 'Asha One <asha@upriotutor.com>', 3000),
+  ] };
+  const l = Inbox.mine(t, ME, () => null, () => false);
+  assert.deepStrictEqual(l.map((r) => [r.name, r.who, r.replyId]), [['Asha One', 'tutor', '3'], ['Bina', 'tutor', undefined]]);
+  assert.deepStrictEqual(Inbox.mine(t, ME, () => null, () => true), []);
+});
+
+test('marks are asked once, checked, and kept without the text', async () => {
+  const get = async (p) => msg(p.slice(9, 21), 'asha@uprio.com', Date.now(), { body: { mimeType: 'text/plain', body: { data: b64('Please approve leave, 9876543210') } } });
+  let calls = 0;
+  const ai = async (o) => { calls++; assert.doesNotMatch(o.parts[0], /9876543210/); return { data: { mails: [{ n: 1, mark: 'approval', line: 'Wants leave approved' }, { n: 2, mark: 'nonsense', line: 'x' }, { n: 9, mark: 'urgent', line: 'x' }] } }; };
+  const ids = ['aaaaaaaaaaa1', 'aaaaaaaaaaa2', '../profile'];
+  assert.deepStrictEqual((await Inbox.mark(get, ids, ME, ai)).marks, { aaaaaaaaaaa1: { mark: 'approval', line: 'Wants leave approved' } });
+  await Inbox.mark(get, ['aaaaaaaaaaa1'], ME, ai);
+  assert.equal(calls, 1);
+  assert.match((await Inbox.mark(get, ['aaaaaaaaaaa3'], ME, async () => { throw new Error('x'); })).error, /busy/);
 });

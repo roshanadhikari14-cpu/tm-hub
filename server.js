@@ -2622,6 +2622,41 @@ app.get('/api/m/c/:id', async (req, res) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.redirect(302, MailTrack.target(req.query.to, APP_URL().replace(/\/+$/, '')));
 });
+// ---------- Job-tool mail opens (linkedin/mailtrack.py) ----------
+// The job-search tool's mails carry /api/m/j/<id>.gif. Only the time and the kind of mail app are kept; the id is
+// random, so only the tool that made it can ask for its opens.
+const JOB_ID = /^\d{8}[a-f0-9]{20}$/;
+const jobLocal = new Map(); // when no database is connected (on this PC)
+app.get('/api/m/j/:id.gif', async (req, res) => {
+  const id = req.params.id;
+  if (JOB_ID.test(id) && req.method === 'GET') {
+    try {
+      const hit = { at: new Date().toISOString(), ...MailTrack.sourceOf({ ua: String(req.headers['user-agent'] || ''), ip: String(req.headers['x-real-ip'] || ''), net: req.headers['x-vercel-ip-as-number'] }) };
+      if (persist.enabled) await persist.jobRow(id, hit);
+      else jobLocal.set(id, [...(jobLocal.get(id) || []), hit].slice(-30));
+    } catch (e) {
+      console.log('[job mail opens] ' + e.message);
+    }
+  }
+  res.setHeader('Content-Type', 'image/gif');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+  res.end(MailTrack.GIF);
+});
+app.get('/api/m/j-opens', async (req, res) => {
+  const ids = String(req.query.ids || '').split(',').filter((x) => JOB_ID.test(x)).slice(0, 80);
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const rows = persist.enabled ? await persist.jobRows(ids) : ids.map((id) => (jobLocal.has(id) ? JSON.stringify(jobLocal.get(id)) : null));
+    const opens = {};
+    ids.forEach((id, i) => {
+      if (!rows[i]) return;
+      try { opens[id] = JSON.parse(rows[i]); } catch {}
+    });
+    res.json({ opens });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
 // The owner's own mails, read when he clicks and kept nowhere: what was answered to a mail of the hub, the mails from
 // colleagues he has not answered, and one of those with its summary.
 const ownMail = (work) => async (req, res) => {
@@ -2641,13 +2676,27 @@ app.get('/api/mail-tracker/reply', ownMail(async (req, box) => {
   const list = e && e.thread && (await Inbox.reply(box.get, e.thread, e.to));
   return list && list.length ? { replies: list } : null;
 }));
-app.get('/api/mail-inbox', ownMail((req, box) => Inbox.waiting(box.get, box.me, G.DOMAIN)));
+// who somebody is: a TM or tutor of the hub's own lists
+const whoIs = () => {
+  const people = MailTrack.people();
+  return (a, whole) => (whole ? people.get(a) : (people.get(a) || {}).who);
+};
+app.get('/api/mail-inbox', ownMail((req, box) => Inbox.waiting(box.get, box.me, whoIs())));
+app.post('/api/mail-inbox/marks', ownMail((req, box) => Inbox.mark(box.get, Array.isArray(req.body && req.body.ids) ? req.body.ids : [], box.me, undefined, () => persist.push())));
+app.get('/api/mail-written', ownMail((req, box) => {
+  const days = Math.min(30, Math.max(1, Number(req.query.days) || 14));
+  // the hub's own mails leave from the same address: known by subject and minute
+  const sent = MailTrack.rows(MailTrack.dayOf(Date.now() - (days + 1) * 86400000), istNow().date, { log: MailLog.load(), runs: loadConfig().log || [], tutors: TutorMails.settings().sent || [] }).rows;
+  const at = new Map();
+  for (const r of [...sent, ...MailLog.load()]) at.set(r.subject, [...(at.get(r.subject) || []), Date.parse(r.at)]);
+  return Inbox.written(box.get, box.me, days, whoIs(), (subject, when) => (at.get(subject) || []).some((t) => Math.abs(t - Date.parse(when)) < 10 * 60000));
+}));
 app.get('/api/mail-inbox/:id', ownMail(async (req, box) => {
-  const mail = await Inbox.mail(box.get, req.params.id, box.me, G.DOMAIN);
+  const mail = await Inbox.mail(box.get, req.params.id, box.me);
   return mail && { mail };
 }));
 app.post('/api/mail-inbox/:id/summary', ownMail(async (req, box) => {
-  const mail = await Inbox.mail(box.get, req.params.id, box.me, G.DOMAIN);
+  const mail = await Inbox.mail(box.get, req.params.id, box.me);
   return mail && Inbox.summary(mail);
 }));
 app.post('/api/mail-tracker/not-them', (req, res) => {
