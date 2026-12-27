@@ -1,6 +1,7 @@
 /* Mail tracker (the owner's own page): which mails to TMs and tutors were opened, by person and by mail.
    Uses the helpers of app.js ($, api, esc, title, view, loader, fmtTime). Nothing here is kept in the browser. */
-const mk = { span: 'week', who: '', person: '', kind: '', state: '', q: '', by: 'mail', data: null, open: new Set(), shown: 60 };
+const mk = { span: 'week', who: '', person: '', kind: '', state: '', q: '', by: 'mail', data: null, open: new Set(), log: new Set(), shown: 60 };
+const MK_WHY = { auto: 'automatic, not counted', soon: 'seconds after sending, not counted', you: 'undone by you' };
 const MK_SPANS = [['today', 'Today', 0, 0], ['yesterday', 'Yesterday', 1, 1], ['week', 'Last 7 days', 6, 0], ['month', 'Last 30 days', 29, 0]];
 const MK_STATES = { opened: ['Opened', 'clear'], waiting: ['Not opened', 'watch'], failed: ['Not delivered', 'critical'], none: ['Not tracked', 'mk-none'] };
 const MK_WHO = { tm: 'TM', tutor: 'Tutor' };
@@ -72,6 +73,8 @@ function mkDraw() {
       <li><b>Not opened</b> can be wrong when pictures are switched off, or when only the notification was read.</li>
       <li><b>Link clicked</b> is the surest sign: a hub link in the mail was used.</li>
       <li>Your own copy never counts. ${mk.data.sentSafe ? 'Your Sent folder does not count either; only the marked copy in Trash does.' : 'Opening someone’s copy from your Sent folder does count: press “Opened it yourself? Undo”.'}</li>
+      <li><b>History</b> lists every look. Mail-security checks and Apple Mail’s automatic loading are shown there but never counted, for links as well.</li>
+      <li>When someone replies, their reply can contain the marked mail. Opening that reply may add a look to a mail they had already opened.</li>
       <li>Only mails sent by the hub are tracked, not the ones you write in Gmail. Parents are never tracked.</li></ul></details>`;
   $('#mkQ').oninput = (e) => { mk.q = e.target.value; mk.shown = 60; mkPaint(); };
   $('#mkPerson').onchange = (e) => { mk.person = e.target.value; mkPaint(); };
@@ -116,8 +119,16 @@ function mkMails(rows, base) {
 function mkWhen(r) {
   if (r.untracked) return '';
   if (!r.ok) return `<small class="mk-bad">${esc(r.error || '')}</small>`;
-  if (!r.first) return `<small>Sent ${mkAgo((Date.now() - Date.parse(r.at)) / 60000)} ago</small>`;
-  return `${esc(fmtTime(r.first))}<small>after ${mkAgo(mkTook(r))}${r.n > 1 ? `, seen ${r.n} times` : ''}${r.click ? ', link clicked' : ''}</small>${mk.data.safeFrom && r.at > mk.data.safeFrom ? '' : `<button type="button" class="mk-me" data-mk-me="${esc(r.id)}" data-mk-name="${esc(r.name)}" title="Only if you opened this copy from your own Sent folder">Opened it yourself? Undo</button>`}`;
+  if (!r.first) return `<small>Sent ${mkAgo((Date.now() - Date.parse(r.at)) / 60000)} ago</small>${mkLog(r)}`;
+  return `${esc(fmtTime(r.first))}<small>after ${mkAgo(mkTook(r))}${r.n > 1 ? `, seen ${r.n} times` : ''}${r.click ? ', link clicked' : ''}</small>${mk.data.safeFrom && r.at > mk.data.safeFrom ? '' : `<button type="button" class="mk-me" data-mk-me="${esc(r.id)}" data-mk-name="${esc(r.name)}" title="Only if you opened this copy from your own Sent folder">Opened it yourself? Undo</button>`}${mkLog(r)}`;
+}
+// every time the mail was loaded or a link used, also the ones that did not count
+function mkLog(r) {
+  const looks = Object.entries(r.looks || {}).sort((a, b) => b[0].localeCompare(a[0]));
+  if (!looks.length) return '';
+  const open = mk.log.has(r.id);
+  return `<button type="button" class="mk-me" data-mk-log="${esc(r.id)}" aria-expanded="${open}">${open ? 'Hide history' : 'History'}</button>` +
+    (open ? `<ul class="mk-log">${looks.map(([t, l]) => `<li${l.why ? ' class="off"' : ''}>${esc(fmtTime(t))}: ${l.what === 'click' ? 'link clicked' : 'opened'}${l.from ? ` (${esc(l.from)})` : ''}${l.why ? `, ${MK_WHY[l.why] || ''}` : ''}</li>`).join('')}</ul>` : '');
 }
 
 function mkPeople(rows) {
@@ -133,7 +144,7 @@ function mkPeople(rows) {
 }
 
 document.addEventListener('click', async (e) => {
-  const b = e.target.closest && e.target.closest('[data-mk-span],[data-mk-who],[data-mk-by],[data-mk-state],[data-mk-open],[data-mk-person],[data-mk-next],[data-mk-me]');
+  const b = e.target.closest && e.target.closest('[data-mk-span],[data-mk-who],[data-mk-by],[data-mk-state],[data-mk-open],[data-mk-person],[data-mk-next],[data-mk-me],[data-mk-log]');
   if (!b) return;
   const d = b.dataset;
   if ('mkSpan' in d) {
@@ -158,6 +169,7 @@ document.addEventListener('click', async (e) => {
   if ('mkPerson' in d) { mk.person = d.mkPerson; mk.by = 'mail'; return mkDraw(); }
   if ('mkState' in d) mk.state = mk.state === d.mkState ? '' : d.mkState;
   if ('mkOpen' in d) mk.open.has(d.mkOpen) ? mk.open.delete(d.mkOpen) : mk.open.add(d.mkOpen);
+  if ('mkLog' in d) mk.log.has(d.mkLog) ? mk.log.delete(d.mkLog) : mk.log.add(d.mkLog);
   if ('mkNext' in d) mk.shown += 60;
   mkPaint();
 });

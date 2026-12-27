@@ -43,3 +43,9 @@
 .mk-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-bottom: 16px; }
 .mk-ask > div { flex: 1 1 320px; }
 .mk-ask p { margin: 4px 0 0; color: var(--ink-2); font-size: 13.5px; line-height: 1.55; }
+
+.mk-log { margin: 4px 0 0; padding: 0; list-style: none; font-size: 12.5px; line-height: 1.6; color: var(--ink-2); }
+.mk-log .off { opacity: 0.7; }
+.mk-me { text-align: left; }
+.mk-log { min-width: 200px; }
+.mk-tbl td:nth-child(2) b { display: block; min-width: 150px; }

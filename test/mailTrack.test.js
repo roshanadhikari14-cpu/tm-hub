@@ -72,6 +72,7 @@ test('opening and clicking are noted; a scanner in the first seconds is not', as
   const { id, at } = mine()[0];
   const t = Date.parse(at);
   assert.equal(T.seen(id, 'open', t + 3000), false);
+  assert.equal(T.seen(id, 'open', t + 14000), false);
   assert.equal(T.seen(id, 'open', t + 60000), true);
   assert.equal(T.seen(id, 'open', t + 61000), false); // the same look
   assert.equal(T.seen(id, 'click', t + 62000), true);
@@ -133,4 +134,25 @@ test('the list is saved right after a mail, and a copy Gmail did not answer for 
   T.configure({ url, people: () => people, save: async () => { throw new Error('db'); } });
   await T.send({ to: 'a@example.com', subject: 'S', html: 'x' }, BOSS, async () => {});
   T.configure({ url, people: () => people });
+});
+
+test('a machine that loads the picture or tries the link never counts, but is in the history', async () => {
+  const gmail = 'Mozilla/5.0 (Windows NT 5.1; rv:11.0) Gecko Firefox/11.0 (via ggpht.com GoogleImageProxy)';
+  const kind = (h) => { const s = T.sourceOf(h); return [s.from, s.auto]; };
+  assert.deepStrictEqual(kind({ ua: gmail, net: '15169' }), ['Gmail', false]);
+  assert.deepStrictEqual(kind({ ua: 'Mozilla/5.0', ip: '17.58.0.1' }), ['Apple Mail', true]);
+  assert.deepStrictEqual(kind({ ua: 'Mozilla/5.0 (X11; Linux)', net: '30031' }), ['Mail security check', true]);
+  assert.deepStrictEqual(kind({ ua: 'python-requests/2.31' }), ['Mail security check', true]);
+  assert.deepStrictEqual(kind({ ua: 'Mozilla/5.0 (Linux; Android 14) Mobile Safari', net: '55836' }), ['Phone browser', false]);
+  clear();
+  await T.send({ to: 'a@example.com', subject: 'S', html: 'x' }, BOSS, async () => {});
+  const { id, at } = mine()[0];
+  const t = Date.parse(at);
+  assert.equal(T.seen(id, 'open', t + 3000, { ua: gmail }), false); // too soon
+  assert.equal(T.seen(id, 'click', t + 40000, { ua: 'curl/8' }), false);
+  assert.equal(T.seen(id, 'open', t + 41000, { ua: 'curl/8' }), false); // the same checker: not noted again
+  assert.deepStrictEqual([mine()[0].first, mine()[0].click], [undefined, undefined]);
+  assert.equal(T.seen(id, 'open', t + 90000, { ua: gmail }), true);
+  assert.deepStrictEqual(Object.values(mine()[0].looks), [{ what: 'open', from: 'Gmail', why: 'soon' }, { what: 'click', from: 'Mail security check', why: 'auto' }, { what: 'open', from: 'Gmail' }]);
+  assert.doesNotMatch(JSON.stringify(mine()[0]), /17\.58|Mozilla/); // no address, no app details
 });

@@ -2588,8 +2588,9 @@ MailTrack.configure({
       return out;
     }),
 });
-async function trackSeen(id, what) {
-  if (!MailTrack.validId(id)) return;
+async function trackSeen(req, what) {
+  const id = req.params.id;
+  if (!MailTrack.validId(id) || req.method !== 'GET') return; // HEAD: a link checker, not a person
   try {
     // this server may not have the mail yet: another one sent it
     // (at most one look at the database every 3 seconds, so made-up ids cannot keep it busy)
@@ -2601,13 +2602,13 @@ async function trackSeen(id, what) {
         await pulling;
       }
     }
-    MailTrack.seen(id, what);
+    MailTrack.seen(id, what, Date.now(), { ua: String(req.headers['user-agent'] || ''), ip: String(req.headers['x-real-ip'] || ''), net: req.headers['x-vercel-ip-as-number'] });
   } catch (e) {
     console.log('[mail tracker] ' + e.message);
   }
 }
 app.get('/api/m/o/:id.gif', async (req, res) => {
-  await trackSeen(req.params.id, 'open');
+  await trackSeen(req, 'open');
   res.setHeader('Content-Type', 'image/gif');
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
   res.end(MailTrack.GIF);
@@ -2615,7 +2616,9 @@ app.get('/api/m/o/:id.gif', async (req, res) => {
 app.get('/api/m/c/:id', async (req, res) => {
   const e = MailTrack.find(req.params.id);
   // someone else, signed in to the hub (the sender, from the Sent folder), is not the person the mail was for
-  if (!(req.user && e && req.user !== e.to)) await trackSeen(req.params.id, 'click');
+  if (!(req.user && e && req.user !== e.to)) await trackSeen(req, 'click');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
   res.redirect(302, MailTrack.target(req.query.to, APP_URL().replace(/\/+$/, '')));
 });
 app.post('/api/mail-tracker/not-them', (req, res) => {
