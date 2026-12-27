@@ -223,7 +223,7 @@ a.btn, a.btn:hover { text-decoration: none; }
 .tk-lane header { padding: 8px 12px; }
 .tk-lane header h3 { font-size: 13px; }
 .tk-lane header span { min-width: 24px; height: 24px; font-size: 12px; border-radius: 12px; }
-.tk-cards { gap: 7px; padding: 7px; max-height: 72vh; min-height: 70px; }
+.tk-cards { gap: 7px; padding: 7px; max-height: 72vh; min-height: 70px; grid-template-columns: minmax(0, 1fr); }
 .tk-empty { margin: 14px 0; font-size: 12px; }
 .tk-card { padding: 7px 9px; border-radius: 9px; }
 .tk-card:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(15, 23, 42, 0.09); }

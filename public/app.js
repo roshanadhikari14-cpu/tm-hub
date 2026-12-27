@@ -312,6 +312,10 @@ function moveTab(tabs) {
   if (on) {
     ind.style.left = `${on.offsetLeft}px`;
     ind.style.width = `${on.offsetWidth}px`;
+    // the tabs can run over two rows, and on a phone they scroll sideways: the marker and the scroll follow the open one
+    ind.style.top = `${on.offsetTop}px`;
+    ind.style.height = `${on.offsetHeight}px`;
+    if (tabs.scrollWidth > tabs.clientWidth) tabs.scrollLeft = on.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2;
   }
 }
 const gradeClass = (score) => (score >= 85 ? 'star' : score >= 70 ? '' : score >= 50 ? 'push' : 'risk');
@@ -776,6 +780,7 @@ async function renewals() {
       <button class="btn btn-ghost" id="rnCsv" type="button">⬇ CSV</button>
     </div>
     <div class="toolbar team-tools tool-filters">
+      <button class="btn btn-ghost flt-btn" type="button" aria-expanded="false">Filters</button>
       ${j.team.length > 1 ? opt('tm', 'All TMs', j.team) : ''}
       ${opt('office', 'All offices', uniq('office'))}
       ${opt('status', 'Any sales status', uniq('status'))}
@@ -1086,6 +1091,7 @@ async function tutors() {
       <button class="btn btn-ghost" id="ttCsv" type="button">⬇ CSV</button>
     </div>
     <div class="toolbar team-tools tool-filters">
+      <button class="btn btn-ghost flt-btn" type="button" aria-expanded="false">Filters</button>
       ${opt('stm', 'All Sr tutor managers', uniq((r) => r.stm))}
       ${opt('tm', 'All tutor managers', uniq((r) => r.tm))}
       ${opt('type', 'Any tutor type', uniq((r) => r.type).map((v) => [v, TT_TYPE[v] || v]))}
@@ -1927,6 +1933,49 @@ const plain = (s) => {
     return s;
   }
 };
+// Phone: the bottom bar has room for four pages; "More" opens a sheet with every page this user may open.
+const BAR = ['dashboard', 'team', 'tasks', 'ptm', 'tm'];
+function closeMenu(back) {
+  const m = document.getElementById('navSheet');
+  if (!m) return;
+  m.remove();
+  $('#navMore').setAttribute('aria-expanded', 'false');
+  if (back) $('#navMore').focus();
+}
+function openMenu() {
+  const m = document.createElement('div');
+  m.id = 'navSheet';
+  m.className = 'nav-sheet';
+  m.setAttribute('role', 'dialog');
+  m.setAttribute('aria-label', 'All pages');
+  let html = '';
+  let group = '';
+  $$('.nav > *').forEach((n) => {
+    if (n.hidden) return;
+    if (n.classList.contains('nav-group')) group = `<h2>${n.innerHTML}</h2>`;
+    else if (n.matches('a[data-route]')) {
+      html += `${group}<a href="${esc(n.getAttribute('href'))}" class="${n.classList.contains('active') ? 'on' : ''}">${n.innerHTML}</a>`;
+      group = '';
+    }
+  });
+  const sw = $('#switchTeam');
+  m.innerHTML = `<div class="nav-sheet-in">${html}${sw && !sw.hidden ? '<button type="button" data-sheet-switch>Switch team</button>' : ''}</div>`;
+  m.onclick = (e) => {
+    if (e.target.closest('[data-sheet-switch]')) { closeMenu(); sw.click(); return; }
+    if (e.target === m || e.target.closest('a')) closeMenu();
+  };
+  document.body.appendChild(m);
+  $('#navMore').setAttribute('aria-expanded', 'true');
+  m.querySelector('a.on, a')?.focus({ preventScroll: true });
+}
+$('#navMore').onclick = () => (document.getElementById('navSheet') ? closeMenu(true) : openMenu());
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(true); });
+// Phone: Renewals and Tutor details keep their many filters folded behind one button
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('.flt-btn');
+  if (b) b.setAttribute('aria-expanded', String(b.parentElement.classList.toggle('open')));
+});
+
 async function route(keepScroll) {
   const parts = location.hash.replace(/^#\/?/, '').split('/').map(plain);
   const name = routes[parts[0]] ? parts[0] : 'dashboard';
@@ -1940,6 +1989,9 @@ async function route(keepScroll) {
     return;
   }
   $$('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.route === (name === 'tm' ? 'team' : name)));
+  closeMenu();
+  const inBar = $('.nav a.active');
+  $('#navMore').classList.toggle('active', Boolean(inBar) && !BAR.includes(inBar.dataset.route));
   // the 11 AM / 5 PM / 8 PM switch belongs to the Daily Task Reports page only
   document.getElementById('slotSeg').style.display = name === 'reports' ? '' : 'none';
   if (name === 'reports') markSlot();
@@ -2295,7 +2347,7 @@ async function dashboard() {
     <div class="hero rise">
       ${bit('Aurora', { colorStops: ['#7c81e8', '#b3b6fa', '#4a4fc4'], amplitude: 1.1, blend: 0.6, speed: 0.6, opacity: 0.55, mouseInteraction: true }, '', 'position:absolute;inset:0;display:block;pointer-events:none')}
       ${magic('BorderBeam', { size: 160, duration: 9, colorFrom: '#b3b6fa', colorTo: '#ffffff', borderWidth: 2 })}
-      <div style="position:relative"><h2>${bit('BlurText', { text: `${hello}, ${(st.userName || st.fromName || 'there').split(' ')[0]} 👋`, delay: 90, animateBy: 'words', direction: 'top' }, '', 'display:inline-block')}</h2>
+      <div style="position:relative"><h2>${bit('BlurText', { text: `${hello}, ${(st.userName || st.fromName || 'there').split(' ')[0]} 👋`, delay: 40, stepDuration: 0.15, animateBy: 'words', direction: 'top' }, '', 'display:inline-block')}</h2>
         <p>${b.scoped ? (b.rows.length ? 'Your tasks and students are in My profile. The tiles below are the overall team numbers.' : 'Overall team numbers.') : critTMs.length ? firstUp(critTMs, b.rows.length) : 'Everything is on track across the team.'}</p>
         <div class="hero-faces" style="margin:16px 0 0 12px">${b.rows.map((r) => `<a href="#/tm/${encodeURIComponent(r.name)}" title="${esc(r.name)}"><img src="${photo(r)}" alt=""></a>`).join('')}</div></div>
       <div class="next-send" style="position:relative"><small>${esc(nx.label)}</small><b>${bit('GradientText', { colors: ['#ffffff', '#b3b6fa', '#ffffff'], animationSpeed: 5 }, esc(nx.value))}</b><small style="margin-top:4px">${st.email ? `from ${esc(st.sender)}` : 'Email not set up yet'}</small></div>
@@ -2559,7 +2611,7 @@ async function tm([name, focus]) {
     <div class="profile-hero rise">${magic('BorderBeam', { size: 180, duration: 10, colorFrom: '#b3b6fa', colorTo: '#f2b84b', borderWidth: 2 })}
       <div class="blur" style="background-image:url('${photo(r)}')"></div>
       ${bit('TiltedCard', { imageSrc: photo(r), altText: r.name, containerHeight: '156px', containerWidth: '156px', imageHeight: '148px', imageWidth: '148px', rotateAmplitude: 14, scaleOnHover: 1.08, showTooltip: false, flipOnClick: false, gyroscope: false, radius: 30, glare: 0.5 }, '', 'display:block;width:156px;height:156px')}
-      <div><h2>${bit('BlurText', { text: r.name, delay: 120, animateBy: 'words', direction: 'top' }, '', 'display:inline-block')}</h2><div class="meta">Tutor Manager · ${esc(r.email)}</div><div class="voice-box" data-voice="${esc(r.name)}"></div>
+      <div><h2>${esc(r.name)}</h2><div class="meta">Tutor Manager · ${esc(r.email)}</div><div class="voice-box" data-voice="${esc(r.name)}"></div>
         <div class="chips"><span class="chip">🏅 Rank ${rank} of ${j.team.length}</span><span class="chip">👩‍🎓 ${P.students} students</span><span class="chip">🏫 ${P.batches} batches</span><span class="chip">${bit('ShinyText', { text: P.grade, color: '#dfe0fa', shineColor: '#ffffff', speed: 2.5 })}</span>${r.concerns.length ? `<span class="chip" style="background:rgba(255,120,100,.3)">⚠ ${r.concerns.length} critical</span>` : ''}</div></div>
       ${ring(P.score, 'lg')}
     </div>
@@ -4669,7 +4721,7 @@ const thInitials = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0,
 function thPhoto(url, name, size = 34) {
   const ini = `<span class="th-ava" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.38)}px">${esc(thInitials(name))}</span>`;
   if (!url) return ini;
-  return `<span class="th-ava-wrap" style="width:${size}px;height:${size}px">${ini}<img class="th-img" src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></span>`;
+  return `<span class="th-ava-wrap" style="width:${size}px;height:${size}px">${ini}<img class="th-img" src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onload="this.classList.add('in')" onerror="this.remove()"></span>`;
 }
 // the health row for a tutor from the Tutor details list (same Lighthouse user id, or the same mail or name)
 function thFind(rows, t) {
