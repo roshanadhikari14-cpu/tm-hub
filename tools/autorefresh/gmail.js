@@ -36,9 +36,8 @@
   function mark(box, now = new Date()) {
     const body = box.querySelector('div[contenteditable=true][g_editable=true]');
     body.querySelectorAll(MARK).forEach((i) => i.remove()); // from an undone sending, or a mail being forwarded
-    const html = box.querySelector('input[name=ishtml]');
     const from = account();
-    if (!owner || from !== owner || (html && html.value === '0')) return null;
+    if (!owner || from !== owner) return null;
     const to = peopleOf(box, body);
     if (!to || to.some((a) => !OURS.test(a)) || to.every((a) => a === from)) return null;
     const day = new Date(now.getTime() + 5.5 * 3600000).toISOString().slice(0, 10).replace(/-/g, '');
