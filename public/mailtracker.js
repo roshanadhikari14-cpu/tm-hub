@@ -38,13 +38,63 @@ const mkPct = (n) => (n.known ? Math.round((n.opened / n.known) * 100) : null);
 async function mailTracker() {
   title('Mail tracker', 'What needs your reply, and what became of the mails you sent. Only you can see this page');
   mkShow();
-  // each part comes when it is ready; one that fails does not hold up the others
+  // each part comes when it is ready; one that fails does not hold up the others. Gmail is read one step after another
   const part = (work, fail) => work.then(() => fail(''), (e) => fail(e.message)).then(mkShow);
   await Promise.all([
     part(mkLoad(), (e) => { mk.sentErr = e; }),
-    part(mkLoadGmail(), (e) => { mk.gmailErr = e; }),
-    part(api('/api/mail-inbox').then((j) => { mk.inbox = j; mkSort(); mkMarks(); }), (e) => { mk.inErr = e; }),
+    mkGmailRead(),
   ]);
+}
+// Gmail lets one person read only so much a minute, and the hub's own mails need part of it. So a list comes in steps:
+// the newest first, the rest as the minute allows. What was read is remembered, so the next visit is quick.
+const MK_MINUTE = 3000;
+let mkSpent = [];
+try { mkSpent = JSON.parse(sessionStorage.mkSpent || '[]'); } catch {}
+async function mkStep(ask, next, cost) {
+  for (;;) {
+    mkSpent = mkSpent.filter(([t]) => Date.now() - t < 60000);
+    if (!mkSpent.length || mkSpent.reduce((a, [, c]) => a + c, 0) + cost <= MK_MINUTE) break;
+    mk.pace = true;
+    mkShow();
+    await pause(Math.max(1000, 60500 - (Date.now() - mkSpent[0][0])));
+    if (!mkOn()) throw Object.assign(new Error('left'), { left: true });
+  }
+  mk.pace = false;
+  const j = await ask();
+  mkSpent.push([Date.now(), j.busy ? MK_MINUTE : j.cost || cost]);
+  try { sessionStorage.mkSpent = JSON.stringify(mkSpent); } catch {}
+  next(j);
+  return j;
+}
+async function mkGmailRead() {
+  if (mk.reading) return;
+  mk.reading = true;
+  const list = async (load, fail) => {
+    try {
+      for (let i = 0, before = Infinity; i < 8; i++) {
+        const j = await load(i ? 40 * Math.min(40, before) + 20 : 200);
+        fail('');
+        mkShow();
+        if (!j.left || (j.left >= before && !j.busy)) break;
+        before = j.left;
+      }
+    } catch (e) {
+      if (e.left) throw e;
+      fail(e.message);
+      mkShow();
+    }
+  };
+  try {
+    await list((cost) => mkStep(() => api('/api/mail-inbox'), (j) => { mk.inbox = j; mkSort(); }, cost), (e) => { mk.inErr = e; });
+    if (mk.inbox) await mkMarks();
+    await list(mkLoadGmail, (e) => { mk.gmailErr = e; });
+    // he chose 30 days while the first two weeks were being read
+    if (mk.span === 'month' && mk.gmail && mk.gmail.days < 30) await list(mkLoadGmail, (e) => { mk.gmailErr = e; });
+  } catch (e) {
+    if (!e.left) toast(e.message, 'err'); // he went to another page: the rest is read on the next visit
+  }
+  mk.reading = false;
+  mk.pace = false;
 }
 const mkOn = () => location.hash.startsWith('#/mailtracker');
 // redraws the open tab, and keeps the search box as it is while he types in it
@@ -65,10 +115,9 @@ async function mkLoad() {
   const j = await api('/api/mail-tracker?' + new URLSearchParams({ from: mkDay(back), to: mkDay(till) }));
   if (span === mk.span) mk.data = j;
 }
-async function mkLoadGmail() {
+async function mkLoadGmail(cost = 200) {
   const days = mk.span === 'month' ? 30 : 14;
-  const j = await api('/api/mail-written?days=' + days);
-  if (!mk.gmail || days >= mk.gmail.days || mk.span !== 'month') mk.gmail = j;
+  return mkStep(() => api('/api/mail-written?days=' + days), (j) => { mk.gmail = j; }, cost);
 }
 // the hub's mails and his own from Gmail, for the chosen days
 function mkRows() {
@@ -90,16 +139,18 @@ async function mkMarks() {
   mk.marking = true;
   mk.markErr = '';
   try {
-    for (let round = 0; round < 4; round++) {
-      const ids = mk.inbox.rows.filter((r) => !r.mark).map((r) => r.id);
+    for (let round = 0; round < 12; round++) {
+      const ids = mk.inbox.rows.filter((r) => !r.mark).map((r) => r.id).slice(0, 20);
       if (!ids.length) break;
       mkShow();
-      const j = await api('/api/mail-inbox/marks', { body: { ids: ids.slice(0, 48) } });
-      for (const r of mk.inbox.rows) if (j.marks[r.id]) Object.assign(r, j.marks[r.id]);
-      mkSort();
+      const j = await mkStep(() => api('/api/mail-inbox/marks', { body: { ids } }), (x) => {
+        for (const r of mk.inbox.rows) if (x.marks[r.id]) Object.assign(r, x.marks[r.id]);
+        mkSort();
+      }, ids.length * 60);
       if (j.error || !Object.keys(j.marks).length) { mk.markErr = j.error || 'Some mails could not be sorted.'; break; }
     }
   } catch (e) {
+    if (e.left) { mk.marking = false; throw e; }
     mk.markErr = e.message;
   }
   mk.marking = false;
@@ -107,10 +158,14 @@ async function mkMarks() {
 }
 const mkMark = (r) => (r.mark ? `<span class="pill ${MK_MARKS[r.mark][1]}">${MK_MARKS[r.mark][0]}</span>` : `<span class="pill mk-none">${mk.marking ? 'Sorting' : 'Not sorted'}</span>`);
 const mkMarkNote = () => {
+  const more = ((mk.inbox || {}).left || 0) + ((mk.gmail || {}).left || 0);
+  return mkMarkNote1() + (mk.reading && more ? `<p class="note mk-since" role="status">${more} more conversations are being read. Gmail allows only some every minute, so the first time takes a few minutes. You can use the page meanwhile.</p>` : '');
+};
+const mkMarkNote1 = () => {
   const left = mk.inbox ? mk.inbox.rows.filter((r) => !r.mark).length : 0;
   return mk.marking && left ? `<p class="note mk-since" role="status">Gemini is reading ${left} mails to mark what is urgent.</p>` : mk.markErr && left ? `<p class="note mk-since">${left} mails are not sorted yet: ${esc(mk.markErr)} <button type="button" class="mk-me mk-inline" data-mk-sort>Try again</button></p>` : '';
 };
-const mkInRow = (r) => `<li><button type="button" data-mk-in="${esc(r.id)}"${r.unread ? ' class="new"' : ''}><span class="who">${esc(r.name)}<small>${MK_WHO[r.who] || 'Team'}${r.direct ? '' : ', you in CC'}</small></span><span class="what"><b>${esc(r.subject)}</b><small>${esc(r.line || r.snippet)}</small></span><span class="when">${mkMark(r)}<small>${esc(mkTime(r.at))}</small></span></button></li>`;
+const mkInRow = (r) => `<li><button type="button" data-mk-in="${esc(r.id)}"${r.unread ? ' class="new"' : ''}><span class="who">${esc(r.name)}<small>${MK_WHO[r.who] || 'Team'}${r.direct ? '' : ', you in CC'}</small></span><span class="what"><b>${esc(r.subject)}</b><small>${esc(r.line || '')}</small></span><span class="when">${mkMark(r)}<small>${esc(mkTime(r.at))}</small></span></button></li>`;
 
 /* ---- overview ---- */
 function mkHome() {
@@ -176,7 +231,7 @@ function mkDraw() {
       <div class="mk-seg" role="group" aria-label="Sent to">${[['', 'Everyone'], ['tm', 'Team'], ['tutor', 'Tutors']].map(([k, t]) => `<button type="button" data-mk-who="${k}" aria-pressed="${mk.who === k}">${t}</button>`).join('')}</div>
       <div class="mk-seg" role="group" aria-label="Sent from">${[['', 'All mails'], ['hub', 'From the hub'], ['gmail', 'From your Gmail']].map(([k, t]) => `<button type="button" data-mk-src="${k}" aria-pressed="${mk.src === k}">${t}</button>`).join('')}</div>
     </div>
-    ${mk.src !== 'hub' && (mk.gmailErr || !mk.gmail) ? `<p class="note" role="status">${mk.gmailErr ? 'Your Gmail mails could not be read: ' + esc(mk.gmailErr) : 'Your Gmail mails are still loading'}</p>` : ''}
+    ${mk.src !== 'hub' && (mk.gmailErr || !mk.gmail) ? `<p class="note" role="status">${mk.gmailErr ? 'Your Gmail mails could not be read: ' + esc(mk.gmailErr) : 'Your Gmail mails are still loading'}</p>` : mk.src !== 'hub' ? mkMarkNote() : ''}
     ${mk.data.canConnect && !mk.data.sentSafe ? `<div class="card mk-ask"><div><b>Your Sent folder still counts</b><p>If you open someone’s copy from Sent, it shows as “Opened”. Allow one more Gmail permission and the hub will keep a copy without the marker in Sent and move the marked one to Trash.</p></div><a class="btn btn-primary" href="/auth/mail-tracker">Allow in Google</a></div>` : ''}
     ${mk.data.replyError ? '<p class="note">Gmail did not answer just now, so the newest replies may be missing. Press Refresh in a minute.</p>' : ''}
     <div class="mk-figs" id="mkFigs"></div>
@@ -414,7 +469,7 @@ document.addEventListener('click', async (e) => {
   if ('mkGo' in d) return mkGo(d.mkGo);
   if ('mkSrc' in d) { mk.src = d.mkSrc; mk.state = ''; return mkDraw(); }
   if ('mkFrom' in d) { mk.inWho = d.mkFrom; return mkInDraw(); }
-  if ('mkSort' in d) return mkMarks();
+  if ('mkSort' in d) return mkMarks().catch(() => {});
   if ('mkRead' in d) { mkRead(mk.gmail.rows.concat(mk.data ? mk.data.rows : []).find((r) => r.id === d.mkRead)); return mkPanel(); }
   if ('mkIn' in d) return mkOpen({ inbox: d.mkIn });
   if ('mkFor' in d) { mk.inFor = d.mkFor; return mkInPaint(); }
@@ -429,7 +484,8 @@ document.addEventListener('click', async (e) => {
     mk.shown = 60;
     b.parentNode.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b));
     try {
-      await Promise.all([mkLoad(), mk.span === 'month' ? mkLoadGmail().catch((err) => { mk.gmailErr = err.message; }) : null]);
+      await mkLoad();
+      if (mk.span === 'month') mkGmailRead();
     } catch (err) {
       return toast(err.message, 'err');
     }

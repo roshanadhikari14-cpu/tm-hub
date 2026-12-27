@@ -13,7 +13,7 @@ const b64 = (s) => Buffer.from(s).toString('base64url');
 test('only a colleague’s mail that has no answer is waiting', () => {
   const asha = 'Asha One <asha@uprio.com>';
   const r = row(msg('1', asha, 1000));
-  assert.deepStrictEqual([r.name, r.from, r.direct, r.snippet], ['Asha One', 'asha@uprio.com', true, 'Hello & hi']);
+  assert.deepStrictEqual([r.name, r.from, r.direct], ['Asha One', 'asha@uprio.com', true]);
   assert.equal(row(msg('1', asha, 1), msg('2', `Boss <${ME}>`, 2, { labels: ['SENT'] })), null); // answered
   assert.equal(row(msg('1', asha, 1), msg('2', ME, 2, { labels: ['DRAFT'] })).id, '1'); // a draft is no answer
   assert.equal(row(msg('1', ME, 1, { labels: ['SENT'] }), msg('2', asha, 2)).id, '2'); // they wrote again
@@ -87,4 +87,26 @@ test('marks are asked once, checked, and kept without the text', async () => {
   await Inbox.mark(get, ['aaaaaaaaaaa1'], ME, ai);
   assert.equal(calls, 1);
   assert.match((await Inbox.mark(get, ['aaaaaaaaaaa3'], ME, async () => { throw new Error('x'); })).error, /busy/);
+});
+
+test('Gmail is read in steps, only for what changed, and a full minute is not an error', async () => {
+  const ids = Array.from({ length: 50 }, (_, i) => 'c' + String(i).padStart(11, '0'));
+  let reads = 0;
+  let limit = Infinity;
+  const get = async (p) => {
+    if (p.startsWith('threads?')) return { threads: ids.map((id) => ({ id, historyId: '7' })) };
+    if (reads >= limit) throw new Error('Quota exceeded for quota metric');
+    reads++;
+    return { id: p.slice(8, 20), messages: [msg(p.slice(8, 20), 'asha@uprio.com', Date.now(), { snippet: 'secret words' })] };
+  };
+  const a = await Inbox.waiting(get, ME);
+  assert.deepStrictEqual([a.rows.length, a.left, reads, a.cost], [40, 10, 40, 1610]);
+  limit = 43;
+  const b = await Inbox.waiting(get, ME);
+  assert.deepStrictEqual([b.rows.length, b.left, b.busy], [43, 7, true]);
+  limit = Infinity;
+  const c = await Inbox.waiting(get, ME);
+  assert.deepStrictEqual([c.rows.length, c.left, reads], [50, 0, 50]);
+  await Inbox.waiting(get, ME);
+  assert.equal(reads, 50);
 });

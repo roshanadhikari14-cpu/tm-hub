@@ -2681,15 +2681,21 @@ const whoIs = () => {
   const people = MailTrack.people();
   return (a, whole) => (whole ? people.get(a) : (people.get(a) || {}).who);
 };
-app.get('/api/mail-inbox', ownMail((req, box) => Inbox.waiting(box.get, box.me, whoIs())));
+app.get('/api/mail-inbox', ownMail(async (req, box) => {
+  const out = await Inbox.waiting(box.get, box.me, whoIs());
+  await persist.push();
+  return out;
+}));
 app.post('/api/mail-inbox/marks', ownMail((req, box) => Inbox.mark(box.get, Array.isArray(req.body && req.body.ids) ? req.body.ids : [], box.me, undefined, () => persist.push())));
-app.get('/api/mail-written', ownMail((req, box) => {
+app.get('/api/mail-written', ownMail(async (req, box) => {
   const days = Math.min(30, Math.max(1, Number(req.query.days) || 14));
   // the hub's own mails leave from the same address: known by subject and minute
   const sent = MailTrack.rows(MailTrack.dayOf(Date.now() - (days + 1) * 86400000), istNow().date, { log: MailLog.load(), runs: loadConfig().log || [], tutors: TutorMails.settings().sent || [] }).rows;
   const at = new Map();
   for (const r of [...sent, ...MailLog.load()]) at.set(r.subject, [...(at.get(r.subject) || []), Date.parse(r.at)]);
-  return Inbox.written(box.get, box.me, days, whoIs(), (subject, when) => (at.get(subject) || []).some((t) => Math.abs(t - Date.parse(when)) < 10 * 60000));
+  const out = await Inbox.written(box.get, box.me, days, whoIs(), (subject, when) => (at.get(subject) || []).some((t) => Math.abs(t - Date.parse(when)) < 10 * 60000));
+  await persist.push();
+  return out;
 }));
 app.get('/api/mail-inbox/:id', ownMail(async (req, box) => {
   const mail = await Inbox.mail(box.get, req.params.id, box.me);
