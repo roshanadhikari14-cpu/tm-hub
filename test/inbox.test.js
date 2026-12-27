@@ -129,3 +129,20 @@ test('task notices of the hub and old mails are not his own mails, reports are m
   assert.equal(one('PTM Discussion & Action Plan: A B')[0].report, true);
   assert.equal(one('Notes')[0].report, undefined);
 });
+
+test('a mail keeps its layout, without scripts, markers and the older mails', async () => {
+  const pic = Buffer.from('png').toString('base64url');
+  const html = '<html><head><title>x</title><meta http-equiv="refresh" content="0"></head><body><script>bad()</script><p>Hi <b>all</b></p><table><tr><td>1</td></tr></table><img src="cid:p1"><img width="1" src="https://ci3.googleusercontent.com/x#https://hub/api/m/o/20261227aa.gif"><div class="gmail_quote gmail_quote_container">old mail</div></body></html>';
+  const m = msg('1', 'Asha One <asha@uprio.com>', 5, { h: { To: `Boss <${ME}>, "Rao, B" <b@uprio.com>`, Cc: 'c.das@uprio.com' }, body: { mimeType: 'multipart/related', parts: [{ mimeType: 'text/html', body: { data: b64(html) } }, { mimeType: 'image/png', filename: 'p.png', headers: [{ name: 'Content-ID', value: '<p1>' }], body: { attachmentId: 'att', size: 3 } }] } });
+  const get = async (p) => (/attachments/.test(p) ? { data: pic } : m);
+  const r = await Inbox.mail(get, 'aaaaaaaaaaaa', ME, true);
+  assert.match(r.html, /<b>all<\/b>.*<table>.*data:image\/png;base64,cG5n/);
+  assert.doesNotMatch(r.html, /script|bad\(|meta|\/api\/m\/o\/|old mail/);
+  assert.match(r.quoted, /old mail/);
+  assert.deepStrictEqual([r.toList.map((x) => x.name), r.ccList], [['Boss', 'Rao, B'], [{ name: 'C Das', addr: 'c.das@uprio.com' }]]);
+  assert.equal((await Inbox.mail(get, 'aaaaaaaaaaaa', ME)).html, undefined);
+  // his own mail: only one that went to colleagues or tutors
+  const own = (to) => async () => msg('2', ME, 5, { h: { To: to }, body: { mimeType: 'text/plain', body: { data: b64('ok') } } });
+  assert.equal((await Inbox.sent(own('asha@uprio.com'), { id: 'aaaaaaaaaaaa' }, ME)).text, 'ok');
+  assert.equal(await Inbox.sent(own('mum@other.example'), { id: 'aaaaaaaaaaaa' }, ME), null);
+});

@@ -138,3 +138,33 @@
   .mk-send { flex-direction: column; align-items: stretch; }
   .mk-write input[type='text'], .mk-write textarea { font-size: 16px; }
 }
+
+/* a mail that looks like a mail */
+.mk-panel { width: min(860px, 100%); }
+.mk-mailbox h4 { margin: 4px 0 10px; font-size: 14px; }
+.mk-reply { margin-top: 14px; }
+.mk-letter { border: 1px solid var(--line); border-radius: 12px; background: #fff; overflow: hidden; }
+.mk-letter > header { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 16px 18px 14px; border-bottom: 1px solid var(--line); }
+.mk-face { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: #1c2147; color: #fff; font-size: 17px; font-weight: 600; }
+.mk-from { min-width: 0; font-size: 14.5px; overflow-wrap: anywhere; }
+.mk-from i { font-style: normal; font-size: 13px; color: var(--ink-2); }
+.mk-from summary { margin-top: 3px; font-size: 13px; color: var(--ink-2); cursor: pointer; }
+.mk-from dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin: 10px 0 0; padding: 12px 14px; border-radius: 10px; background: #f5f7fc; font-size: 13px; }
+.mk-from dt { color: var(--ink-2); }
+.mk-from dd { margin: 0; }
+.mk-from dd span { display: block; }
+.mk-letter time { font-size: 12.5px; color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mk-paper { padding: 18px; }
+.mk-paper .mk-text { margin: 0; }
+.mk-frame { display: block; width: 100%; border: 0; background: #fff; }
+.mk-old { margin-top: 12px; }
+.mk-old summary { width: max-content; padding: 5px 12px; border-radius: 8px; background: #eef1f8; font-size: 12.5px; font-weight: 600; color: var(--ink-2); cursor: pointer; }
+.mk-old .mk-frame { margin-top: 12px; }
+.mk-letter > footer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 18px; border-top: 1px solid var(--line); font-size: 13px; }
+.mk-letter > footer b { width: 100%; font-weight: 600; }
+.mk-letter > footer span { padding: 7px 12px; border: 1px solid var(--line); border-radius: 9px; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .mk-letter > header { grid-template-columns: 40px minmax(0, 1fr); padding: 14px; }
+  .mk-letter time { grid-column: 2; }
+  .mk-paper { padding: 14px; }
+}

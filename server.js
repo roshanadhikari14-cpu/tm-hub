@@ -2676,6 +2676,12 @@ app.get('/api/mail-tracker/reply', ownMail(async (req, box) => {
   const list = e && e.thread && (await Inbox.reply(box.get, e.thread, e.to));
   return list && list.length ? { replies: list } : null;
 }));
+// a mail he sent, as the others got it: written in Gmail (its id), or by the hub (one of its copies)
+app.get('/api/mail-sent', ownMail(async (req, box) => {
+  const e = req.query.id ? null : MailTrack.find(req.query.copy);
+  const mail = await Inbox.sent(box.get, req.query.id ? { id: req.query.id } : { thread: e && e.thread }, box.me);
+  return mail && { mail };
+}));
 // who somebody is: a TM or tutor of the hub's own lists
 const whoIs = () => {
   const people = MailTrack.people();
@@ -2699,7 +2705,7 @@ app.get('/api/mail-written', ownMail(async (req, box) => {
   return out;
 }));
 app.get('/api/mail-inbox/:id', ownMail(async (req, box) => {
-  const mail = await Inbox.mail(box.get, req.params.id, box.me);
+  const mail = await Inbox.mail(box.get, req.params.id, box.me, true);
   return mail && { mail };
 }));
 app.post('/api/mail-inbox/:id/summary', ownMail(async (req, box) => {
