@@ -464,6 +464,7 @@ function roleOK(name) {
   const role = S.status && S.status.role;
   if (name === 'tutormails') return !S.status || !!S.status.tutorMails; // one person's page, not every owner's
   if (name === 'mailtracker') return !S.status || !!S.status.mailTracker; // the same person's
+  if (name === 'leaves') return !S.status || !!S.status.tmLeaves; // and his
   if (name === 'papers' && S.status && S.status.papers === false) return false; // only the people it was opened for
   return !role || role === 'owner' || (ROLE_ROUTES[role] || []).includes(name);
 }
@@ -1921,7 +1922,7 @@ function tkDraw(j) {
     if (again) popup(again);
   }
 }
-const routes = { dashboard, team, tm, tasks, tracker, ptm, students, renewals, tutors, health, papers: papersPage, tutormails: tutorMails, mailtracker: mailTracker, reports, schedule, settings };
+const routes = { dashboard, team, tm, tasks, tracker, ptm, students, renewals, tutors, health, papers: papersPage, tutormails: tutorMails, mailtracker: mailTracker, leaves: tmLeaves, reports, schedule: () => location.replace('#/settings/schedule'), settings };
 let navToken = 0;
 const AGAIN = '<button class="btn btn-ghost try-again" type="button" style="margin-top:12px">Try again</button>';
 document.addEventListener('click', (e) => e.target.closest('.try-again') && route());
@@ -2939,7 +2940,7 @@ async function schedule() {
   await load(true);
   const st = S.status;
   const c = st.config;
-  title('Schedule', 'Automatic emails, Monday to Saturday (India time)');
+  title('Settings', 'Automatic emails, Monday to Saturday (India time)');
   const mails = (await api('/api/mail-log').catch(() => ({ mails: [] }))).mails;
   const [h, m] = st.now.time.split(':').map(Number);
   const now = h * 60 + m;
@@ -2955,7 +2956,7 @@ async function schedule() {
         <input type="time" id="t-${k}" value="${esc(c.slots[k])}"><div class="note" style="margin-top:6px">${done ? 'Done today' : isNext ? 'Up next' : '&nbsp;'}</div></div>`;
     })
     .join('');
-  view.innerHTML = `
+  view.innerHTML = `${settingsTabs('schedule')}
     ${st.email ? '' : '<div class="callout red rise" style="margin-bottom:16px">Email is not set up, so scheduled mails will fail. Fix it in <a href="#/settings"><b>Settings</b></a>.</div>'}
     <div class="card rise"><div class="toolbar"><div><h3>Daily automatic emails</h3><div class="sub">Each mail refreshes Lighthouse first, then sends. Sundays are skipped.</div></div><span style="flex:1"></span>
       <label class="toggle"><input type="checkbox" id="en" ${c.enabled ? 'checked' : ''}><span class="sw"></span>Auto-send</label></div></div>
@@ -3026,12 +3027,15 @@ document.addEventListener('click', async (e) => {
     toast(err.message, 'err');
   }
 });
-async function settings() {
+// Settings has two parts, each with its own address: #/settings and #/settings/schedule
+const settingsTabs = (on) => `<nav class="mk-tabs set-tabs" aria-label="Settings">${[['', 'General'], ['schedule', 'Schedule']].map(([k, t]) => `<a href="#/settings${k && '/' + k}"${k === on ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav>`;
+async function settings(parts = []) {
+  if (parts[0] === 'schedule') return schedule();
   await load(true);
   const st = S.status;
   const g = st.google || {};
   title('Settings', 'Lighthouse login and email account');
-  view.innerHTML = `
+  view.innerHTML = `${settingsTabs('')}
     <div class="card rise" id="mbCard" style="margin-bottom:18px"><h3>✉ TM mailboxes</h3><div id="mbBox" class="note">${loader({ small: true })}</div></div>
     <div class="card rise" id="remCard" style="margin-bottom:18px"><h3>⏰ PTM remark reminders</h3><div id="remBox" class="note">${loader({ small: true })}</div></div>
     <div class="card rise" id="accessCard" style="margin-bottom:18px"><h3>🔑 Access</h3><div class="sub">TMs in your team list see their own tasks and students plus overall team numbers. People you approve here can open the dashboard, the full student list and the tutor list, without parent contacts or student passcodes. Anyone else with an UPRIO mail asks for access and shows up here (you also get a mail).</div><div id="accessBody" class="note" style="margin-top:10px">Loading…</div></div>

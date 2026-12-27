@@ -1,0 +1,95 @@
+/* TM leaves and check-ins; the tabs, figures and tools come from mailtracker.css */
+.set-tabs a { padding: 10px 2px 12px; margin-bottom: -1px; border-bottom: 2px solid transparent; font-size: 15px; font-weight: 600; color: var(--ink-2); text-decoration: none; }
+.set-tabs a:hover { color: var(--ink); }
+.set-tabs a[aria-current] { color: var(--teal); border-bottom-color: var(--teal); }
+
+.lv-ontime { --c: #2f9e6e; } .lv-late { --c: #e0a21a; } .lv-leave { --c: #5a5fd6; } .lv-wfh { --c: #38a3c7; } .lv-absent { --c: #c4321f; } .lv-rest { --c: #8b95a1; } .lv-none { --c: #e6e9ef; }
+.mk-tools2 { display: flex; align-items: center; gap: 12px; }
+.lv-span { margin: -4px 2px 14px; }
+.lv-sec { margin-top: 18px; }
+.lv-sec0 { margin-top: 18px; padding: 0; overflow: hidden; }
+.lv-wait { margin-top: 0; margin-bottom: 18px; }
+.main .lv-wait.on { border-color: #d9a53a; box-shadow: inset 4px 0 0 #e0a21a; }
+.lv-head, .lv-cap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; }
+.lv-cap { padding: 16px 18px; }
+.lv-head h3, .lv-cap h3 { margin: 0; }
+.lv-list, .lv-bad, .lv-bad ul, .lv-flags, .lv-lates, .lv-reqs { margin: 0; padding: 0; list-style: none; }
+.lv-list { margin-top: 10px; }
+.lv-list li { display: grid; grid-template-columns: 220px minmax(0, 1fr) 190px; gap: 8px 20px; padding: 12px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.lv-list.lv-two li { grid-template-columns: 220px minmax(0, 1fr); }
+.lv-list p { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.lv-list small, .lv-reqs small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--ink-2); }
+.lv-bad > li { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 8px 20px; padding: 14px 0; border-top: 1px solid var(--line); }
+.lv-bad > li:first-child { border-top: 0; }
+.lv-bad ul li, .lv-flags li { display: flex; gap: 10px; padding: 3px 0; font-size: 14px; line-height: 1.5; }
+.lv-bad i, .lv-flags i { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; font-style: normal; font-size: 13px; font-weight: 800; }
+.lv-bad .red i, .lv-flags .red i { background: var(--red-bg); color: var(--red); }
+.lv-bad .amber i, .lv-flags .amber i { background: var(--amber-bg); color: var(--amber); }
+.lv-bad .red, .lv-flags .red { font-weight: 600; }
+.lv-rules { font-size: 13.5px; }
+.lv-who { display: inline-flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.lv-who:hover b { color: var(--teal); }
+.lv-ph { flex: none; width: 36px; height: 36px; border-radius: 50%; object-fit: cover; object-position: top; }
+.lv-ini { display: grid; place-items: center; background: var(--mint); color: var(--teal); font-size: 13px; font-weight: 700; }
+
+.lv-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--ink-2); }
+.lv-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.lv-legend i { width: 11px; height: 11px; border-radius: 3px; background: var(--c); }
+.lv-pagelegend { margin: 0 2px; }
+.lv-tbl th button { display: inline-flex; gap: 4px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.lv-tbl th button i { width: 10px; font-style: normal; }
+.lv-tbl td { vertical-align: middle; }
+.lv-tbl th small { display: block; font-weight: 500; }
+.lv-asks .mk-bad, .lv-list .mk-bad, .lv-panel .mk-bad { color: var(--red); }
+.lv-tbl .lv-who b { white-space: nowrap; }
+.lv-tbl .num small { white-space: nowrap; font-size: 11.5px; }
+.lv-tbl th, .lv-tbl td { padding-left: 8px; padding-right: 8px; }
+.lv-tbl th:first-child, .lv-tbl td:first-child { padding-left: 18px; }
+.lv-tbl td b { font-size: 15px; }
+.lv-tbl .lv-who b { font-size: 14px; }
+.lv-most b { color: var(--red); }
+.lv-bar { display: flex; gap: 2px; width: 120px; height: 12px; }
+.lv-bar i { min-width: 3px; background: var(--c); }
+.lv-bar i:first-child { border-radius: 4px 0 0 4px; }
+.lv-bar i:last-child { border-radius: 0 4px 4px 0; }
+.lv-foot { margin: 0; padding: 12px 18px 16px; }
+
+.lv-grid { border-collapse: separate; border-spacing: 2px; padding: 0 16px 16px; width: 100%; font-size: 12px; }
+.lv-grid th { font-weight: 600; color: var(--ink-2); text-align: center; font-variant-numeric: tabular-nums; }
+.lv-grid th small { display: block; font-size: 10.5px; font-weight: 500; }
+.lv-grid th:first-child { position: sticky; left: 0; z-index: 1; min-width: 130px; padding-right: 10px; background: #fff; text-align: left; white-space: nowrap; }
+.lv-grid td { padding: 0; }
+.lv-cell { display: grid; place-items: center; min-width: 24px; height: 28px; border-radius: 5px; background: var(--c); color: #fff; font-style: normal; font-size: 11px; font-weight: 700; }
+.lv-cell.lv-late, .lv-cell.lv-wfh { color: #14212b; }
+.lv-cell.lv-none { color: var(--ink-2); }
+
+.lv-why { min-width: 240px; max-width: 460px; white-space: pre-line; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.5; }
+.lv-ph-head { display: flex; align-items: center; gap: 14px; padding-right: 44px; }
+.lv-ph-head .lv-ph { width: 56px; height: 56px; }
+.lv-panel .drawer-body { align-content: start; }
+.lv-mini { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.lv-mini div { padding: 12px 6px; border: 1px solid var(--line); border-radius: 10px; background: #fff; text-align: center; }
+.lv-mini b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+.lv-mini span { font-size: 12px; color: var(--ink-2); }
+.lv-panel h5 { margin: 18px 0 8px; font-size: 14px; }
+.lv-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.lv-cal b { font-size: 11.5px; font-weight: 600; text-align: center; color: var(--ink-2); }
+.lv-cal span { min-height: 46px; padding: 5px 6px; border-radius: 7px; background: color-mix(in srgb, var(--c, #e6e9ef) 20%, #fff); box-shadow: inset 0 -3px 0 var(--c, transparent); font-size: 12.5px; font-weight: 700; color: var(--ink); }
+.lv-cal span.lv-off { background: none; box-shadow: none; color: var(--ink-3); font-weight: 500; }
+.lv-cal small { display: block; font-size: 11px; font-weight: 500; }
+.lv-lates { columns: 2; column-gap: 24px; font-size: 13.5px; }
+.lv-lates li { display: flex; justify-content: space-between; padding: 5px 0; break-inside: avoid; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.lv-reqs li { padding: 11px 0; border-top: 1px solid var(--line); }
+.lv-reqs li:first-child { border-top: 0; }
+.lv-reqs div { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.lv-reqs p { margin: 5px 0 0; font-size: 13.5px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+
+@media (max-width: 760px) {
+  .mk-bar .lv-seg { overflow-x: auto; }
+  .lv-seg button { flex: 1 0 auto; padding: 0 12px; }
+  .mk-tools2 { width: 100%; justify-content: space-between; }
+  .lv-list li, .lv-list.lv-two li, .lv-bad > li { grid-template-columns: minmax(0, 1fr); }
+  .lv-mini { grid-template-columns: repeat(3, 1fr); }
+  .lv-cal small { font-size: 10px; }
+  .lv-cal span { padding: 4px; }
+}

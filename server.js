@@ -19,6 +19,7 @@ const PRem = require('./lib/ptmReminders');
 const TutorLeaves = require('./lib/tutorLeaves');
 const TutorHealth = require('./lib/tutorHealth');
 const TutorMails = require('./lib/tutorMails');
+const TmLeaves = require('./lib/tmLeaves');
 const Gemini = require('./lib/gemini');
 const AiText = require('./lib/aiText');
 const DiskCache = require('./lib/diskCache');
@@ -622,6 +623,7 @@ const status = (req) => {
     owner: req ? isOwner(req) : true,
     tutorMails: req ? tutorMailsOK(req) : false,
     mailTracker: req ? tutorMailsOK(req) : false,
+    tmLeaves: req ? tutorMailsOK(req) : false,
     papers: req ? papersOK(req) : false,
     hubName: teamCfg().id === MAIN ? process.env.HUB_NAME || teamCfg().name : teamCfg().name,
     team: teamId(),
@@ -2007,6 +2009,23 @@ app.get('/api/tutor-health/:id', async (req, res) => {
 function tutorMailsOK(req) {
   return teamId() === MAIN && (!GATED || Boolean(req.user && req.user === mainOwners()[0]));
 }
+// TM leaves and check-ins (lib/tmLeaves.js), for the same one person: it holds the reasons TMs gave for their leave.
+app.use('/api/tm-leaves', (req, res, next) => (tutorMailsOK(req) ? next() : res.status(403).json({ error: 'Not allowed.' })));
+function tmLeavesView(key, store) {
+  const today = istNow().date;
+  const p = TmLeaves.period(String(key || ''), today);
+  if (!store) return { ...p, today, at: null };
+  const names = Object.fromEntries(team().filter((m) => m.tmId).map((m) => [m.tmId, { name: m.name, photo: m.photo || '' }]));
+  return { ...TmLeaves.summary(store, { ...p, today, names }), key: p.key };
+}
+app.get('/api/tm-leaves', (req, res) => res.json(tmLeavesView(req.query.period, TmLeaves.load())));
+app.post('/api/tm-leaves/sync', async (req, res) => {
+  try {
+    res.json(tmLeavesView(req.body && req.body.period, await TmLeaves.sync(istNow().date)));
+  } catch (e) {
+    res.status(502).json({ error: `Could not read Lighthouse: ${e.message}` });
+  }
+});
 app.use('/api/tutor-mails', (req, res, next) => (tutorMailsOK(req) ? next() : res.status(403).json({ error: 'Not allowed.' })));
 const tmailRange = (q) => ({ ...TutorMails.range(String(q.from || ''), String(q.to || ''), istNow().date), cutoff: TutorMails.cutoffOf(q.cutoff || TutorMails.settings().cutoff) });
 function tmailRows(r) {
