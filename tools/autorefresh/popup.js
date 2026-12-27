@@ -1,8 +1,9 @@
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 async function show() {
-  const { results = {} } = await chrome.storage.local.get('results');
+  const { results = {}, gmail } = await chrome.storage.local.get(['results', 'gmail']);
   const when = (at) => new Date(at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
   const rows = Object.entries(results).map(([job, x]) => `<div><b>${esc(job)}</b> <small>${esc(when(x.at))} (${esc(x.why)})</small><br><span class="${x.ok ? 'good' : 'bad'}">${esc(x.msg)}</span></div>`);
+  if (gmail) document.getElementById('mail').innerHTML = `<b>Gmail</b> <small>${esc(when(gmail.at))}</small><br><span class="${gmail.error ? 'bad' : 'good'}">${gmail.error ? 'The last mail was sent, but not tracked: ' + esc(gmail.error) : 'The last mail is tracked.'}</span>`;
   if (rows.length) document.getElementById('last').innerHTML = rows.join('');
 }
 document.getElementById('run').onclick = async (e) => {

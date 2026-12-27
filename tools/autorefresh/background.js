@@ -123,10 +123,43 @@ async function tick() {
   await chrome.storage.local.set({ slots });
 }
 
+// For gmail.js: tells the hub about a mail he is sending from Gmail, and which marked mails he looks at himself.
+async function hub(body) {
+  const r = await fetch('https://tm-task-mailer.vercel.app/api/cron/gmail-track', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ key: self.TMHUB_KEY, ...body }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error || 'HTTP ' + r.status), { no: r.status < 500 });
+  return j;
+}
+async function gmail(m) {
+  if (m.gmail === 'who') {
+    const { owner } = await chrome.storage.local.get('owner');
+    if (owner && Date.now() - owner.at < 86400000) return owner.mail;
+    const { mail } = await hub({ who: true });
+    await chrome.storage.local.set({ owner: { mail, at: Date.now() } });
+    return mail;
+  }
+  if (m.gmail === 'mine') return hub({ mine: m.ids });
+  let error = '';
+  for (const wait of [0, 4000, 15000]) {
+    await sleep(wait);
+    try {
+      await hub({ id: m.id, from: m.from, to: m.to, subject: m.subject });
+      error = '';
+      break;
+    } catch (e) {
+      error = e.message;
+      if (e.no) break;
+    }
+  }
+  await chrome.storage.local.set({ gmail: { at: new Date().toISOString(), error } });
+}
+
 chrome.runtime.onInstalled.addListener(() => { chrome.alarms.create('tick', { periodInMinutes: 5 }); tick(); });
 chrome.runtime.onStartup.addListener(() => { chrome.alarms.create('tick', { periodInMinutes: 5 }); tick(); });
 chrome.alarms.onAlarm.addListener((a) => a.name === 'tick' && tick());
 chrome.runtime.onMessage.addListener((m, _s, reply) => {
   if (m === 'run') runAll('run now').then(reply);
+  else if (m && m.gmail) gmail(m).then(reply, () => reply(null));
+  else return false;
   return true;
 });

@@ -10,7 +10,8 @@ const MK_MARKS = { urgent: ['Urgent', 'critical'], approval: ['Approval pending'
 const MK_RANK = Object.keys(MK_MARKS);
 const MK_WHO = { tm: 'TM', tutor: 'Tutor', test: 'Test', team: 'Team' };
 
-const mkState = (r) => (r.gmail ? (r.reply ? 'replied' : 'quiet') : r.untracked ? 'none' : r.reply ? 'opened' : !r.ok || (r.bounce && !r.first) ? 'failed' : r.first ? 'opened' : 'waiting');
+// px: a Gmail mail that carries the marker of the Chrome extension
+const mkState = (r) => (r.gmail ? (r.reply ? 'replied' : r.first ? 'opened' : r.px ? 'waiting' : 'quiet') : r.untracked ? 'none' : r.reply ? 'opened' : !r.ok || (r.bounce && !r.first) ? 'failed' : r.first ? 'opened' : 'waiting');
 const mkPill = (r) => { const [t, c] = r.reply ? ['Replied', 'clear'] : r.maybe ? ['Maybe opened', 'ok'] : MK_STATES[mkState(r)]; return `<span class="pill ${c}">${t}</span>`; };
 // the whole time, to the second
 const mkTime = (iso) => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', second: '2-digit' });
@@ -29,10 +30,11 @@ const mkTook = (r) => (Date.parse(r.first) - Date.parse(r.at)) / 60000;
 const mkMid = (list) => { const s = [...list].sort((a, b) => a - b); return s.length ? s[Math.floor((s.length - 1) / 2)] : null; };
 const mkCount = (rows) => {
   const n = { opened: 0, waiting: 0, failed: 0, none: 0, clicked: 0, replied: 0, quiet: 0, hubReplied: 0 };
-  for (const r of rows) { n[mkState(r)]++; if (r.click) n.clicked++; if (r.reply && !r.gmail) n.hubReplied++; }
+  for (const r of rows) { const s = mkState(r); n[s]++; if (r.gmail && !r.reply && s !== 'quiet') n.quiet++; if (r.click) n.clicked++; if (r.reply && !r.gmail) n.hubReplied++; }
   n.known = n.opened + n.waiting;
   return n;
 };
+const mkHas = (r, state) => !state || mkState(r) === state || (state === 'quiet' && r.gmail && !r.reply);
 const mkPct = (n) => (n.known ? Math.round((n.opened / n.known) * 100) : null);
 
 async function mailTracker() {
@@ -102,6 +104,7 @@ function mkShow() {
   if (!mkOn()) return;
   const box = document.activeElement;
   const typing = box && ['mkQ', 'mkInQ'].includes(box.id) ? [box.id, box.selectionStart] : null;
+  if (mk.tab === 'write') return mkWrite();
   if (mk.tab === 'home') mkHome();
   else if (mk.tab === 'inbox') mkInDraw();
   else if (mk.data) mkDraw();
@@ -127,7 +130,7 @@ function mkRows() {
   return [...(mk.src === 'gmail' ? [] : mk.data ? mk.data.rows : []), ...(mk.src === 'hub' ? [] : own)].sort((a, b) => b.at.localeCompare(a.at) || a.name.localeCompare(b.name));
 }
 const mkInNeeds = () => ((mk.inbox || {}).rows || []).filter((r) => r.mark !== 'info');
-const mkTabs = () => `<div class="mk-tabs" role="group" aria-label="Mails">${[['home', 'Overview'], ['inbox', `Waiting for your reply${mk.inbox ? ` (${mk.inbox.rows.length}${mk.inbox.more ? '+' : ''})` : ''}`], ['sent', 'Sent by you']].map(([k, t]) => `<button type="button" data-mk-tab="${k}" aria-pressed="${mk.tab === k}">${t}</button>`).join('')}</div>`;
+const mkTabs = () => `<div class="mk-tabs" role="group" aria-label="Mails">${[['home', 'Overview'], ['inbox', `Waiting for your reply${mk.inbox ? ` (${mk.inbox.rows.length}${mk.inbox.more ? '+' : ''})` : ''}`], ['sent', 'Sent by you'], ['write', 'Write a mail']].map(([k, t]) => `<button type="button" data-mk-tab="${k}" aria-pressed="${mk.tab === k}">${t}</button>`).join('')}</div>`;
 
 /* ---- importance of the waiting mails ---- */
 function mkSort() {
@@ -235,7 +238,7 @@ function mkDraw() {
     ${mk.data.canConnect && !mk.data.sentSafe ? `<div class="card mk-ask"><div><b>Your Sent folder still counts</b><p>If you open someone’s copy from Sent, it shows as “Opened”. Allow one more Gmail permission and the hub will keep a copy without the marker in Sent and move the marked one to Trash.</p></div><a class="btn btn-primary" href="/auth/mail-tracker">Allow in Google</a></div>` : ''}
     ${mk.data.replyError ? '<p class="note">Gmail did not answer just now, so the newest replies may be missing. Press Refresh in a minute.</p>' : ''}
     <div class="mk-figs" id="mkFigs"></div>
-    <p class="note mk-since">${mk.src === 'gmail' ? 'For mails you write in Gmail the hub can see replies, not opens.' : since ? `Tracking started on ${esc(fmtTime(since))}. Mails sent before that are listed as “Not tracked”.` : 'Tracking starts with the next mail the hub sends. The mails below went out before that, so nobody can tell whether they were opened.'}</p>
+    <p class="note mk-since">${mk.src === 'gmail' ? 'Replies are seen for all of these. Opens are seen for mails sent from Gmail in Chrome on your laptop with the TM Hub extension, not for mails from the Gmail app on the phone.' : since ? `Tracking started on ${esc(fmtTime(since))}. Mails sent before that are listed as “Not tracked”.` : 'Tracking starts with the next mail the hub sends. The mails below went out before that, so nobody can tell whether they were opened.'}</p>
     <div class="card mk-card">
       <div class="mk-tools">
         <div class="mk-seg" role="group" aria-label="Show">${[['mail', 'By mail'], ['person', 'By person']].map(([k, t]) => `<button type="button" data-mk-by="${k}" aria-pressed="${mk.by === k}">${t}</button>`).join('')}</div>
@@ -254,7 +257,7 @@ function mkDraw() {
       <li>Your own copy never counts. ${mk.data.sentSafe ? 'Your Sent folder does not count either; only the marked copy in Trash does.' : 'Opening someone’s copy from your Sent folder does count: click the mail and press “Opened it yourself? Undo”.'}</li>
       <li><b>History</b> lists every look. Mail-security checks and Apple Mail’s automatic loading are shown there but never counted, for links as well.</li>
       <li>When someone replies, their reply can contain the marked mail. Opening that reply may add a look to a mail they had already opened.</li>
-      <li>Mails you write in Gmail show <b>Replied</b> or <b>No reply yet</b>, for people at @uprio.com and @upriotutor.com. Whether those were opened cannot be seen. Parents are never tracked.</li></ul></details>`;
+      <li>Mails you write in Gmail show <b>Replied</b> or <b>No reply yet</b> for people at @uprio.com and @upriotutor.com. Sent from Chrome on your laptop with the TM Hub extension, they also show <b>Opened</b>. The Gmail app on the phone cannot do that, so use “Write a mail” there. A mail that also goes to anyone outside, a parent for example, is never marked.</li></ul></details>`;
   $('#mkQ').oninput = (e) => { mk.q = e.target.value; mk.shown = 60; mkPaint(); };
   $('#mkPerson').onchange = (e) => { mk.person = e.target.value; mkPaint(); };
   $('#mkKind').onchange = (e) => { mk.kind = e.target.value; mkPaint(); };
@@ -270,13 +273,13 @@ function mkPaint() {
   $('#mkFigs').innerHTML =
     fig('', 'Sent', base.length, `${new Set(base.map((r) => r.m)).size} mails, counted per person`) +
     (n.replied + n.quiet ? fig('replied', 'Replied', n.replied, 'to mails from your Gmail') + fig('quiet', 'No reply yet', n.quiet, 'to mails from your Gmail') : '') +
-    (mk.src === 'gmail' ? '' : fig('opened', 'Opened', n.opened, pct === null ? 'nothing tracked yet' : `${pct}% of tracked${base.some((r) => r.maybe) ? `, ${base.filter((r) => r.maybe).length} not sure` : ''}${n.hubReplied ? `, ${n.hubReplied} replied` : ''}${n.clicked ? `, ${n.clicked} clicked a link` : ''}`) +
+    (mk.src === 'gmail' && !n.known ? '' : fig('opened', 'Opened', n.opened, pct === null ? 'nothing tracked yet' : `${pct}% of tracked${base.some((r) => r.maybe) ? `, ${base.filter((r) => r.maybe).length} not sure` : ''}${n.hubReplied ? `, ${n.hubReplied} replied` : ''}${n.clicked ? `, ${n.clicked} clicked a link` : ''}`) +
     fig('waiting', 'Not opened', n.waiting, mid === null ? 'waiting for a first look' : `usual time to open: ${mkAgo(mid)}`)) +
     (n.failed ? fig('failed', 'Not delivered', n.failed, 'refused, or came back') : '') +
     (n.none ? fig('none', 'Not tracked', n.none, 'sent before tracking') : '');
   if (mk.state && !n[mk.state]) mk.state = '';
   $$('[data-mk-state]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mkState === mk.state));
-  const rows = base.filter((r) => !mk.state || mkState(r) === mk.state);
+  const rows = base.filter((r) => mkHas(r, mk.state));
   $('#mkList').innerHTML = !rows.length ? `<p class="mk-empty">${mkRows().length ? 'No mail matches these filters.' : 'No mails in this period.'}</p>` : mk.by === 'person' ? mkPeople(rows) : mkMails(rows, base);
 }
 
@@ -290,13 +293,16 @@ function mkMails(rows, base) {
     const n = mkCount(list);
     const names = list.length === 1 ? `${esc(r.name)}<small>${MK_WHO[r.who]}</small>` : `${list.length} people<small>${esc(list.slice(0, 5).map((x) => x.name.split(' ')[0]).join(', '))}${list.length > 5 ? ` and ${list.length - 5} more` : ''}</small>`;
     const pill = r.gmail && list.length > 1 ? `<span class="pill ${n.replied === list.length ? 'clear' : n.replied ? 'ok' : 'watch'}">${n.replied} of ${list.length} replied</span>` : list.length === 1 || !n.known ? mkPill(r) : `<span class="pill ${n.opened === n.known ? 'clear' : n.opened ? 'ok' : 'watch'}">${n.opened} of ${n.known} opened</span>`;
-    const when = list.length === 1 ? mkWhen(r) : `${n.hubReplied ? `<small class="mk-back">${n.hubReplied} replied</small>` : ''}${n.waiting && n.opened ? `<small>Waiting: ${esc(list.filter((x) => mkState(x) === 'waiting').map((x) => x.name.split(' ')[0]).join(', '))}</small>` : ''}`;
+    const when = list.length === 1 ? mkWhen(r) : `${n.hubReplied ? `<small class="mk-back">${n.hubReplied} replied</small>` : ''}${r.shared ? `<small>${mkShared(r.shared)}</small>` : ''}${n.waiting && n.opened ? `<small>Waiting: ${esc(list.filter((x) => mkState(x) === 'waiting').map((x) => x.name.split(' ')[0]).join(', '))}</small>` : ''}`;
     return `<tr class="mk-row" data-mk-mail="${esc(m)}"><td class="mk-time">${esc(mkTime(r.at))}</td><td><button type="button" class="mk-name">${esc(r.subject)}</button><small>${esc(r.kind)}</small></td><td>${names}</td><td>${pill}</td><td>${when}</td></tr>`;
   }).join('');
   return `<div class="table-wrap"><table class="tbl mk-tbl"><thead><tr><th>Sent</th><th>Mail</th><th>To</th><th>Status</th><th>First opened or replied</th></tr></thead><tbody>${body}</tbody></table></div>${mails.length > mk.shown ? `<div class="mk-next"><button type="button" class="btn btn-ghost" data-mk-next>Show more (${mails.length - mk.shown} left)</button></div>` : ''}`;
 }
+// one Gmail mail to several people carries one marker: it says when, not who
+const mkShared = (s) => (s.first ? `Opened by at least one of them, first ${esc(mkTime(s.first))}${s.n > 1 ? `, seen ${s.n} times in all` : ''}` : 'Not opened by anyone yet');
 function mkWhen(r) {
-  if (r.gmail) return r.reply ? `<small class="mk-back">Replied ${esc(mkTime(r.reply))}</small><small>after ${mkGap(r.at, r.reply)}</small>` : `<small>Sent ${mkGap(r.at, new Date())} ago</small>`;
+  const look = r.first ? `${esc(mkTime(r.first))}<small>opened after ${mkAgo(mkTook(r))}${r.n > 1 ? `, seen ${r.n} times` : ''}</small>` : '';
+  if (r.gmail) return r.reply ? `<small class="mk-back">Replied ${esc(mkTime(r.reply))}</small><small>after ${mkGap(r.at, r.reply)}</small>${look}` : look || `<small>Sent ${mkGap(r.at, new Date())} ago</small>`;
   if (r.untracked) return '';
   if (!r.ok) return `<small class="mk-bad">${esc(r.error || '')}</small>`;
   const back = r.reply ? `<small class="mk-back">Replied ${esc(mkTime(r.reply))}</small>` : '';
@@ -350,7 +356,7 @@ function mkOneMail(p) {
   const step = (t, text, cls) => `<li${cls ? ` class="${cls}"` : ''}><span>${esc(mkTime(t))}</span><b>${text}</b></li>`;
   return [
     `<h3>${esc(r.subject)}</h3><div class="sub">${esc(r.kind)}, sent ${esc(mkTime(r.at))}</div>`,
-    list.map((x) => {
+    (r.shared ? `<section class="dsec"><p class="mk-sum">${mkShared(r.shared)}.</p><p class="note">This was one mail to several people, so nobody can tell who of them opened it. A mail from “Write a mail” shows it for each person.</p></section>` : '') + list.map((x) => {
       const looks = Object.entries(x.looks || {}).sort((a, b) => a[0].localeCompare(b[0]));
       const steps = [
         [x.at, x.ok ? 'Sent' : 'Could not be sent', x.ok ? '' : 'bad'],
@@ -362,7 +368,7 @@ function mkOneMail(p) {
       const own = !x.gmail && x.first && !x.reply && !(mk.data.safeFrom && x.at > mk.data.safeFrom);
       return `<section class="dsec mk-one"><header><div><b>${esc(x.name)}</b><small>${MK_WHO[x.who]}, ${esc(x.to)}</small></div>${mkPill(x)}</header>
         ${x.reply ? mkReply(x) : ''}
-        ${x.untracked ? '<p class="note">Sent before tracking started, so nobody can tell whether it was opened.</p>' : `<ul class="mk-steps">${steps.map((a) => step(...a)).join('')}</ul>${!x.ok ? `<p class="mk-bad">${esc(x.error || '')}</p>` : x.first || x.reply || x.bounce ? '' : `<p class="note">${x.gmail ? 'No reply yet' : 'Not opened yet'}, ${mkGap(x.at, new Date())} after sending.</p>`}`}
+        ${x.untracked ? '<p class="note">Sent before tracking started, so nobody can tell whether it was opened.</p>' : `<ul class="mk-steps">${steps.map((a) => step(...a)).join('')}</ul>${!x.ok ? `<p class="mk-bad">${esc(x.error || '')}</p>` : x.first || x.reply || x.bounce ? '' : `<p class="note">${x.gmail && !x.px ? 'No reply yet' : 'Not opened yet'}, ${mkGap(x.at, new Date())} after sending.</p>`}`}
         ${own ? `<button type="button" class="mk-me" data-mk-me="${esc(x.id)}" data-mk-name="${esc(x.name)}">Opened it yourself? Undo</button>` : ''}</section>`;
     }).join('') + (r.gmail ? mkQuiet(list) : ''),
   ];
@@ -457,6 +463,70 @@ function mkPeople(rows) {
     const pct = mkPct(n);
     return `<tr class="mk-row" data-mk-person="${esc(l[0].to)}"><td><button type="button" class="mk-name">${esc(l[0].name)}</button><small>${MK_WHO[l[0].who]}</small></td><td class="num">${l.length}</td><td>${pct === null ? mkPill(l.find((r) => mkState(r) === 'failed') || l[0]) : `<div class="mk-rate"><i style="width:${pct}%"></i></div><small>${n.opened} of ${n.known} (${pct}%)</small>`}</td><td class="num">${n.known ? n.waiting : ''}</td><td>${mid === null ? '' : mkAgo(mid)}</td><td>${last ? esc(mkTime(last)) : ''}</td></tr>`;
   }).join('')}</tbody></table></div>`;
+}
+
+/* ---- write a mail: everyone gets their own tracked copy, from the laptop or the phone ---- */
+const mkMail = { to: '', cc: '', bcc: '', subject: '', body: '', files: [], people: null, from: '', busy: false };
+function mkWrite() {
+  if ($('#mkWrite')) return void ($('.mk-tabs').outerHTML = mkTabs()); // what is being typed stays as it is
+  const w = mkMail;
+  const box = (k, label) => `<label for="mkW_${k}">${label}</label><input type="text" inputmode="email" id="mkW_${k}" data-w="${k}" autocomplete="off" placeholder="Type a name or a mail address" value="${esc(w[k])}">`;
+  view.innerHTML = `${mkTabs()}<form class="card form mk-write" id="mkWrite">
+    <div class="tmx-copy">${box('to', 'To')}${box('cc', 'CC')}${box('bcc', 'BCC')}</div>
+    <label>Subject<input type="text" data-w="subject" maxlength="200" value="${esc(w.subject)}"></label>
+    <label>Message<textarea data-w="body" rows="12" maxlength="10000">${esc(w.body)}</textarea></label>
+    <p class="note">Your name and title are added at the end. **Two stars** around words make them bold, and lines that start with - become a list.</p>
+    <div class="tmx-files"><button class="btn btn-ghost" type="button" id="mkWFile">Attach files</button> <span class="note">Up to 2.5 MB in all</span><input type="file" id="mkWPick" multiple hidden><ul id="mkWFiles"></ul></div>
+    <div class="mk-send"><button class="btn btn-primary" id="mkWSend">${w.busy ? 'Sending' : 'Check and send'}</button><p class="note">Each person gets their own copy, so you see who opened it. The others are named in the mail; people in BCC are not.</p></div></form>`;
+  $$('#mkWrite [data-w]').forEach((el) => (el.oninput = () => (w[el.dataset.w] = el.value)));
+  ['to', 'cc', 'bcc'].forEach((k) => tmSuggest($('#mkW_' + k), () => w.people || []));
+  if (!w.people) api('/api/mail-write').then((j) => Object.assign(w, j), (e) => toast('Names cannot be suggested: ' + e.message, 'err'));
+  $('#mkWFile').onclick = () => $('#mkWPick').click();
+  $('#mkWPick').onchange = async (e) => { await mkAttach([...e.target.files]); e.target.value = ''; };
+  $('#mkWrite').onsubmit = (e) => { e.preventDefault(); mkSend(); };
+  $('#mkWSend').disabled = w.busy;
+  mkFilesDraw();
+}
+function mkFilesDraw() {
+  if (!$('#mkWFiles')) return;
+  $('#mkWFiles').innerHTML = mkMail.files.map((f, i) => `<li><span>${esc(f.name)} <small>${tmSize(f.size)}</small></span><button type="button" data-rm="${i}">Remove</button></li>`).join('');
+  $$('#mkWFiles [data-rm]').forEach((b) => (b.onclick = () => { mkMail.files.splice(Number(b.dataset.rm), 1); mkFilesDraw(); }));
+}
+async function mkAttach(list) {
+  for (const f of list) {
+    if (mkMail.files.reduce((n, x) => n + x.size, 0) + f.size > TM_MAX) { toast(`${f.name} does not fit. All files together can be 2.5 MB.`, 'err'); continue; }
+    const data = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => ok(''); r.readAsDataURL(f); });
+    if (data) mkMail.files.push({ name: f.name, type: f.type, size: f.size, data });
+    else toast(`${f.name} could not be read.`, 'err');
+  }
+  mkFilesDraw();
+}
+async function mkSend() {
+  const w = mkMail;
+  const all = [w.to, w.cc, w.bcc].map((v) => v.split(/[\s,;]+/).map((x) => x.replace(/[<>]/g, '').toLowerCase()).filter((x) => x.includes('@')));
+  const people = [...new Set(all.flat())];
+  if (!people.length) return toast('Add at least one person.', 'err');
+  if (!w.subject.trim() || !w.body.trim()) return toast('Write a subject and a message.', 'err');
+  const name = (a) => ((w.people || []).find((p) => p.email === a) || {}).name || a;
+  const outside = people.filter((a) => !/@(uprio|upriotutor)\.com$/.test(a));
+  const line = (label, l) => (l.length ? `<p><b>${label}</b> ${esc(l.map(name).join(', '))}</p>` : '');
+  const text = `${line('To', all[0])}${line('CC', all[1])}${line('BCC', all[2])}<p><b>Subject</b> ${esc(w.subject)}</p>${w.files.length ? `<p><b>Attached</b> ${esc(w.files.map((f) => f.name).join(', '))}</p>` : ''}${outside.length ? `<p>Not tracked, because outside Uprio: ${esc(outside.join(', '))}</p>` : ''}${people.length > 21 ? '<p>Gmail allows about 21 copies a minute, so this takes a few minutes. Keep the page open.</p>' : ''}`;
+  if (!(await confirmBox(`Send to ${people.length} ${people.length === 1 ? 'person' : 'people'}?`, text, 'Send'))) return;
+  w.busy = true;
+  const b = $('#mkWSend');
+  if (b) (b.disabled = true), (b.textContent = 'Sending');
+  try {
+    const j = await api('/api/mail-write', { body: { to: w.to, cc: w.cc, bcc: w.bcc, subject: w.subject, body: w.body, files: w.files.map(({ name: n, type, data }) => ({ name: n, type, data })) } });
+    Object.assign(w, { to: '', cc: '', bcc: '', subject: '', body: '', files: [] });
+    toast(`Sent to ${j.sent}. ${j.tracked} tracked.`, 'ok');
+    Object.assign(mk, { tab: 'sent', src: 'hub', state: '', q: '', who: '', person: '', kind: '' });
+    await mkLoad().catch(() => {});
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+  w.busy = false;
+  if (mk.tab !== 'write') return mkShow();
+  if ($('#mkWSend')) ($('#mkWSend').disabled = false), ($('#mkWSend').textContent = 'Check and send');
 }
 
 document.addEventListener('click', async (e) => {

@@ -164,3 +164,34 @@ test('a test mail to the sender’s own other address is tracked, and only that 
   assert.deepStrictEqual(sent, [['me@other.example', true], [['parent@other.example'], false]]);
   assert.deepStrictEqual(mine().map((r) => [r.name, r.who]), [['Me (test)', 'test']]);
 });
+
+test('a mail he wrote in Gmail: opens join his row, his own looks do not count', () => {
+  clear();
+  const t0 = Date.now();
+  const id = T.dayOf(t0).replace(/-/g, '') + 'ab'.repeat(10);
+  assert.throws(() => T.addGmail({ id, subject: 'Hi', to: ['mum@other.example'] }), /colleagues/);
+  T.addGmail({ id, subject: 'Hi', to: ['Asha <asha@uprio.com>'] }, t0);
+  assert.equal(T.rows(T.dayOf(t0), T.dayOf(t0)).rows.length, 0); // not in the hub's own list
+  const row = () => T.withLooks([{ m: 'g:1', to: 'asha@uprio.com', subject: 'Hi', at: new Date(t0 + 3000).toISOString() }])[0];
+  // his own browser: told before, and told after
+  T.mineNow([id], t0 + 60000);
+  assert.equal(T.seen(id, 'open', t0 + 62000), false);
+  assert.equal(T.seen(id, 'open', t0 + 200000), true);
+  T.mineNow([id], t0 + 204000);
+  assert.equal(row().first, undefined);
+  assert.equal(T.seen(id, 'open', t0 + 400000), true);
+  assert.deepStrictEqual([row().n, Date.parse(row().first)], [1, t0 + 400000]);
+  assert.equal(T.withLooks([{ m: 'g:1', to: 'asha@uprio.com', subject: 'Other', at: new Date(t0).toISOString() }])[0].px, undefined);
+});
+
+test('a mail to many pauses for Gmail’s limit, and loses nothing opened meanwhile', async () => {
+  clear();
+  const people = new Map(Array.from({ length: 45 }, (_, i) => ['t' + i + '@upriotutor.com', { name: 'T ' + i, who: 'tutor' }]));
+  const pauses = [];
+  T.configure({ url, people: () => people, pause: async (ms) => { pauses.push(ms); const f = path.join(DATA, 'mail-track', T.dayOf(Date.now()) + '.json'); const all = JSON.parse(fs.readFileSync(f)); Object.values(all)[0].first = 'kept'; fs.writeFileSync(f, JSON.stringify(all)); } });
+  let n = 0;
+  await T.send({ to: BOSS, bcc: [...people.keys()], subject: 'S', html: 'x' }, BOSS, async () => { n++; });
+  assert.deepStrictEqual([n, pauses.length], [46, 2]);
+  const l = T.rows(T.dayOf(Date.now()), T.dayOf(Date.now())).rows;
+  assert.deepStrictEqual([l.length, new Set(l.map((r) => r.m)).size, l.filter((r) => r.first === 'kept').length], [45, 1, 1]);
+});

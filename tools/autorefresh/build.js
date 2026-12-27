@@ -8,7 +8,7 @@ const dist = path.join(here, 'dist');
 const key = fs.readFileSync(path.join(here, '..', 'vantage', '.key'), 'utf8').trim();
 if (!key) throw new Error('tools/vantage/.key is empty');
 fs.mkdirSync(dist, { recursive: true });
-for (const f of ['manifest.json', 'background.js', 'popup.html', 'popup.js']) fs.copyFileSync(path.join(here, f), path.join(dist, f));
+for (const f of ['manifest.json', 'background.js', 'popup.html', 'popup.js', 'gmail.js']) fs.copyFileSync(path.join(here, f), path.join(dist, f));
 for (const f of ['scrape.js', 'tutors.js']) fs.copyFileSync(path.join(here, '..', 'vantage', f), path.join(dist, f));
 fs.writeFileSync(path.join(dist, 'config.js'), `self.TMHUB_KEY = ${JSON.stringify(key)};\n`);
 // a plain 48px navy square, as a real PNG, for the notification icon

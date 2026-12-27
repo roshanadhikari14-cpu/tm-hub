@@ -301,12 +301,13 @@ const tmEdited = () => { const s = tmState, now = s.text && tmNow(); return Bool
 const tmOptions = () => { const s = tmState, more = (v) => String(v).split('@').length - 1; return [`From ${tmFrom().name}`, s.group ? 'one group mail in BCC' : 'one mail to each tutor', s.data.settings.ccTm ? 'tutor manager in CC' : '', more(s.cc) ? `${more(s.cc)} more in CC` : '', more(s.bcc) ? `${more(s.bcc)} more in BCC` : ''].filter(Boolean).join(', '); };
 
 // mail addresses offered under a CC or BCC box: arrow keys and Enter, or a click; several can be added one after another
-const tmMatches = (q, taken) => {
-  const people = [...tmState.data.contacts, ...(q ? tmState.data.rows.filter((r) => r.email).map((r) => ({ name: r.name, email: r.email, tutor: true })) : [])];
+const tmMatches = (q, taken, known) => {
+  const people = known ? known.filter((p) => q || !p.tutor) : [...tmState.data.contacts, ...(q ? tmState.data.rows.filter((r) => r.email).map((r) => ({ name: r.name, email: r.email, tutor: true })) : [])];
   const hit = (p) => p.name.toLowerCase().split(/[\s(]+/).some((w) => w.startsWith(q)) || p.name.toLowerCase().includes(q) || p.email.toLowerCase().startsWith(q);
   return people.filter((p) => !taken.includes(p.email.toLowerCase()) && (!q || hit(p))).slice(0, 8);
 };
-function tmSuggest(input) {
+// known: the people to offer, for a box on another page
+function tmSuggest(input, known) {
   const box = document.createElement('div'), list = document.createElement('ul');
   box.className = 'tmx-sug';
   list.id = input.id + 'List';
@@ -324,7 +325,7 @@ function tmSuggest(input) {
   };
   const open = () => {
     const all = parts(), q = all.pop().trim().toLowerCase();
-    found = tmMatches(q, all.map((x) => x.trim().toLowerCase()));
+    found = tmMatches(q, all.map((x) => x.trim().toLowerCase()), known && known());
     if (!found.length || found.some((p) => p.email === q)) return close();
     at = q ? 0 : -1; // nothing is chosen until something is typed or an arrow is pressed
     list.innerHTML = found.map((p, i) => `<li role="option" id="${list.id}${i}" data-i="${i}"><b>${esc(p.name)}</b><span>${esc(p.email)}${p.tutor ? ' · tutor' : ''}</span></li>`).join('');
@@ -341,7 +342,7 @@ function tmSuggest(input) {
   input.addEventListener('input', open);
   input.addEventListener('focus', open);
   input.addEventListener('click', () => list.hidden && open());
-  const leave = () => { if (!list.hidden) { close(); tmPreview(); } };
+  const leave = () => { if (!list.hidden) { close(); if (!known) tmPreview(); } };
   input.addEventListener('blur', leave);
   input.addEventListener('keydown', (e) => {
     if (list.hidden) { if (e.key === 'ArrowDown') { e.preventDefault(); open(); } return; }
