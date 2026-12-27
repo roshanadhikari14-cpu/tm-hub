@@ -2626,13 +2626,19 @@ app.post('/api/mail-tracker/not-them', (req, res) => {
   if (!MailTrack.notThem((req.body || {}).id)) return res.status(404).json({ error: 'This mail is not in the list any more.' });
   res.json({ ok: true });
 });
-app.get('/api/mail-tracker', (req, res) => {
+app.get('/api/mail-tracker', async (req, res) => {
   if (!tutorMailsOK(req)) return res.status(403).json({ error: 'Not allowed.' });
+  let replyError = '';
+  // the list opens without the newest replies when Gmail does not answer
+  await MailTrack.findReplies(G.answers).catch((e) => {
+    replyError = e.message;
+    console.log('[mail replies] ' + e.message);
+  });
   const today = istNow().date;
   const day = (v, or) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : or);
   const to = day(req.query.to, today);
   const from = day(req.query.from, MailTrack.dayOf(Date.now() - 6 * 86400000));
-  res.json({ today, from, to, sentSafe: Boolean((G.account() || {}).tidy), safeFrom: (G.account() || {}).tidy ? G.account().at : '', canConnect: Boolean(GATED && G.account()), ...MailTrack.rows(from, to, { log: MailLog.load(), runs: loadConfig().log || [], tutors: TutorMails.settings().sent || [] }) });
+  res.json({ today, from, to, replyError, sentSafe: Boolean((G.account() || {}).tidy), safeFrom: (G.account() || {}).tidy ? G.account().at : '', canConnect: Boolean(GATED && G.account()), ...MailTrack.rows(from, to, { log: MailLog.load(), runs: loadConfig().log || [], tutors: TutorMails.settings().sent || [] }) });
 });
 
 // From the owner's PC only (its private key): one fixed sample mail to a TM of this team, and how the samples are doing.

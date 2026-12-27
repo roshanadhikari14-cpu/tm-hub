@@ -49,3 +49,4 @@
 .mk-me { text-align: left; }
 .mk-log { min-width: 200px; }
 .mk-tbl td:nth-child(2) b { display: block; min-width: 150px; }
+.mk-back { font-weight: 600; color: var(--ink); }

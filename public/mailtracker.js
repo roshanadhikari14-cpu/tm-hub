@@ -6,14 +6,14 @@ const MK_SPANS = [['today', 'Today', 0, 0], ['yesterday', 'Yesterday', 1, 1], ['
 const MK_STATES = { opened: ['Opened', 'clear'], waiting: ['Not opened', 'watch'], failed: ['Not delivered', 'critical'], none: ['Not tracked', 'mk-none'] };
 const MK_WHO = { tm: 'TM', tutor: 'Tutor' };
 
-const mkState = (r) => (r.untracked ? 'none' : !r.ok ? 'failed' : r.first ? 'opened' : 'waiting');
-const mkPill = (r) => { const [t, c] = r.maybe ? ['Maybe opened', 'ok'] : MK_STATES[mkState(r)]; return `<span class="pill ${c}">${t}</span>`; };
+const mkState = (r) => (r.untracked ? 'none' : r.reply ? 'opened' : !r.ok || (r.bounce && !r.first) ? 'failed' : r.first ? 'opened' : 'waiting');
+const mkPill = (r) => { const [t, c] = r.reply ? ['Replied', 'clear'] : r.maybe ? ['Maybe opened', 'ok'] : MK_STATES[mkState(r)]; return `<span class="pill ${c}">${t}</span>`; };
 const mkAgo = (min) => (min < 1 ? 'under a minute' : min < 60 ? `${Math.round(min)} min` : min < 1440 ? `${Math.round(min / 6) / 10} h` : `${Math.round(min / 144) / 10} days`);
 const mkTook = (r) => (Date.parse(r.first) - Date.parse(r.at)) / 60000;
 const mkMid = (list) => { const s = [...list].sort((a, b) => a - b); return s.length ? s[Math.floor((s.length - 1) / 2)] : null; };
 const mkCount = (rows) => {
-  const n = { opened: 0, waiting: 0, failed: 0, none: 0, clicked: 0 };
-  for (const r of rows) { n[mkState(r)]++; if (r.click) n.clicked++; }
+  const n = { opened: 0, waiting: 0, failed: 0, none: 0, clicked: 0, replied: 0 };
+  for (const r of rows) { n[mkState(r)]++; if (r.click) n.clicked++; if (r.reply) n.replied++; }
   n.known = n.opened + n.waiting;
   return n;
 };
@@ -56,6 +56,7 @@ function mkDraw() {
       <div class="mk-seg" role="group" aria-label="Sent to">${[['', 'Everyone'], ['tm', 'TMs'], ['tutor', 'Tutors']].map(([k, t]) => `<button type="button" data-mk-who="${k}" aria-pressed="${mk.who === k}">${t}</button>`).join('')}</div>
     </div>
     ${mk.data.canConnect && !mk.data.sentSafe ? `<div class="card mk-ask"><div><b>Your Sent folder still counts</b><p>If you open someone’s copy from Sent, it shows as “Opened”. Allow one more Gmail permission and the hub will keep a copy without the marker in Sent and move the marked one to Trash.</p></div><a class="btn btn-primary" href="/auth/mail-tracker">Allow in Google</a></div>` : ''}
+    ${mk.data.replyError ? '<p class="note">Gmail did not answer just now, so the newest replies may be missing. Press Refresh in a minute.</p>' : ''}
     <div class="mk-figs" id="mkFigs"></div>
     <p class="note mk-since">${since ? `Tracking started on ${esc(fmtTime(since))}. Mails sent before that are listed as “Not tracked”.` : 'Tracking starts with the next mail the hub sends. The mails below went out before that, so nobody can tell whether they were opened.'}</p>
     <div class="card mk-card">
@@ -71,7 +72,8 @@ function mkDraw() {
       <li><b>Opened</b> means the mail was displayed with its pictures. It does not prove it was read to the end.</li>
       <li><b>Maybe opened</b> means two or more mails of the same person were loaded in the same moment. A mail app does that by itself, so it may not have been the person. It turns into “Opened” when the mail is looked at again or a link is clicked.</li>
       <li><b>Not opened</b> can be wrong when pictures are switched off, or when only the notification was read.</li>
-      <li><b>Link clicked</b> is the surest sign: a hub link in the mail was used.</li>
+      <li><b>Replied</b> is the surest sign. The hub looks for replies when you open this page, only in the conversations of its own mails of the last 14 days, and notes the time, never the text. Out-of-office answers do not count.</li>
+      <li><b>Link clicked</b> is nearly as sure: a hub link in the mail was used.</li>
       <li>Your own copy never counts. ${mk.data.sentSafe ? 'Your Sent folder does not count either; only the marked copy in Trash does.' : 'Opening someone’s copy from your Sent folder does count: press “Opened it yourself? Undo”.'}</li>
       <li><b>History</b> lists every look. Mail-security checks and Apple Mail’s automatic loading are shown there but never counted, for links as well.</li>
       <li>When someone replies, their reply can contain the marked mail. Opening that reply may add a look to a mail they had already opened.</li>
@@ -90,9 +92,9 @@ function mkPaint() {
   const fig = (key, label, val, sub) => `<button type="button" class="card mk-fig" data-mk-state="${key}" aria-pressed="${mk.state === key}"><span>${label}</span><b>${val}</b><small>${sub}</small></button>`;
   $('#mkFigs').innerHTML =
     fig('', 'Sent', base.length, `${new Set(base.map((r) => r.m)).size} mails, counted per person`) +
-    fig('opened', 'Opened', n.opened, pct === null ? 'nothing tracked yet' : `${pct}% of tracked${base.some((r) => r.maybe) ? `, ${base.filter((r) => r.maybe).length} not sure` : ''}${n.clicked ? `, ${n.clicked} clicked a link` : ''}`) +
+    fig('opened', 'Opened', n.opened, pct === null ? 'nothing tracked yet' : `${pct}% of tracked${base.some((r) => r.maybe) ? `, ${base.filter((r) => r.maybe).length} not sure` : ''}${n.replied ? `, ${n.replied} replied` : ''}${n.clicked ? `, ${n.clicked} clicked a link` : ''}`) +
     fig('waiting', 'Not opened', n.waiting, mid === null ? 'waiting for a first look' : `usual time to open: ${mkAgo(mid)}`) +
-    (n.failed ? fig('failed', 'Not delivered', n.failed, 'the mail server refused it') : '') +
+    (n.failed ? fig('failed', 'Not delivered', n.failed, 'refused, or came back') : '') +
     (n.none ? fig('none', 'Not tracked', n.none, 'sent before tracking') : '');
   if (mk.state && !n[mk.state]) mk.state = '';
   $$('[data-mk-state]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mkState === mk.state));
@@ -119,8 +121,11 @@ function mkMails(rows, base) {
 function mkWhen(r) {
   if (r.untracked) return '';
   if (!r.ok) return `<small class="mk-bad">${esc(r.error || '')}</small>`;
+  const back = r.reply ? `<small class="mk-back">Replied ${esc(fmtTime(r.reply))}</small>` : '';
+  if (r.bounce && !r.first && !r.reply) return `<small class="mk-bad">Came back undelivered, ${esc(fmtTime(r.bounce))}</small>${mkLog(r)}`;
+  if (!r.first && back) return back + mkLog(r);
   if (!r.first) return `<small>Sent ${mkAgo((Date.now() - Date.parse(r.at)) / 60000)} ago</small>${mkLog(r)}`;
-  return `${esc(fmtTime(r.first))}<small>after ${mkAgo(mkTook(r))}${r.n > 1 ? `, seen ${r.n} times` : ''}${r.click ? ', link clicked' : ''}</small>${mk.data.safeFrom && r.at > mk.data.safeFrom ? '' : `<button type="button" class="mk-me" data-mk-me="${esc(r.id)}" data-mk-name="${esc(r.name)}" title="Only if you opened this copy from your own Sent folder">Opened it yourself? Undo</button>`}${mkLog(r)}`;
+  return `${esc(fmtTime(r.first))}<small>after ${mkAgo(mkTook(r))}${r.n > 1 ? `, seen ${r.n} times` : ''}${r.click ? ', link clicked' : ''}</small>${back}${mk.data.safeFrom && r.at > mk.data.safeFrom ? '' : `<button type="button" class="mk-me" data-mk-me="${esc(r.id)}" data-mk-name="${esc(r.name)}" title="Only if you opened this copy from your own Sent folder">Opened it yourself? Undo</button>`}${mkLog(r)}`;
 }
 // every time the mail was loaded or a link used, also the ones that did not count
 function mkLog(r) {
