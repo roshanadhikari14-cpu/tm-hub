@@ -2677,6 +2677,22 @@ const whoIs = () => {
   const people = MailTrack.people();
   return (a, whole) => (whole ? people.get(a) : (people.get(a) || {}).who);
 };
+// the photos the hub already has, by mail address: TMs from the team list, tutors from Lighthouse's Tutor Health
+app.get('/api/mail-faces', async (req, res) => {
+  if (!tutorMailsOK(req)) return res.status(403).json({ error: 'Not allowed.' });
+  const faces = {};
+  const add = (email, url) => { const a = String(email || '').trim().toLowerCase(); if (a && url) faces[a] = url; };
+  try {
+    const health = (await TutorHealth.list()).rows.filter((r) => /^https:\/\//.test(r.photo || ''));
+    const byId = new Map(health.map((r) => [String(r.id), r.photo]));
+    for (const t of (loadTutors() || {}).rows || []) add(t.email, byId.get(String(t.id)));
+    for (const r of health) add(r.email, r.photo);
+  } catch (e) {
+    console.log('[mail faces] ' + e.message); // the TMs' photos still come
+  }
+  for (const m of team()) if (m.photo) add(m.email, '/photos/' + encodeURIComponent(m.photo));
+  res.json({ faces });
+});
 app.get('/api/mail-inbox', ownMail(async (req, box) => {
   const out = await Inbox.waiting(box.get, box.me, whoIs());
   await persist.push();

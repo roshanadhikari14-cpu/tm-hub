@@ -237,3 +237,16 @@
 .mk-act dt { color: var(--ink-2); }
 .mk-act dd { margin: 0; }
 .mk-act small { display: block; margin-top: 2px; font-size: 13px; color: var(--ink-2); }
+
+/* faces: the photo lies over the initials */
+.mk-dp, .mk-face { position: relative; overflow: hidden; }
+.mk-dp { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: #e8eafb; color: #2b2f8a; font-size: 13px; font-weight: 600; }
+.mk-dp img, .mk-face img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; background: #fff; }
+.mk-face:has(img) { box-shadow: inset 0 0 0 3px var(--c); }
+.mk-face img { inset: 2px; width: calc(100% - 4px); height: calc(100% - 4px); }
+.mk-in .who, .mk-with { display: flex; gap: 11px; align-items: flex-start; }
+.mk-in .who > span:last-child, .mk-with > div { min-width: 0; overflow-wrap: anywhere; }
+.mk-in button { grid-template-columns: 210px minmax(0, 1fr) 170px; }
+.mk-one header { justify-content: flex-start; }
+.mk-one header > .pill { margin-left: auto; }
+@media (max-width: 1100px) { .mk-in button { grid-template-columns: minmax(0, 1fr) auto; } }

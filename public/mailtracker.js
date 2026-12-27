@@ -113,6 +113,7 @@ function mkShow() {
 }
 const mkDay = (n) => new Date(Date.now() + 5.5 * 3600000 - n * 86400000).toISOString().slice(0, 10);
 async function mkLoad() {
+  mkFaces();
   const [, , back, till] = MK_SPANS.find((s) => s[0] === mk.span);
   const span = mk.span;
   const j = await api('/api/mail-tracker?' + new URLSearchParams({ from: mkDay(back), to: mkDay(till) }));
@@ -172,7 +173,7 @@ const mkMarkNote1 = () => {
   const left = mk.inbox ? mk.inbox.rows.filter((r) => !r.mark).length : 0;
   return mk.marking && left ? `<p class="note mk-since" role="status">Gemini is reading ${left} mails to mark what is urgent.</p>` : mk.markErr && left ? `<p class="note mk-since">${left} mails are not sorted yet: ${esc(mk.markErr)} <button type="button" class="mk-me mk-inline" data-mk-sort>Try again</button></p>` : '';
 };
-const mkInRow = (r) => `<li><button type="button" data-mk-in="${esc(r.id)}"${r.unread ? ' class="new"' : ''}><span class="who">${esc(r.name)}<small>${MK_WHO[r.who] || 'Team'}${r.direct ? '' : ', you in CC'}</small></span><span class="what"><b>${esc(r.subject)}</b><small>${esc(r.line || '')}</small>${mkOwner(r) ? `<small class="mk-turn${r.mine ? ' me' : ''}">${r.mine ? 'Your turn' : 'Waiting for'}${r.mine && !(r.owners || []).length ? '' : ` ${r.mine ? 'with ' : ''}${esc(r.owners.join(', '))}`}</small>` : ''}</span><span class="when">${mkMark(r)}<small>${esc(mkTime(r.at))}</small></span></button></li>`;
+const mkInRow = (r) => `<li><button type="button" data-mk-in="${esc(r.id)}"${r.unread ? ' class="new"' : ''}><span class="who">${mkFace(r.from, r.name)}<span>${esc(r.name)}<small>${MK_WHO[r.who] || 'Team'}${r.direct ? '' : ', you in CC'}</small></span></span><span class="what"><b>${esc(r.subject)}</b><small>${esc(r.line || '')}</small>${mkOwner(r) ? `<small class="mk-turn${r.mine ? ' me' : ''}">${r.mine ? 'Your turn' : 'Waiting for'}${r.mine && !(r.owners || []).length ? '' : ` ${r.mine ? 'with ' : ''}${esc(r.owners.join(', '))}`}</small>` : ''}</span><span class="when">${mkMark(r)}<small>${esc(mkTime(r.at))}</small></span></button></li>`;
 
 /* ---- overview ---- */
 function mkHome() {
@@ -362,6 +363,18 @@ const MK_MINE = ['#2b2f8a', '#e8eafb'];
 const MK_COLOURS = [['#c2410c', '#ffeee3'], ['#0f766e', '#dff5f1'], ['#a21caf', '#fae7fb'], ['#1d6fb8', '#e2f0fc'], ['#a16207', '#fcf2d3'], ['#be123c', '#fde7ec'], ['#4d7c0f', '#edf6d8'], ['#6d28d9', '#efe8fe']];
 const MK_ROLE = { you: 'You', tm: 'TM', tutor: 'Tutor', team: 'Team', test: 'Test' };
 const mkInitials = (n) => esc((n.match(/[\p{L}\p{N}]+/gu) || ['?']).slice(0, 2).map((w) => w[0].toUpperCase()).join(''));
+// the person's photo over their initials, which stay when there is none or it does not load
+const mkFace = (a, name, cls = 'mk-dp') => { const url = (mk.faces || {})[String(a || '').toLowerCase()]; return `<span class="${cls}" aria-hidden="true">${mkInitials(name)}${url ? `<img src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</span>`; };
+function mkFaces() {
+  if (mk.faces) return;
+  mk.faces = {};
+  api('/api/mail-faces').then((j) => {
+    mk.faces = j.faces;
+    if (!mkOn()) return;
+    if (mk.tab !== 'write') mkShow();
+    if (mk.panel) mkPanel();
+  }).catch(() => { mk.faces = null; });
+}
 function mkTalk(thread, copy) {
   if (!thread) return '<p class="note">This mail was sent before the hub kept its conversation, so its text cannot be shown here.</p>';
   const key = 't:' + thread;
@@ -384,7 +397,7 @@ function mkLetter(m, me, { c, before, open, newest }) {
   const frame = (html, key) => { mkLook.list.push({ html, key: m.id + key }); return `<iframe class="mk-frame" data-mk-frame="${mkLook.list.length - 1}" title="Mail text" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe>`; };
   const row = (label, l) => (l.length ? `<dt>${label}</dt><dd>${l.map((p) => `<span>${esc(p.name)} <i>${esc(p.addr)}</i></span>`).join('')}</dd>` : '');
   const role = own ? '' : MK_ROLE[m.who] || '';
-  return `<li class="mk-letter${own ? ' own' : ''}" style="--c:${c[0]};--t:${c[1]}"><span class="mk-face" aria-hidden="true">${mkInitials(m.name)}</span>
+  return `<li class="mk-letter${own ? ' own' : ''}" style="--c:${c[0]};--t:${c[1]}">${mkFace(m.from, m.name, 'mk-face')}
     <details class="mk-card"${open ? ' open' : ''}><summary>
       <span class="mk-from"><b>${own ? 'You' : esc(m.name)}</b>${role ? `<em>${role}</em>` : ''}${newest ? '<em class="new">Newest</em>' : ''}<small>${esc(m.text.replace(/\s+/g, ' ').slice(0, 140))}</small></span>
       <span class="mk-at"><time datetime="${esc(m.at)}">${esc(mkTime(m.at))}</time>${before ? `<small>${mkGap(before.at, m.at).split(' ').slice(0, 4).join(' ')} later</small>` : ''}</span></summary>
@@ -438,7 +451,7 @@ function mkOneMail(p) {
   const status = many
     ? `<section class="dsec mk-one"><header><div><b>${list.length} people</b><small>${r.shared ? mkShared(r.shared) : 'One mail to all of them'}</small></div><span class="pill ${list.some((y) => y.reply) ? 'clear' : 'watch'}">${list.filter((y) => y.reply).length} of ${list.length} replied</span></header>
         ${list.some((y) => y.reply) ? `<ul class="mk-steps">${list.filter((y) => y.reply).map((y) => `<li><span>${esc(mkTime(y.reply))}</span><b>${esc(y.name)} replied, after ${mkGap(y.at, y.reply)}</b></li>`).join('')}</ul>` : ''}${mkQuiet(list)}</section>`
-    : `<section class="dsec mk-one"><header><div><b>${esc(x.name)}</b><small>${MK_WHO[x.who]}, ${esc(x.to)}</small></div>${mkPill(x)}</header>${mkPath(x)}</section>`;
+    : `<section class="dsec mk-one"><header>${mkFace(x.to, x.name)}<div><b>${esc(x.name)}</b><small>${MK_WHO[x.who]}, ${esc(x.to)}</small></div>${mkPill(x)}</header>${mkPath(x)}</section>`;
   return [head, pick + status + (x.untracked || !x.ok ? '' : mkTalk(x.thread, x.gmail ? '' : x.id))];
 }
 // everyone who has not answered a mail to many
@@ -522,7 +535,7 @@ function mkPeople(rows) {
   list.sort((a, b) => (mkPct(a.n) ?? 101) - (mkPct(b.n) ?? 101) || b.n.waiting - a.n.waiting || a.l[0].name.localeCompare(b.l[0].name));
   return `<div class="table-wrap"><table class="tbl mk-tbl"><thead><tr><th>Person</th><th class="num">Sent</th><th>Opened</th><th class="num">Not opened</th><th>Usual time to open</th><th>Last opened</th></tr></thead><tbody>${list.map(({ l, n, mid, last }) => {
     const pct = mkPct(n);
-    return `<tr class="mk-row" data-mk-person="${esc(l[0].to)}"><td><button type="button" class="mk-name">${esc(l[0].name)}</button><small>${MK_WHO[l[0].who]}</small></td><td class="num">${l.length}</td><td>${pct === null ? mkPill(l.find((r) => mkState(r) === 'failed') || l[0]) : `<div class="mk-rate"><i style="width:${pct}%"></i></div><small>${n.opened} of ${n.known} (${pct}%)</small>`}</td><td class="num">${n.known ? n.waiting : ''}</td><td>${mid === null ? '' : mkAgo(mid)}</td><td>${last ? esc(mkTime(last)) : ''}</td></tr>`;
+    return `<tr class="mk-row" data-mk-person="${esc(l[0].to)}"><td><div class="mk-with">${mkFace(l[0].to, l[0].name)}<div><button type="button" class="mk-name">${esc(l[0].name)}</button><small>${MK_WHO[l[0].who]}</small></div></div></td><td class="num">${l.length}</td><td>${pct === null ? mkPill(l.find((r) => mkState(r) === 'failed') || l[0]) : `<div class="mk-rate"><i style="width:${pct}%"></i></div><small>${n.opened} of ${n.known} (${pct}%)</small>`}</td><td class="num">${n.known ? n.waiting : ''}</td><td>${mid === null ? '' : mkAgo(mid)}</td><td>${last ? esc(mkTime(last)) : ''}</td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
 
