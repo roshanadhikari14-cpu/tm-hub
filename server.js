@@ -2671,17 +2671,6 @@ const ownMail = (work) => async (req, res) => {
     res.status(502).json({ error: e.message });
   }
 };
-app.get('/api/mail-tracker/reply', ownMail(async (req, box) => {
-  const e = MailTrack.find(req.query.id);
-  const list = e && e.thread && (await Inbox.reply(box.get, e.thread, e.to));
-  return list && list.length ? { replies: list } : null;
-}));
-// a mail he sent, as the others got it: written in Gmail (its id), or by the hub (one of its copies)
-app.get('/api/mail-sent', ownMail(async (req, box) => {
-  const e = req.query.id ? null : MailTrack.find(req.query.copy);
-  const mail = await Inbox.sent(box.get, req.query.id ? { id: req.query.id } : { thread: e && e.thread, to: e && e.to }, box.me);
-  return mail && { mail };
-}));
 // who somebody is: a TM or tutor of the hub's own lists
 const whoIs = () => {
   const people = MailTrack.people();
@@ -2704,9 +2693,10 @@ app.get('/api/mail-written', ownMail(async (req, box) => {
   MailTrack.withLooks(out.rows);
   return out;
 }));
-app.get('/api/mail-inbox/:id', ownMail(async (req, box) => {
-  const mail = await Inbox.mail(box.get, req.params.id, box.me, true);
-  return mail && { mail };
+// a whole conversation. copy: the hub's own tracked copy it began with
+app.get('/api/mail-talk', ownMail(async (req, box) => {
+  const e = req.query.copy ? MailTrack.find(req.query.copy) : null;
+  return Inbox.talk(box.get, e ? e.thread : req.query.thread, box.me, { who: whoIs(), to: e ? e.to : '' });
 }));
 app.post('/api/mail-inbox/:id/summary', ownMail(async (req, box) => {
   const mail = await Inbox.mail(box.get, req.params.id, box.me);

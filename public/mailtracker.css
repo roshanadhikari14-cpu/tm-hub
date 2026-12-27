@@ -64,7 +64,7 @@
 .mk-panel .drawer-body { align-content: start; }
 .mk-backto { margin: 0 0 10px; padding: 5px 12px; border: 0; border-radius: 8px; background: rgba(255, 255, 255, 0.16); font: inherit; font-size: 13px; font-weight: 600; color: #fff; cursor: pointer; }
 .mk-one header { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
-.mk-one header small, .mk-said small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.mk-one header small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--ink-2); overflow-wrap: anywhere; }
 .mk-one .pill { white-space: nowrap; }
 .mk-steps { margin: 14px 0 0; padding: 0; list-style: none; font-size: 13.5px; }
 .mk-steps li { display: grid; grid-template-columns: 150px 1fr; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); }
@@ -72,8 +72,6 @@
 .mk-steps b { font-weight: 600; }
 .mk-steps .off { opacity: 0.65; }
 .mk-steps .bad b, .mk-one .mk-bad { color: var(--red); }
-.mk-said { margin-top: 14px; padding: 12px 14px; border-radius: 10px; background: #f2f5fb; }
-.mk-said .note { margin: 0; }
 .mk-text { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14.5px; line-height: 1.6; color: var(--ink); }
 .mk-gmail { display: inline-block; margin-top: 12px; text-decoration: none; }
 .mk-sum { margin: 0 0 8px; }
@@ -115,7 +113,7 @@
 .mk-in .pill { font-size: 12px; white-space: nowrap; }
 .mk-in .who small { font-weight: 400; }
 .mk-sumhead { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.mk-names { margin: 6px 0 0; line-height: 1.7; color: var(--ink-2); }
+.mk-names { margin: 12px 0 0; line-height: 1.7; color: var(--ink-2); }
 @media (max-width: 1100px) {
   .mk-in button { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
   .mk-in .what { grid-column: 1 / -1; grid-row: 2; }
@@ -139,34 +137,95 @@
   .mk-write input[type='text'], .mk-write textarea { font-size: 16px; }
 }
 
-/* a mail that looks like a mail */
-.mk-panel { width: min(860px, 100%); }
-.mk-mailbox h4 { margin: 4px 0 10px; font-size: 14px; }
-.mk-reply { margin-top: 14px; }
-.mk-letter { border: 1px solid var(--line); border-radius: 12px; background: #fff; overflow: hidden; }
-.mk-letter > header { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 16px 18px 14px; border-bottom: 1px solid var(--line); }
-.mk-face { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: #1c2147; color: #fff; font-size: 17px; font-weight: 600; }
-.mk-from { min-width: 0; font-size: 14.5px; overflow-wrap: anywhere; }
-.mk-from i { font-style: normal; font-size: 13px; color: var(--ink-2); }
-.mk-from summary { margin-top: 3px; font-size: 13px; color: var(--ink-2); cursor: pointer; }
-.mk-from dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin: 10px 0 0; padding: 12px 14px; border-radius: 10px; background: #f5f7fc; font-size: 13px; }
-.mk-from dt { color: var(--ink-2); }
-.mk-from dd { margin: 0; }
-.mk-from dd span { display: block; }
-.mk-letter time { font-size: 12.5px; color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* a conversation: one card per mail, oldest on top, everybody in their own colour (--c full, --t light) */
+.mk-panel { width: min(900px, 100%); }
+.mk-talk > header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.mk-talk h4 { margin: 0; font-size: 17px; }
+.mk-talk h4 span { margin-left: 6px; font-size: 13px; font-weight: 500; color: var(--ink-2); }
+.mk-talk > header .mk-gmail { margin: 0; }
+.mk-people { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 18px; }
+.mk-people span { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px 5px 9px; border-radius: 9px; background: var(--t); color: var(--c); font-size: 13px; font-weight: 600; }
+.mk-people i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
+.mk-people small { font-weight: 500; opacity: 0.8; }
+.mk-talk ol { margin: 0; padding: 0; list-style: none; }
+.mk-letter { position: relative; display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 14px; padding-bottom: 18px; }
+.mk-letter:not(:last-child)::before { content: ''; position: absolute; left: 20px; top: 56px; bottom: -2px; width: 2px; background: #d6dbea; }
+.mk-letter:last-child { padding-bottom: 0; }
+.mk-face { display: grid; place-items: center; width: 42px; height: 42px; margin-top: 8px; border-radius: 50%; background: var(--c); color: #fff; font-size: 15px; font-weight: 600; }
+.mk-card { min-width: 0; border: 1px solid color-mix(in srgb, var(--c) 28%, #fff); border-radius: 14px; background: #fff; overflow: hidden; }
+.mk-card > summary { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 12px 16px; background: var(--t); list-style: none; cursor: pointer; }
+.mk-card > summary::-webkit-details-marker { display: none; }
+.own .mk-card > summary { background: var(--c); color: #fff; }
+.mk-from { min-width: 0; font-size: 15px; }
+.mk-from b { color: var(--c); }
+.own .mk-from b { color: #fff; }
+.mk-from em { margin-left: 8px; padding: 2px 8px; border-radius: 6px; background: #fff; color: var(--c); font-size: 12px; font-style: normal; font-weight: 600; }
+.mk-from em.new { background: var(--c); color: #fff; }
+.own .mk-from em.new { background: #fff; color: var(--c); }
+.mk-from small { display: block; overflow: hidden; margin-top: 2px; font-size: 13px; color: var(--ink-2); text-overflow: ellipsis; white-space: nowrap; }
+.own .mk-from small { color: #dfe2ff; }
+.mk-card[open] > summary .mk-from small { display: none; }
+.mk-at { flex: none; font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+.mk-at small { display: block; margin-top: 1px; font-size: 12px; opacity: 0.8; }
+.mk-to { padding: 10px 18px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
+.mk-to > summary { width: fit-content; cursor: pointer; }
+.mk-to > summary span { margin-left: 12px; }
+.mk-to dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin: 10px 0 4px; color: var(--ink); overflow-wrap: anywhere; }
+.mk-to dt { color: var(--ink-2); }
+.mk-to dd { margin: 0; }
+.mk-to dd span { display: block; }
+.mk-to dd i { font-style: normal; color: var(--ink-2); }
 .mk-paper { padding: 18px; }
 .mk-paper .mk-text { margin: 0; }
 .mk-frame { display: block; width: 100%; border: 0; background: #fff; }
 .mk-old { margin-top: 12px; }
 .mk-old summary { width: max-content; padding: 5px 12px; border-radius: 8px; background: #eef1f8; font-size: 12.5px; font-weight: 600; color: var(--ink-2); cursor: pointer; }
 .mk-old .mk-frame { margin-top: 12px; }
-.mk-letter > footer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 18px; border-top: 1px solid var(--line); font-size: 13px; }
-.mk-letter > footer b { width: 100%; font-weight: 600; }
-.mk-letter > footer span { padding: 7px 12px; border: 1px solid var(--line); border-radius: 9px; overflow-wrap: anywhere; }
+.mk-card > footer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 18px; border-top: 1px solid var(--line); font-size: 13px; }
+.mk-card > footer b { width: 100%; font-weight: 600; }
+.mk-card > footer span { padding: 7px 12px; border-radius: 9px; background: var(--t); color: var(--c); font-weight: 500; overflow-wrap: anywhere; }
+
+/* sent, opened, replied */
+.mk-path { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 18px 0 0; padding: 0; list-style: none; font-size: 14px; }
+.mk-path li { --p: #c3c9da; position: relative; padding: 32px 12px 0 0; }
+.mk-path li::after { content: ''; position: absolute; top: 10px; left: 30px; right: 8px; height: 2px; background: #d6dbea; }
+.mk-path li:last-child::after { display: none; }
+.mk-path i { position: absolute; top: 0; left: 0; display: grid; place-items: center; width: 22px; height: 22px; box-sizing: border-box; border: 2px solid var(--p); border-radius: 50%; background: #fff; }
+.mk-path .sent { --p: #2b2f8a; }
+.mk-path .open { --p: #c2700c; }
+.mk-path .maybe { --p: #a16207; }
+.mk-path .done { --p: #15803d; }
+.mk-path .bad { --p: var(--red); }
+.mk-path .sent i, .mk-path .open i, .mk-path .done i, .mk-path .bad i { background: var(--p); }
+.mk-path .sent i::before, .mk-path .open i::before, .mk-path .done i::before { content: ''; width: 5px; height: 9px; margin-top: -2px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.mk-path b { display: block; font-weight: 600; color: var(--ink-2); }
+.mk-path li[class]:not([class='']) b { color: var(--p); }
+.mk-path time { display: block; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.mk-path small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.mk-hist { margin-top: 14px; font-size: 13px; color: var(--ink-2); }
+.mk-hist summary { width: fit-content; cursor: pointer; }
+
+/* whose conversation, for a mail to several people */
+.mk-pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.mk-pick button { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--ink); cursor: pointer; }
+.mk-pick button[aria-pressed='true'] { border-color: #2b2f8a; background: #2b2f8a; color: #fff; }
+.mk-pick i { width: 9px; height: 9px; border-radius: 50%; background: #c3c9da; }
+.mk-pick .opened { background: #f0a030; }
+.mk-pick .replied { background: #2fae62; }
+.mk-pick .failed { background: var(--red); }
+.mk-card > summary:focus-visible, .mk-to > summary:focus-visible, .mk-old summary:focus-visible, .mk-hist summary:focus-visible, .mk-pick button:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.mk-card > summary:focus-visible { outline-offset: -3px; }
 @media (max-width: 640px) {
-  .mk-letter > header { grid-template-columns: 40px minmax(0, 1fr); padding: 14px; }
-  .mk-letter time { grid-column: 2; }
+  .mk-letter { grid-template-columns: minmax(0, 1fr); }
+  .mk-letter .mk-face { position: absolute; z-index: 1; top: 10px; left: 10px; width: 34px; height: 34px; margin: 0; font-size: 13px; box-shadow: 0 0 0 2px #fff; }
+  .mk-letter:not(:last-child)::before { top: auto; height: 22px; bottom: -2px; left: 26px; }
+  .mk-card > summary { padding: 12px 12px 12px 56px; align-items: start; }
+  .mk-at { font-size: 12px; }
   .mk-paper { padding: 14px; }
+  .mk-to { padding: 10px 14px; }
+  .mk-path { grid-auto-flow: row; gap: 14px; }
+  .mk-path li { padding: 0 0 0 34px; }
+  .mk-path li::after { top: 26px; left: 10px; right: auto; bottom: -10px; width: 2px; height: auto; }
 }
 
 /* whose turn it is */
@@ -178,5 +237,3 @@
 .mk-act dt { color: var(--ink-2); }
 .mk-act dd { margin: 0; }
 .mk-act small { display: block; margin-top: 2px; font-size: 13px; color: var(--ink-2); }
-.mk-from summary:focus:not(:focus-visible) { outline: none; }
-.mk-from summary:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; border-radius: 4px; }

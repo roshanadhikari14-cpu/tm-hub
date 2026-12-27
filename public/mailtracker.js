@@ -357,19 +357,42 @@ function mkPanel() {
 /* a mail drawn like a mail: who, to whom, when, then its own layout in a closed frame where nothing can run */
 const mkLook = { list: [], tall: new Map() };
 const mkWhoIs = (l, me) => l.map((p) => (p.addr === me ? 'you' : esc(p.name))).join(', ');
-function mkLetter(m, me) {
-  const to = m.toList || [], cc = m.ccList || [];
+// everybody in a conversation has a colour of their own: his is always the same, the others in the order they appear
+const MK_MINE = ['#2b2f8a', '#e8eafb'];
+const MK_COLOURS = [['#c2410c', '#ffeee3'], ['#0f766e', '#dff5f1'], ['#a21caf', '#fae7fb'], ['#1d6fb8', '#e2f0fc'], ['#a16207', '#fcf2d3'], ['#be123c', '#fde7ec'], ['#4d7c0f', '#edf6d8'], ['#6d28d9', '#efe8fe']];
+const MK_ROLE = { you: 'You', tm: 'TM', tutor: 'Tutor', team: 'Team', test: 'Test' };
+const mkInitials = (n) => esc((n.match(/[\p{L}\p{N}]+/gu) || ['?']).slice(0, 2).map((w) => w[0].toUpperCase()).join(''));
+function mkTalk(thread, copy) {
+  if (!thread) return '<p class="note">This mail was sent before the hub kept its conversation, so its text cannot be shown here.</p>';
+  const key = 't:' + thread;
+  mkText(key, '/api/mail-talk?' + new URLSearchParams(copy ? { copy } : { thread }));
+  const t = mk.texts.get(key);
+  if (t.wait) return '<p class="note" role="status">Reading the conversation</p>';
+  if (t.error) return `<p class="note">The conversation could not be read: ${esc(t.error)}</p><button type="button" class="mk-me" data-mk-again="${esc(key)}">Try again</button>`;
+  const people = new Map();
+  for (const m of t.mails) if (!people.has(m.from)) people.set(m.from, { name: m.from === t.me ? 'You' : m.name, n: 0, c: m.from === t.me ? MK_MINE : MK_COLOURS[[...people.keys()].filter((a) => a !== t.me).length % MK_COLOURS.length] });
+  for (const m of t.mails) people.get(m.from).n++;
+  const n = t.mails.length;
+  const style = (c) => `style="--c:${c[0]};--t:${c[1]}"`;
+  return `<section class="mk-talk"><header><h4>Conversation <span>${n + t.earlier} ${n + t.earlier === 1 ? 'mail' : 'mails'}</span></h4>${mkGmail(t.me, thread)}</header>
+    <div class="mk-people">${[...people.values()].map((p) => `<span ${style(p.c)}><i></i>${esc(p.name)}${p.n > 1 ? ` <small>${p.n}</small>` : ''}</span>`).join('')}</div>
+    ${t.earlier ? `<p class="note">${t.earlier} older mails are only in Gmail.</p>` : ''}
+    <ol>${t.mails.map((m, i) => mkLetter(m, t.me, { c: people.get(m.from).c, before: t.mails[i - 1], open: n <= 4 || i === 0 || i >= n - 2, newest: n > 1 && i === n - 1 })).join('')}</ol></section>`;
+}
+function mkLetter(m, me, { c, before, open, newest }) {
+  const to = m.toList || [], cc = m.ccList || [], own = m.from === me;
   const frame = (html, key) => { mkLook.list.push({ html, key: m.id + key }); return `<iframe class="mk-frame" data-mk-frame="${mkLook.list.length - 1}" title="Mail text" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe>`; };
   const row = (label, l) => (l.length ? `<dt>${label}</dt><dd>${l.map((p) => `<span>${esc(p.name)} <i>${esc(p.addr)}</i></span>`).join('')}</dd>` : '');
-  return `<article class="mk-letter">
-    <header><span class="mk-face" aria-hidden="true">${esc((m.name || '?').trim().charAt(0).toUpperCase())}</span>
-      <div class="mk-from"><b>${m.from === me ? 'You' : esc(m.name)}</b> <i>${esc(m.from)}</i>
-        <details><summary>to ${mkWhoIs(to.slice(0, 3), me) || 'people in BCC'}${to.length > 3 ? ` and ${to.length - 3} more` : ''}${cc.length ? `, CC ${mkWhoIs(cc.slice(0, 2), me)}${cc.length > 2 ? ` and ${cc.length - 2} more` : ''}` : ''}</summary>
-          <dl>${row('From', [{ name: m.name, addr: m.from }])}${row('To', to)}${row('CC', cc)}<dt>Date</dt><dd>${esc(mkTime(m.at))}</dd><dt>Subject</dt><dd>${esc(m.subject)}</dd></dl></details></div>
-      <time datetime="${esc(m.at)}">${esc(mkTime(m.at))}</time></header>
-    <div class="mk-paper">${m.html ? frame(m.html, '') : `<div class="mk-text">${esc(m.text)}</div>`}
-      ${m.quoted ? `<details class="mk-old"><summary>Show the earlier mails</summary>${frame(m.quoted, 'q')}</details>` : ''}</div>
-    ${m.files.length ? `<footer><b>${m.files.length} ${m.files.length === 1 ? 'attachment' : 'attachments'}</b>${m.files.map((f) => `<span>${esc(f)}</span>`).join('')}</footer>` : ''}</article>`;
+  const role = own ? '' : MK_ROLE[m.who] || '';
+  return `<li class="mk-letter${own ? ' own' : ''}" style="--c:${c[0]};--t:${c[1]}"><span class="mk-face" aria-hidden="true">${mkInitials(m.name)}</span>
+    <details class="mk-card"${open ? ' open' : ''}><summary>
+      <span class="mk-from"><b>${own ? 'You' : esc(m.name)}</b>${role ? `<em>${role}</em>` : ''}${newest ? '<em class="new">Newest</em>' : ''}<small>${esc(m.text.replace(/\s+/g, ' ').slice(0, 140))}</small></span>
+      <span class="mk-at"><time datetime="${esc(m.at)}">${esc(mkTime(m.at))}</time>${before ? `<small>${mkGap(before.at, m.at).split(' ').slice(0, 4).join(' ')} later</small>` : ''}</span></summary>
+      <details class="mk-to"><summary>To ${mkWhoIs(to.slice(0, 3), me) || 'people in BCC'}${to.length > 3 ? ` and ${to.length - 3} more` : ''}${cc.length ? `<span>CC ${mkWhoIs(cc.slice(0, 3), me)}${cc.length > 3 ? ` and ${cc.length - 3} more` : ''}</span>` : ''}</summary>
+        <dl>${row('From', [{ name: m.name, addr: m.from }])}${row('To', to)}${row('CC', cc)}<dt>Subject</dt><dd>${esc(m.subject)}</dd></dl></details>
+      <div class="mk-paper">${m.html ? frame(m.html, '') : `<div class="mk-text">${esc(m.text)}</div>`}
+        ${m.quoted ? `<details class="mk-old"><summary>Show the earlier mails</summary>${frame(m.quoted, 'q')}</details>` : ''}</div>
+      ${m.files.length ? `<footer><b>${m.files.length} ${m.files.length === 1 ? 'attachment' : 'attachments'}</b>${m.files.map((f) => `<span>${esc(f)}</span>`).join('')}</footer>` : ''}</details></li>`;
 }
 function mkFrames(el) {
   el.querySelectorAll('[data-mk-frame]').forEach((f) => {
@@ -386,58 +409,42 @@ function mkFrames(el) {
       fit();
       f.contentDocument.querySelectorAll('img').forEach((i) => { if (!i.complete) i.onload = i.onerror = fit; });
     };
-    const box = f.closest('details');
-    if (box) box.addEventListener('toggle', fit);
+    for (let box = f.closest('details'); box; box = box.parentElement.closest('details')) box.addEventListener('toggle', fit);
     f.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'unsafe-inline'"><base target="_blank"><style>html{overflow-x:auto;overflow-y:hidden}body{margin:0;display:flow-root;font:14.5px/1.6 'Segoe UI',Arial,sans-serif;color:#111a2e;overflow-wrap:anywhere}img{max-width:100%;height:auto}blockquote{margin:0 0 0 8px;padding-left:12px;border-left:2px solid #d5dbe8}table{max-width:100%}</style></head><body>${html}</body></html>`;
   });
 }
-// what he sent himself: read when the panel opens
-function mkMine(r) {
-  if (r.untracked || !r.ok || !(r.gmail || r.thread)) return '';
-  const key = 'o:' + r.m;
-  mkText(key, '/api/mail-sent?' + (r.gmail ? 'id=' + encodeURIComponent(r.m.slice(2)) : 'copy=' + encodeURIComponent(r.id)));
-  const t = mk.texts.get(key);
-  return `<section class="mk-mailbox"><h4>Your mail</h4>${t.wait ? '<p class="note">Reading the mail</p>' : t.error ? `<p class="note">${esc(t.error)}</p><button type="button" class="mk-me" data-mk-again="${esc(key)}">Try again</button>` : mkLetter(t.mail, t.me)}</section>`;
+// sent, opened, replied: three stops with their times, and the full history on request
+function mkPath(x) {
+  if (x.untracked) return '<p class="note">Sent before tracking started, so nobody can tell whether it was opened.</p>';
+  const stop = (cls, label, time, sub) => `<li class="${cls}"><i aria-hidden="true"></i><b>${label}</b>${time ? `<time datetime="${esc(time)}">${esc(mkTime(time))}</time>` : ''}${sub ? `<small>${sub}</small>` : ''}</li>`;
+  if (!x.ok) return `<ol class="mk-path">${stop('bad', 'Could not be sent', x.at, esc(x.error || ''))}</ol>`;
+  const looks = Object.entries(x.looks || {}).sort((a, b) => a[0].localeCompare(b[0]));
+  const seen = x.maybe ? ['maybe', 'Maybe opened', x.first, 'loaded together with another mail'] : x.first ? ['open', 'Opened', x.first, `after ${mkAgo(mkTook(x))}${x.n > 1 ? `, seen ${x.n} times` : ''}`] : x.shared ? [x.shared.first ? 'open' : '', x.shared.first ? 'Opened by someone' : 'Not opened yet', x.shared.first, x.shared.first ? 'one mail to several people' : ''] : x.gmail && !x.px ? ['', 'Opened?', '', 'cannot be seen for this mail'] : x.reply ? ['', 'Opened', '', 'pictures were not loaded'] : ['', 'Not opened yet', '', `${mkGap(x.at, new Date())} since sending`];
+  const back = x.bounce && !x.reply ? stop('bad', 'Came back undelivered', x.bounce) : x.reply ? stop('done', 'Replied', x.reply, `after ${mkGap(x.at, x.reply)}`) : stop('', 'No reply yet', '');
+  const own = !x.gmail && x.first && !x.reply && !(mk.data.safeFrom && x.at > mk.data.safeFrom);
+  return `<ol class="mk-path">${stop('sent', 'Sent', x.at)}${stop(...seen)}${back}</ol>
+    ${looks.length > 1 || looks.some(([, l]) => l.why) ? `<details class="mk-hist"><summary>Every look (${looks.length})</summary><ul class="mk-steps">${looks.map(([t, l]) => `<li${l.why ? ' class="off"' : ''}><span>${esc(mkTime(t))}</span><b>${l.what === 'click' ? 'Link clicked' : 'Opened'}${l.from ? ` (${esc(l.from)})` : ''}${l.why ? `, ${MK_WHY[l.why] || ''}` : ''}</b></li>`).join('')}</ul></details>` : ''}
+    ${own ? `<button type="button" class="mk-me" data-mk-me="${esc(x.id)}" data-mk-name="${esc(x.name)}">Opened it yourself? Undo</button>` : ''}`;
 }
 function mkOneMail(p) {
-  const list = [...((mk.data || {}).rows || []), ...((mk.gmail || {}).rows || [])].filter((r) => r.m === p.mail).sort((a, b) => Boolean(b.reply) - Boolean(a.reply));
+  const list = [...((mk.data || {}).rows || []), ...((mk.gmail || {}).rows || [])].filter((r) => r.m === p.mail).sort((a, b) => Boolean(b.reply) - Boolean(a.reply) || Boolean(b.first) - Boolean(a.first));
   if (!list.length) return ['<h3>Mail</h3>', '<p class="note">This mail is not in the chosen period any more.</p>'];
   const r = list[0];
-  // his mail to forty people can have many replies: the first ones are read at once, the others on a click
-  list.filter((x) => x.reply).slice(0, 5).forEach(mkRead);
-  const step = (t, text, cls) => `<li${cls ? ` class="${cls}"` : ''}><span>${esc(mkTime(t))}</span><b>${text}</b></li>`;
-  return [
-    `<h3>${esc(r.subject)}</h3><div class="sub">${esc(r.kind)}, sent ${esc(mkTime(r.at))}</div>`,
-    (r.shared ? `<section class="dsec"><p class="mk-sum">${mkShared(r.shared)}.</p><p class="note">This was one mail to several people, so nobody can tell who of them opened it. A mail from “Write a mail” shows it for each person.</p></section>` : '') + list.map((x) => {
-      const looks = Object.entries(x.looks || {}).sort((a, b) => a[0].localeCompare(b[0]));
-      const steps = [
-        [x.at, x.ok ? 'Sent' : 'Could not be sent', x.ok ? '' : 'bad'],
-        ...(looks.length ? looks.map(([t, l]) => [t, `${l.what === 'click' ? 'Link clicked' : 'Opened'}${l.from ? ` (${esc(l.from)})` : ''}${l.why ? `, ${MK_WHY[l.why] || ''}` : ''}`, l.why ? 'off' : '']) : x.first ? [[x.first, 'Opened', '']] : []),
-        ...(x.reply ? [[x.reply, `Replied, ${mkGap(x.at, x.reply)} after it was sent`, 'good']] : []),
-        ...(x.bounce ? [[x.bounce, 'Came back undelivered', 'bad']] : []),
-      ].sort((a, b) => a[0].localeCompare(b[0]));
-      if (x.gmail && !x.reply && list.length > 4) return '';
-      const own = !x.gmail && x.first && !x.reply && !(mk.data.safeFrom && x.at > mk.data.safeFrom);
-      return `<section class="dsec mk-one"><header><div><b>${esc(x.name)}</b><small>${MK_WHO[x.who]}, ${esc(x.to)}</small></div>${mkPill(x)}</header>
-        ${x.reply ? mkReply(x) : ''}
-        ${x.untracked ? '<p class="note">Sent before tracking started, so nobody can tell whether it was opened.</p>' : `<ul class="mk-steps">${steps.map((a) => step(...a)).join('')}</ul>${!x.ok ? `<p class="mk-bad">${esc(x.error || '')}</p>` : x.first || x.reply || x.bounce ? '' : `<p class="note">${x.gmail && !x.px ? 'No reply yet' : 'Not opened yet'}, ${mkGap(x.at, new Date())} after sending.</p>`}`}
-        ${own ? `<button type="button" class="mk-me" data-mk-me="${esc(x.id)}" data-mk-name="${esc(x.name)}">Opened it yourself? Undo</button>` : ''}</section>`;
-    }).join('') + (r.gmail ? mkQuiet(list) : '') + mkMine(list.find((x) => x.ok && (x.gmail || x.thread)) || r),
-  ];
+  const head = `<h3>${esc(r.subject)}</h3><div class="sub">${esc(r.kind)}, sent ${esc(mkTime(r.at))}</div>`;
+  // a mail of the hub to several people is one conversation with each of them: he picks whose
+  const x = (!r.gmail && list.find((y) => y.id === p.with)) || r;
+  const pick = !r.gmail && list.length > 1 ? `<div class="mk-pick" role="group" aria-label="Person">${list.map((y) => `<button type="button" data-mk-with="${esc(y.id)}" aria-pressed="${y === x}"><i class="${mkState(y)}${y.reply ? ' replied' : ''}"></i>${esc(y.name)}</button>`).join('')}</div>` : '';
+  const many = r.gmail && list.length > 1;
+  const status = many
+    ? `<section class="dsec mk-one"><header><div><b>${list.length} people</b><small>${r.shared ? mkShared(r.shared) : 'One mail to all of them'}</small></div><span class="pill ${list.some((y) => y.reply) ? 'clear' : 'watch'}">${list.filter((y) => y.reply).length} of ${list.length} replied</span></header>
+        ${list.some((y) => y.reply) ? `<ul class="mk-steps">${list.filter((y) => y.reply).map((y) => `<li><span>${esc(mkTime(y.reply))}</span><b>${esc(y.name)} replied, after ${mkGap(y.at, y.reply)}</b></li>`).join('')}</ul>` : ''}${mkQuiet(list)}</section>`
+    : `<section class="dsec mk-one"><header><div><b>${esc(x.name)}</b><small>${MK_WHO[x.who]}, ${esc(x.to)}</small></div>${mkPill(x)}</header>${mkPath(x)}</section>`;
+  return [head, pick + status + (x.untracked || !x.ok ? '' : mkTalk(x.thread, x.gmail ? '' : x.id))];
 }
 // everyone who has not answered a mail to many
 function mkQuiet(list) {
   const l = list.filter((x) => !x.reply);
-  return list.length > 4 && l.length ? `<section class="dsec"><h4>No reply yet (${l.length})</h4><p class="mk-names">${esc(l.map((x) => x.name).join(', '))}</p></section>` : '';
-}
-const mkRead = (x) => mkText('r:' + x.id, x.gmail ? '/api/mail-inbox/' + encodeURIComponent(x.replyId) : '/api/mail-tracker/reply?id=' + encodeURIComponent(x.id));
-function mkReply(x) {
-  let t = mk.texts.get('r:' + x.id);
-  if (!t) return `<button type="button" class="mk-me" data-mk-read="${esc(x.id)}">Read the reply</button>`;
-  if (t.mail) t = { me: t.me, replies: [t.mail] };
-  if (t.wait) return '<div class="mk-said"><p class="note">Reading the reply</p></div>';
-  if (t.error) return `<div class="mk-said"><p class="note">The reply could not be read: ${esc(t.error)}</p><button type="button" class="mk-me" data-mk-again="r:${esc(x.id)}">Try again</button></div>`;
-  return t.replies.map((m) => `<div class="mk-reply">${mkLetter(m, t.me)}</div>`).join('') + mkGmail(t.me, t.replies[0].thread);
+  return l.length ? `<p class="mk-names"><b>No reply yet (${l.length})</b> ${esc(l.map((x) => x.name).join(', '))}</p>` : '';
 }
 const mkGmail = (me, thread) => `<a class="btn btn-ghost mk-gmail" target="_blank" rel="noopener" href="https://mail.google.com/mail/?${new URLSearchParams({ authuser: me })}#all/${encodeURIComponent(thread)}">Open in Gmail</a>`;
 // read once while the page is open; kept in this page's memory only
@@ -498,15 +505,12 @@ function mkAsks(r, ask) {
 function mkInMail(p) {
   const r = mk.inbox.rows.find((x) => x.id === p.inbox) || { name: '', subject: 'Mail', at: new Date(), thread: '' };
   const url = '/api/mail-inbox/' + encodeURIComponent(p.inbox);
-  mkText('m:' + p.inbox, url);
   mkText('s:' + p.inbox, url + '/summary', { body: {} });
-  const m = mk.texts.get('m:' + p.inbox);
   const sum = mk.texts.get('s:' + p.inbox);
   const again = (k) => `<button type="button" class="mk-me" data-mk-again="${esc(k + p.inbox)}">Try again</button>`;
   return [
     `<h3>${esc(r.subject)}</h3><div class="sub">${esc(r.name)}, ${esc(mkTime(r.at))}</div>`,
-    `<section class="dsec"><header class="mk-sumhead"><h4>Summary</h4>${r.mark ? mkMark(r) : ''}</header>${sum.wait ? '<p class="note">Making the summary</p>' : sum.error ? `<p class="note">${esc(sum.error)}</p>${again('s:')}` : `<ul class="mk-points">${sum.points.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${mkAsks(r, sum.ask)}<p class="note">Written by Gemini. Check the mail below before acting on it.</p>`}${m.mail ? mkGmail(m.me, m.mail.thread) : ''}</section>
-     <section class="mk-mailbox"><h4>Full mail</h4>${m.wait ? '<p class="note">Reading the mail</p>' : m.error ? `<p class="note">${esc(m.error)}</p>${again('m:')}` : mkLetter(m.mail, m.me)}</section>`,
+    `<section class="dsec"><header class="mk-sumhead"><h4>Summary</h4>${r.mark ? mkMark(r) : ''}</header>${sum.wait ? '<p class="note">Making the summary</p>' : sum.error ? `<p class="note">${esc(sum.error)}</p>${again('s:')}` : `<ul class="mk-points">${sum.points.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${mkAsks(r, sum.ask)}<p class="note">Written by Gemini. Check the mail below before acting on it.</p>`}</section>${mkTalk(r.thread)}`,
   ];
 }
 
@@ -587,7 +591,7 @@ async function mkSend() {
 }
 
 document.addEventListener('click', async (e) => {
-  const b = e.target.closest && e.target.closest('[data-mk-span],[data-mk-who],[data-mk-by],[data-mk-state],[data-mk-mail],[data-mk-person],[data-mk-next],[data-mk-me],[data-mk-tab],[data-mk-for],[data-mk-in],[data-mk-close],[data-mk-back],[data-mk-again],[data-mk-go],[data-mk-src],[data-mk-from],[data-mk-read],[data-mk-sort]');
+  const b = e.target.closest && e.target.closest('[data-mk-span],[data-mk-who],[data-mk-by],[data-mk-state],[data-mk-mail],[data-mk-person],[data-mk-next],[data-mk-me],[data-mk-tab],[data-mk-for],[data-mk-in],[data-mk-close],[data-mk-back],[data-mk-again],[data-mk-go],[data-mk-src],[data-mk-from],[data-mk-with],[data-mk-sort]');
   if (!b) return;
   const d = b.dataset;
   if ('mkClose' in d) return mkClose();
@@ -597,7 +601,7 @@ document.addEventListener('click', async (e) => {
   if ('mkSrc' in d) { mk.src = d.mkSrc; mk.state = ''; return mkDraw(); }
   if ('mkFrom' in d) { mk.inWho = d.mkFrom; return mkInDraw(); }
   if ('mkSort' in d) return mkMarks().catch(() => {});
-  if ('mkRead' in d) { mkRead(mk.gmail.rows.concat(mk.data ? mk.data.rows : []).find((r) => r.id === d.mkRead)); return mkPanel(); }
+  if ('mkWith' in d) { mk.panel.with = d.mkWith; return mkPanel(); }
   if ('mkIn' in d) return mkOpen({ inbox: d.mkIn });
   if ('mkFor' in d) { mk.inFor = d.mkFor; return mkInPaint(); }
   if ('mkMail' in d) return String(getSelection()) ? undefined : mkOpen({ mail: d.mkMail, from: mk.panel });
