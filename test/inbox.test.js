@@ -94,6 +94,7 @@ test('Gmail is read in steps, only for what changed, and a full minute is not an
   let reads = 0;
   let limit = Infinity;
   const get = async (p) => {
+    if (p.startsWith('threads?')) assert.match(decodeURIComponent(p), /-from:me/); // his own mails would use up the list
     if (p.startsWith('threads?')) return { threads: ids.map((id) => ({ id, historyId: '7' })) };
     if (reads >= limit) throw new Error('Quota exceeded for quota metric');
     reads++;
