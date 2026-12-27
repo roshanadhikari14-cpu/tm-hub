@@ -29,6 +29,7 @@ const LectureAlert = require('./lib/lectureAlert');
 const AutoRefresh = require('./lib/autoRefresh');
 const MailLog = require('./lib/mailLog');
 const MailTrack = require('./lib/mailTrack');
+const Inbox = require('./lib/inbox');
 const { parseTask, findStudents } = require('./lib/taskParse');
 const AutoTasks = require('./lib/autoTasks');
 const StudentPending = require('./lib/studentPending');
@@ -2621,6 +2622,34 @@ app.get('/api/m/c/:id', async (req, res) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.redirect(302, MailTrack.target(req.query.to, APP_URL().replace(/\/+$/, '')));
 });
+// The owner's own mails, read when he clicks and kept nowhere: what was answered to a mail of the hub, the mails from
+// colleagues he has not answered, and one of those with its summary.
+const ownMail = (work) => async (req, res) => {
+  if (!tutorMailsOK(req)) return res.status(403).json({ error: 'Not allowed.' });
+  try {
+    const box = await G.reader();
+    if (!box) return res.status(409).json({ error: 'The hub may not read your Gmail yet. Press “Allow in Google” on the Mail tracker page.' });
+    const out = await work(req, box);
+    if (!out) return res.status(404).json({ error: 'This mail is not there any more.' });
+    res.json({ ...out, me: box.me });
+  } catch (e) {
+    res.status(502).json({ error: e.message });
+  }
+};
+app.get('/api/mail-tracker/reply', ownMail(async (req, box) => {
+  const e = MailTrack.find(req.query.id);
+  const list = e && e.thread && (await Inbox.reply(box.get, e.thread, e.to));
+  return list && list.length ? { replies: list } : null;
+}));
+app.get('/api/mail-inbox', ownMail((req, box) => Inbox.waiting(box.get, box.me, G.DOMAIN)));
+app.get('/api/mail-inbox/:id', ownMail(async (req, box) => {
+  const mail = await Inbox.mail(box.get, req.params.id, box.me, G.DOMAIN);
+  return mail && { mail };
+}));
+app.post('/api/mail-inbox/:id/summary', ownMail(async (req, box) => {
+  const mail = await Inbox.mail(box.get, req.params.id, box.me, G.DOMAIN);
+  return mail && Inbox.summary(mail);
+}));
 app.post('/api/mail-tracker/not-them', (req, res) => {
   if (!tutorMailsOK(req)) return res.status(403).json({ error: 'Not allowed.' });
   if (!MailTrack.notThem((req.body || {}).id)) return res.status(404).json({ error: 'This mail is not in the list any more.' });

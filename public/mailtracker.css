@@ -50,3 +50,56 @@
 .mk-log { min-width: 200px; }
 .mk-tbl td:nth-child(2) b { display: block; min-width: 150px; }
 .mk-back { font-weight: 600; color: var(--ink); }
+
+/* tabs, clickable rows and the side panel */
+.mk-tabs { display: flex; gap: 24px; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
+.mk-tabs button { padding: 10px 2px 12px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; background: none; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink-2); cursor: pointer; }
+.mk-tabs button:hover { color: var(--ink); }
+.mk-tabs button[aria-pressed='true'] { color: var(--teal); border-bottom-color: var(--teal); }
+.mk-row { cursor: pointer; }
+.mk-row:hover td { background: #f5f7fc; }
+.mk-name { display: block; min-width: 150px; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--ink); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.mk-row:hover .mk-name { color: var(--teal); }
+.mk-panel .drawer-head h3 { padding-right: 44px; overflow-wrap: anywhere; font-size: 18px; line-height: 1.35; }
+.mk-panel .drawer-body { align-content: start; }
+.mk-backto { margin: 0 0 10px; padding: 5px 12px; border: 0; border-radius: 8px; background: rgba(255, 255, 255, 0.16); font: inherit; font-size: 13px; font-weight: 600; color: #fff; cursor: pointer; }
+.mk-one header { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+.mk-one header small, .mk-said small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.mk-one .pill { white-space: nowrap; }
+.mk-steps { margin: 14px 0 0; padding: 0; list-style: none; font-size: 13.5px; }
+.mk-steps li { display: grid; grid-template-columns: 150px 1fr; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); }
+.mk-steps span { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.mk-steps b { font-weight: 600; }
+.mk-steps .off { opacity: 0.65; }
+.mk-steps .bad b, .mk-one .mk-bad { color: var(--red); }
+.mk-said { margin-top: 14px; padding: 12px 14px; border-radius: 10px; background: #f2f5fb; }
+.mk-said .note { margin: 0; }
+.mk-text { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14.5px; line-height: 1.6; color: var(--ink); }
+.mk-gmail { display: inline-block; margin-top: 12px; text-decoration: none; }
+.mk-sum { margin: 0 0 8px; }
+.mk-mails, .mk-in { margin: 0; padding: 0; list-style: none; }
+.mk-mails li + li, .mk-in li + li { border-top: 1px solid var(--line); }
+.mk-mails button { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; padding: 11px 4px; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.mk-mails button:hover b { color: var(--teal); }
+.mk-mails small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--ink-2); }
+.mk-mails .pill { flex: none; }
+.mk-in button { display: grid; grid-template-columns: 170px minmax(0, 1fr) 170px; gap: 16px; width: 100%; padding: 13px 16px; border: 0; background: none; font: inherit; font-size: 14px; color: var(--ink); text-align: left; cursor: pointer; }
+.mk-in button:hover { background: #f5f7fc; }
+.mk-in b { font-weight: 500; }
+.mk-in .new .who, .mk-in .new b { font-weight: 700; }
+.mk-in i { font-style: normal; font-weight: 400; color: var(--ink-2); }
+.mk-in .what b, .mk-in .what small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-in small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--ink-2); }
+.mk-in .when { text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
+.mk-points { margin: 6px 0 0; padding-left: 20px; line-height: 1.6; }
+.mk-asks { margin: 12px 0 8px; }
+.mk-tabs button:focus-visible, .mk-name:focus-visible, .mk-in button:focus-visible, .mk-mails button:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.mk-in button:focus-visible { outline-offset: -2px; }
+@media (max-width: 1100px) {
+  .mk-in button { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
+  .mk-in .what { grid-column: 1 / -1; grid-row: 2; }
+}
+@media (max-width: 640px) {
+  .mk-in .when small { display: none; }
+  .mk-steps li { grid-template-columns: 1fr; gap: 2px; }
+}

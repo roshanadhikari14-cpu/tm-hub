@@ -1,0 +1,58 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const Inbox = require('../lib/inbox');
+
+// made-up people
+const ME = 'boss@uprio.com';
+const D = 'uprio.com';
+const msg = (id, from, at, x = {}) => ({ id, threadId: 'aaaaaaaaaaaa', internalDate: String(at), labelIds: x.labels || ['INBOX'], snippet: x.snippet || 'Hello &amp; hi', payload: { headers: Object.entries({ From: from, To: ME, Subject: 'S', ...x.h }).map(([name, value]) => ({ name, value })), ...x.body } });
+const row = (...m) => Inbox.row({ id: 'aaaaaaaaaaaa', messages: m }, ME, D);
+const b64 = (s) => Buffer.from(s).toString('base64url');
+
+test('only a colleague’s mail that has no answer is waiting', () => {
+  const asha = 'Asha One <asha@uprio.com>';
+  const r = row(msg('1', asha, 1000));
+  assert.deepStrictEqual([r.name, r.from, r.direct, r.snippet], ['Asha One', 'asha@uprio.com', true, 'Hello & hi']);
+  assert.equal(row(msg('1', asha, 1), msg('2', `Boss <${ME}>`, 2, { labels: ['SENT'] })), null); // answered
+  assert.equal(row(msg('1', asha, 1), msg('2', ME, 2, { labels: ['DRAFT'] })).id, '1'); // a draft is no answer
+  assert.equal(row(msg('1', ME, 1, { labels: ['SENT'] }), msg('2', asha, 2)).id, '2'); // they wrote again
+  assert.equal(row(msg('1', 'admin@uprio.com', 1)), null);
+  assert.equal(row(msg('1', 'x@uprio.com.evil.example', 1)), null);
+  assert.equal(row(msg('1', '"asha@uprio.com" <x@other.example>', 1)), null);
+  assert.equal(row(msg('1', asha, 1, { h: { Subject: 'Invitation: Sync @ Mon' } })), null);
+  assert.equal(row(msg('1', asha, 1), msg('2', asha, 2, { h: { 'Auto-Submitted': 'auto-replied' } })).id, '1');
+  assert.equal(row(msg('1', asha, 1, { h: { To: 'other@uprio.com', Cc: ME } })).direct, false);
+});
+
+test('the text of a mail leaves out what is quoted below it', () => {
+  const text = (t) => Inbox.words({ mimeType: 'multipart/alternative', parts: [{ mimeType: 'text/plain', body: { data: b64(t) } }] });
+  assert.equal(text('ok\r\n\r\nOn Sun, 27 Dec 2026 at 4:49 PM Boss <\r\nboss@uprio.com> wrote:\r\n> Hi\r\n'), 'ok');
+  assert.equal(text('> only a quote'), '> only a quote');
+  const html = Inbox.words({ mimeType: 'text/html', body: { data: b64('<style>p{}</style><p>Fine &amp; done</p><ul><li>One</li></ul><div class="gmail_quote">old</div>') } });
+  assert.equal(html, 'Fine & done\n\n- One');
+});
+
+test('a mail that is not from a colleague is never opened', async () => {
+  const get = async () => msg('bbbbbbbbbbbb', 'bank@other.example', 1);
+  assert.equal(await Inbox.mail(get, 'bbbbbbbbbbbb', ME, D), null);
+  assert.equal(await Inbox.mail(() => assert.fail('asked'), '../profile', ME, D), null);
+});
+
+test('the list asks for headers only, and a reply is found by its sender', async () => {
+  const asked = [];
+  const get = async (p) => {
+    asked.push(p);
+    return p.startsWith('threads?') ? { threads: [{ id: 'aaaaaaaaaaaa' }] } : { id: 'aaaaaaaaaaaa', messages: [msg('1', ME, 1), msg('2', 'asha@uprio.com', 2, { body: { mimeType: 'text/plain', body: { data: b64('ok') } } })] };
+  };
+  const l = await Inbox.waiting(get, ME, D);
+  assert.equal(l.rows.length, 1);
+  assert.ok(asked.slice(1).every((p) => /format=metadata/.test(p)));
+  assert.deepStrictEqual((await Inbox.reply(get, 'aaaaaaaaaaaa', 'asha@uprio.com')).map((m) => m.text), ['ok']);
+});
+
+test('the summary hides phone numbers and addresses from Gemini', async () => {
+  let sent = '';
+  const ai = async (o) => { sent = o.parts[0]; return { data: { points: ['- Fee is 500'], ask: 'Approve it' } }; };
+  assert.deepStrictEqual(await Inbox.summary({ subject: 'Fee', name: 'Asha', text: 'Fee 500, call 9876543210 or a@b.com' }, ai), { points: ['Fee is 500'], ask: 'Approve it' });
+  assert.doesNotMatch(sent, /9876543210|a@b\.com/);
+});
