@@ -182,6 +182,30 @@
     {
       "path": "/api/cron/lecture-alert",
       "schedule": "30 10 * * 1-6"
+    },
+    {
+      "path": "/api/cron/reply-digest",
+      "schedule": "30 13 * * *"
+    },
+    {
+      "path": "/api/cron/reply-digest",
+      "schedule": "36 13 * * *"
+    },
+    {
+      "path": "/api/cron/reply-digest",
+      "schedule": "45 13 * * *"
+    },
+    {
+      "path": "/api/cron/reply-digest",
+      "schedule": "55 13 * * *"
+    },
+    {
+      "path": "/api/cron/reply-digest",
+      "schedule": "10 14 * * *"
+    },
+    {
+      "path": "/api/cron/reply-digest",
+      "schedule": "30 14 * * *"
     }
   ],
   "headers": [

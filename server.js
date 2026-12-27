@@ -26,6 +26,7 @@ const ManualPtm = require('./lib/manualPtm');
 const TeamTasks = require('./lib/teamTasks');
 const TaskRem = require('./lib/taskReminders');
 const LectureAlert = require('./lib/lectureAlert');
+const ReplyDigest = require('./lib/replyDigest');
 const AutoRefresh = require('./lib/autoRefresh');
 const MailLog = require('./lib/mailLog');
 const MailTrack = require('./lib/mailTrack');
@@ -3312,6 +3313,42 @@ app.get('/api/lecture-alert', async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
+
+// 7 PM mail to the owner alone: which mails still wait for a reply, his own and others' (see lib/replyDigest.js)
+async function replyDigestMail(box) {
+  const got = await ReplyDigest.gather(Inbox, box, whoIs(), { save: () => persist.push() });
+  return ReplyDigest.buildMail(got, { date: istDate(), me: box.me, app: APP_URL() });
+}
+async function runReplyDigest() {
+  const now = istNow();
+  const st = ReplyDigest.load();
+  if (!ReplyDigest.due(st, now)) return { skipped: 'Not due now.' };
+  const box = await G.reader();
+  if (!box) return { skipped: 'The hub may not read the mailbox.' };
+  ReplyDigest.save({ ...st, claim: new Date().toISOString() });
+  await persist.push();
+  try {
+    const mail = await replyDigestMail(box);
+    // marked and saved before sending, so a second trigger cannot send the same mail
+    ReplyDigest.save({ done: now.date, at: new Date().toISOString() });
+    await persist.push();
+    await G.send({ fromName: sender().name, to: box.me, ...mail, noLog: true });
+    return { sent: 1 };
+  } catch (e) {
+    // the next trigger tries again
+    ReplyDigest.save({ ...st, claim: '', error: mailErr(e) });
+    throw e;
+  }
+}
+app.get('/api/cron/reply-digest', async (req, res) => {
+  try {
+    res.json({ ok: true, ...(await inTeam(MAIN, runReplyDigest)) });
+  } catch (e) {
+    res.status(500).json({ error: mailErr(e) });
+  }
+});
+// what the mail would say right now; sends nothing
+app.get('/api/reply-digest', ownMail(async (req, box) => ({ ...(await replyDigestMail(box)), last: ReplyDigest.load() })));
 
 // Called every few minutes; reads Lighthouse only when the dashboard is due (see lib/autoRefresh.js). Answers no data.
 app.get('/api/cron/refresh', async (req, res) => {

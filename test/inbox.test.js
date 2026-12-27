@@ -115,7 +115,7 @@ test('Gmail is read in steps, only for what changed, and a full minute is not an
 test('an urgent mark is made again after two days, other marks stay', async () => {
   const f = require('path').join(DATA, 'mail-track', 'marks.json');
   const days = (n) => new Date(Date.now() - n * 86400000).toISOString();
-  const k = (mark, on) => ({ mark, line: 'x', at: days(4), on, v: 4 });
+  const k = (mark, on) => ({ mark, line: 'x', at: days(4), on, v: 5 });
   require('fs').writeFileSync(f, JSON.stringify({ c00000000000: k('urgent', days(3)), c00000000001: k('urgent', days(1)), c00000000002: k('reply', days(3)), c00000000003: { mark: 'reply', line: 'x', at: days(4) } }));
   const get = async (p) => (p.startsWith('threads?') ? { threads: [0, 1, 2, 3].map((i) => ({ id: 'c0000000000' + i, historyId: '7' })) } : assert.fail(p));
   assert.deepStrictEqual((await Inbox.waiting(get, ME)).rows.map((r) => [r.id.slice(-1), r.mark]).sort(), [['0', undefined], ['1', 'urgent'], ['2', 'reply'], ['3', undefined]]);

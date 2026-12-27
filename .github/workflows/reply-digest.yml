@@ -1,0 +1,14 @@
+# Nudges the hub to send the owner's 7 PM "Replies pending" mail. The hub sends it once a day, from 7 to 10 PM IST only.
+name: Replies pending mail
+on:
+  schedule:
+    - cron: '31,38,47,57 13 * * *'   # UTC, 19:01 to 19:27 IST
+    - cron: '12,32,52 14 * * *'
+  workflow_dispatch:
+jobs:
+  nudge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Call the hub
+        run: curl -sS --max-time 290 "https://tm-task-mailer.vercel.app/api/cron/reply-digest"

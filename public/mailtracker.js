@@ -476,7 +476,7 @@ function mkInDraw() {
     return;
   }
   view.innerHTML = `${mkTabs()}
-    <p class="note mk-since">Mails from @uprio.com and tutors in your inbox, last ${mk.inbox.days} days, that you have not replied to. “Your turn” and “Waiting for” go by the newest mail of the conversation: whom it names or asks, otherwise who is in To. Mails from admin, calendar invitations and automatic answers are left out.${mk.inbox.more ? ' Only the newest are shown.' : ''}</p>
+    <p class="note mk-since">Mails from @uprio.com and tutors in your inbox, last ${mk.inbox.days} days, that you have not replied to. “Your turn” and “Waiting for” go by the newest mail of the conversation: whom it names or asks, otherwise who is in To. Mails from admin, calendar invitations and automatic answers are left out. A mail with both lists comes to you every day at 7 PM.${mk.inbox.more ? ' Only the newest are shown.' : ''}</p>
     ${mk.inErr ? `<p class="note mk-since">The list could not be refreshed: ${esc(mk.inErr)}</p>` : ''}${mkMarkNote()}
     <div class="card mk-card"><div class="mk-tools">
       <div class="mk-seg" role="group" aria-label="From">${[['', 'Everyone'], ['team', 'Team'], ['tutor', 'Tutors']].map(([k, t]) => `<button type="button" data-mk-from="${k}" aria-pressed="${mk.inWho === k}">${t}</button>`).join('')}</div>
