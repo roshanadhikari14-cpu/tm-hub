@@ -105,11 +105,6 @@
 .mk-two .mk-part { min-width: 0; }
 .mk-part ~ .mk-since, .mk-figs + .mk-since { margin-bottom: 0; }
 .mk-inline { display: inline; margin: 0; }
-.mk-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-.mk-chips button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 9px; background: #fff; font: inherit; font-size: 13px; font-weight: 600; color: var(--ink-2); cursor: pointer; }
-.mk-chips button:hover { border-color: var(--teal); }
-.mk-chips button[aria-pressed='true'] { background: var(--teal); border-color: var(--teal); color: #fff; }
-.mk-chips i { font-style: normal; font-weight: 500; opacity: 0.75; }
 .mk-in .pill { font-size: 12px; white-space: nowrap; }
 .mk-in .who small { font-weight: 400; }
 .mk-sumhead { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -119,22 +114,13 @@
   .mk-in .what { grid-column: 1 / -1; grid-row: 2; }
 }
 @media (max-width: 640px) {
-  .mk-in .when small { display: none; }
   .mk-steps li { grid-template-columns: 1fr; gap: 2px; }
 }
 
 /* write a mail */
-.mk-write { max-width: 820px; }
-.mk-write textarea { min-height: 220px; resize: vertical; line-height: 1.55; font-weight: 400; color: var(--ink); }
-.mk-write input[type='text'] { width: 100%; box-sizing: border-box; min-width: 0; font-weight: 400; color: var(--ink); }
-.mk-send { display: flex; gap: 14px; align-items: center; }
-.mk-send .btn { flex: none; }
-.mk-send .note { margin: 0; }
 @media (max-width: 640px) {
   .mk-tabs { gap: 0 18px; flex-wrap: wrap; }
   .mk-tabs button { flex: none; }
-  .mk-send { flex-direction: column; align-items: stretch; }
-  .mk-write input[type='text'], .mk-write textarea { font-size: 16px; }
 }
 
 /* a conversation: one card per mail, oldest on top, everybody in their own colour (--c full, --t light) */
@@ -231,8 +217,6 @@
 /* whose turn it is */
 .mk-in .mk-turn { font-weight: 600; color: #8a5a00; }
 .mk-in .mk-turn.me { color: var(--teal); }
-.mk-other { margin: 0; padding: 12px 16px; border-top: 1px solid var(--line); }
-.mk-other .mk-me { margin: 0; }
 .mk-act { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; margin: 14px 0 10px; }
 .mk-act dt { color: var(--ink-2); }
 .mk-act dd { margin: 0; }
@@ -253,3 +237,33 @@
 
 /* closed by him: no reply needed */
 .mk-shut { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
+
+/* one row: open the mail, or close it straight away */
+.mk-li { position: relative; }
+.mk-in .mk-open { padding-right: 96px; }
+.mk-in .mk-quick { position: absolute; right: 16px; top: 13px; display: block; width: auto; padding: 6px 12px; border: 1px solid var(--line); border-radius: 9px; background: #fff; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.mk-in .mk-quick:hover { border-color: var(--teal); background: #fff; color: var(--teal); }
+.mk-in .mk-quick:disabled { opacity: 0.5; }
+.mk-in.shut .mk-quick { font-size: 0; }
+.mk-in.shut .mk-quick::after { content: 'Reopen'; font-size: 13px; }
+.mk-in.shut .mk-open { padding-right: 112px; }
+.mk-in.grouped .pill { display: none; }
+.mk-in.grouped .when small { margin-top: 0; }
+/* importance as a heading over its mails */
+.mk-group { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 16px; border-bottom: 1px solid var(--line); background: #f3f5fb; font-size: 13.5px; font-weight: 600; color: #2b2f8a; }
+.mk-group span { font-weight: 500; opacity: 0.8; }
+.mk-in + .mk-group { border-top: 1px solid var(--line); }
+.mk-group.urgent { background: #fdeceb; color: #a82016; }
+.mk-group.approval { background: #fcf3dd; color: #7d5200; }
+.mk-group.important { background: #fbeafb; color: #8c1a9c; }
+.mk-seg button i { margin-left: 3px; font-style: normal; font-weight: 500; opacity: 0.8; }
+.mk-figs { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.main p.mk-since { margin: 14px 2px 16px; }
+@media (max-width: 640px) {
+  .mk-figs { grid-template-columns: 1fr 1fr; }
+  .mk-tools .mk-seg#mkInFor { flex-wrap: wrap; }
+  .mk-tools .mk-seg#mkInFor button { flex: 1 1 45%; }
+  .mk-in .mk-open, .mk-in.shut .mk-open { padding-right: 16px; }
+  .mk-in .mk-open .when { grid-column: 1 / -1; grid-row: 3; display: flex; align-items: center; gap: 10px; min-height: 34px; padding-right: 90px; text-align: left; }
+  .mk-in .mk-quick { top: auto; bottom: 12px; }
+}

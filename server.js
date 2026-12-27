@@ -2748,46 +2748,6 @@ app.post('/api/cron/gmail-track', express.text({ type: 'text/plain', limit: '40k
     res.status(400).json({ error: e.message });
   }
 });
-// "Write a mail" on the Mail tracker page: every colleague and tutor gets their own tracked copy. Works on a phone too.
-let mailWriting = false;
-app.get('/api/mail-write', (req, res) => {
-  if (!tutorMailsOK(req)) return res.status(403).json({ error: 'Not allowed.' });
-  const known = TutorMails.contacts(team());
-  const tutors = ((loadTutors() || {}).rows || []).filter((t) => t.email).map((t) => ({ name: t.name, email: String(t.email).trim().toLowerCase(), tutor: true }));
-  res.json({ from: senderAddr(), people: [...known, ...tutors.filter((t) => !known.some((k) => k.email === t.email))] });
-});
-app.post('/api/mail-write', async (req, res) => {
-  if (!tutorMailsOK(req)) return res.status(403).json({ error: 'Not allowed.' });
-  if (mailWriting) return res.status(409).json({ error: 'A mail is already being sent. Please wait.' });
-  mailWriting = true;
-  try {
-    const b = req.body || {};
-    const [to, cc, bcc] = [TutorMails.addresses(b.to, 'To'), TutorMails.addresses(b.cc, 'CC'), TutorMails.addresses(b.bcc, 'BCC')];
-    const all = new Set([...to, ...cc, ...bcc]);
-    if (!all.size) throw new Error('Add at least one person.');
-    if (all.size > 60) throw new Error('At most 60 people in one mail.');
-    const subject = String(b.subject || '').replace(/\s+/g, ' ').trim();
-    const body = String(b.body || '').trim();
-    if (!subject || !body) throw new Error('Write a subject and a message.');
-    if (subject.length > 200 || body.length > 10000) throw new Error('The message is too long.');
-    const attachments = TutorMails.files(b.files);
-    const who = sender();
-    const para = (p) => {
-      const rich = (t) => escHtml(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/https?:\/\/[^\s<]+[^\s<.,;:!?)]/g, (u) => `<a href="${u}">${u}</a>`);
-      const lines = p.split('\n');
-      return lines.every((l) => /^\s*[-•]\s+/.test(l)) ? `<ul style="margin:0 0 14px;padding-left:22px">${lines.map((l) => `<li>${rich(l.replace(/^\s*[-•]\s+/, ''))}</li>`).join('')}</ul>` : `<p style="margin:0 0 14px">${lines.map(rich).join('<br>')}</p>`;
-    };
-    const html = `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#111a2e;line-height:1.6">${body.replace(/\r/g, '').split(/\n{2,}/).map(para).join('')}<p style="margin:0">${escHtml(who.name)}${who.title ? '<br>' + escHtml(who.title) : ''}</p></div>`;
-    await sendCc({ to: to.length ? to : senderAddr(), cc: cc.length ? cc : undefined, bcc: bcc.length ? bcc : undefined, subject, html, attachments });
-    await persist.push();
-    const people = MailTrack.people();
-    res.json({ ok: true, sent: all.size, tracked: [...all].filter((a) => people.has(a)).length });
-  } catch (e) {
-    res.status(400).json({ error: mailErr(e) });
-  } finally {
-    mailWriting = false;
-  }
-});
 app.post('/api/mail-tracker/not-them', (req, res) => {
   if (!tutorMailsOK(req)) return res.status(403).json({ error: 'Not allowed.' });
   if (!MailTrack.notThem((req.body || {}).id)) return res.status(404).json({ error: 'This mail is not in the list any more.' });

@@ -1,5 +1,5 @@
-/* Mail tracker (the owner's own page). Overview: what needs him now. Waiting for your reply: mails from the team and
-   tutors he has not answered, marked by importance. Sent: the hub's mails (opened, replied) and his own from Gmail (replied). A click opens a side panel, so the list never moves.
+/* Mail tracker (the owner's own page). Overview: what needs him now. Replies pending: mails from the team and tutors
+   without an answer, his turn or somebody else's, the most important first. Sent: the hub's mails (opened, replied) and his own from Gmail (replied). A click opens a side panel, so the list never moves.
    Uses the helpers of app.js ($, api, esc, title, view, loader, fmtTime). Nothing here is kept in the browser. */
 const mk = { span: 'week', who: '', person: '', kind: '', state: '', q: '', by: 'mail', data: null, shown: 60, tab: 'home', src: '', gmail: null, gmailErr: '', inbox: null, inErr: '', inWho: '', inFor: 'needs', inQ: '', marking: false, markErr: '', panel: null, texts: new Map() };
 const MK_WHY = { auto: 'automatic, not counted', soon: 'seconds after sending, not counted', you: 'you looked at it yourself, not counted' };
@@ -104,7 +104,6 @@ function mkShow() {
   if (!mkOn()) return;
   const box = document.activeElement;
   const typing = box && ['mkQ', 'mkInQ'].includes(box.id) ? [box.id, box.selectionStart] : null;
-  if (mk.tab === 'write') return mkWrite();
   if (mk.tab === 'home') mkHome();
   else if (mk.tab === 'inbox') mkInDraw();
   else if (mk.data) mkDraw();
@@ -135,7 +134,7 @@ const mkMyTurn = (r) => r.mine && r.mark !== 'info';
 const mkTheirs = (r) => !r.mine && r.mark !== 'info';
 const mkOwner = (r) => (r.mark === 'info' ? '' : [...(r.mine ? ['You'] : []), ...(r.owners || [])].join(', '));
 const mkInNeeds = () => ((mk.inbox || {}).rows || []).filter(mkMyTurn);
-const mkTabs = () => `<div class="mk-tabs" role="group" aria-label="Mails">${[['home', 'Overview'], ['inbox', `Waiting for your reply${mk.inbox ? ` (${mkInNeeds().length})` : ''}`], ['sent', 'Sent by you'], ['write', 'Write a mail']].map(([k, t]) => `<button type="button" data-mk-tab="${k}" aria-pressed="${mk.tab === k}">${t}</button>`).join('')}</div>`;
+const mkTabs = () => `<div class="mk-tabs" role="group" aria-label="Mails">${[['home', 'Overview'], ['inbox', `Replies pending${mk.inbox ? ` (${mkInNeeds().length})` : ''}`], ['sent', 'Sent by you']].map(([k, t]) => `<button type="button" data-mk-tab="${k}" aria-pressed="${mk.tab === k}">${t}</button>`).join('')}</div>`;
 
 /* ---- importance of the waiting mails ---- */
 // what he closed or opened again on this page counts at once, also against a list that was already on its way
@@ -147,8 +146,8 @@ function mkTake(j) {
   mk.inbox = { ...j, rows: all.filter((r) => !shut(r)), closed: all.filter(shut) };
   mkSort();
 }
-async function mkSetClosed(b, closed) {
-  const r = [...mk.inbox.rows, ...mk.inbox.closed].find((x) => x.id === mk.panel.inbox);
+async function mkSetClosed(b, id, closed) {
+  const r = [...mk.inbox.rows, ...mk.inbox.closed].find((x) => x.id === id);
   if (!r) return;
   b.disabled = true;
   try {
@@ -161,7 +160,7 @@ async function mkSetClosed(b, closed) {
   mkTake(mk.inbox);
   mkClose();
   mkShow();
-  toast(closed ? 'Closed. It comes back if a new mail arrives in it.' : 'Open again.');
+  toast(closed ? 'Closed. Find it under “Closed by you”.' : 'Open again.');
 }
 function mkSort() {
   const rank = (r) => { const i = MK_RANK.indexOf(r.mark); return i < 0 ? 3 : i; };
@@ -198,13 +197,12 @@ const mkMarkNote1 = () => {
   const left = mk.inbox ? mk.inbox.rows.filter((r) => !r.mark).length : 0;
   return mk.marking && left ? `<p class="note mk-since" role="status">Gemini is reading ${left} mails to mark what is urgent.</p>` : mk.markErr && left ? `<p class="note mk-since">${left} mails are not sorted yet: ${esc(mk.markErr)} <button type="button" class="mk-me mk-inline" data-mk-sort>Try again</button></p>` : '';
 };
-const mkInRow = (r) => `<li><button type="button" data-mk-in="${esc(r.id)}"${r.unread ? ' class="new"' : ''}><span class="who">${mkFace(r.from, r.name)}<span>${esc(r.name)}<small>${MK_WHO[r.who] || 'Team'}${r.direct ? '' : ', you in CC'}</small></span></span><span class="what"><b>${esc(r.subject)}</b><small>${esc(r.line || '')}</small>${mkOwner(r) ? `<small class="mk-turn${r.mine ? ' me' : ''}">${r.mine ? 'Your turn' : 'Waiting for'}${r.mine && !(r.owners || []).length ? '' : ` ${r.mine ? 'with ' : ''}${esc(r.owners.join(', '))}`}</small>` : ''}</span><span class="when">${mkMark(r)}<small>${esc(mkTime(r.at))}</small></span></button></li>`;
+const mkInRow = (r) => `<li class="mk-li"><button type="button" class="mk-quick" data-mk-quick="${esc(r.id)}" title="No reply needed: take it out of the lists" aria-label="Mark as closed: ${esc(r.subject)}">Close</button><button type="button" data-mk-in="${esc(r.id)}"class="mk-open${r.unread ? ' new' : ''}"><span class="who">${mkFace(r.from, r.name)}<span>${esc(r.name)}<small>${MK_WHO[r.who] || 'Team'}${r.direct ? '' : ', you in CC'}</small></span></span><span class="what"><b>${esc(r.subject)}</b><small>${esc(r.line || '')}</small>${mkOwner(r) ? `<small class="mk-turn${r.mine ? ' me' : ''}">${r.mine ? 'Your turn' : 'Waiting for'}${r.mine && !(r.owners || []).length ? '' : ` ${r.mine ? 'with ' : ''}${esc(r.owners.join(', '))}`}</small>` : ''}</span><span class="when">${mkMark(r)}<small>${esc(mkTime(r.at))}</small></span></button></li>`;
 
 /* ---- overview ---- */
 function mkHome() {
   const inb = mk.inbox && mk.inbox.rows;
   const own = mk.gmail && mk.gmail.rows;
-  const count = (f) => (inb ? inb.filter(f).length : mk.inErr ? '?' : '…');
   const fig = (go, label, val, sub) => `<button type="button" class="card mk-fig" data-mk-go="${go}"><span>${label}</span><b>${val}</b><small>${sub}</small></button>`;
   const bad = (e) => `<p class="mk-empty">Could not be read: ${esc(e)}</p>`;
   const wait = '<p class="mk-empty" role="status">Reading your Gmail</p>';
@@ -215,21 +213,21 @@ function mkHome() {
   const silent = [...byMail.values()].filter((l) => l.every((r) => !r.reply && !r.report)).reverse();
   const first = (inb || []).filter(mkMyTurn);
   const theirs = (inb || []).filter(mkTheirs);
+  const heavy = MK_RANK.slice(0, 3).map((k) => [k, first.filter((r) => r.mark === k).length]).filter(([, c]) => c).map(([k, c]) => `${c} ${MK_MARKS[k][0].toLowerCase()}`).join(', ');
   const people = new Map();
   for (const r of (mk.data || {}).rows || []) if (r.who === 'tm') people.set(r.to, [...(people.get(r.to) || []), r]);
   const tms = [...people.values()].map((l) => ({ l, n: mkCount(l) })).filter((x) => x.n.known).sort((a, b) => mkPct(a.n) - mkPct(b.n) || b.n.waiting - a.n.waiting);
   view.innerHTML = `${mkTabs()}
     <div class="mk-figs">
-      ${fig('urgent', 'Urgent', count((r) => r.mine && r.mark === 'urgent'), 'needs you today or tomorrow')}
-      ${fig('approval', 'Approval pending', count((r) => r.mine && r.mark === 'approval'), 'waiting for your yes or no')}
-      ${fig('important', 'Important', count((r) => r.mine && r.mark === 'important'), 'complaints, exits, salary matters')}
-      ${fig('tutor', 'From tutors', count((r) => r.who === 'tutor' && mkMyTurn(r)), 'not answered yet')}
+      ${fig('needs', 'Your turn', inb ? first.length : mk.inErr ? '?' : '…', heavy || 'mails that need your reply')}
+      ${fig('others', 'Waiting for someone else', inb ? theirs.length : mk.inErr ? '?' : '…', 'another person has to answer')}
       ${fig('quiet', 'No reply to you', own ? silent.length : mk.gmailErr ? '?' : '…', 'your Gmail mails, reports left out')}
       ${fig('opened', 'Hub mails opened', n ? (mkPct(n) === null ? '0%' : mkPct(n) + '%') : mk.sentErr ? '?' : '…', n ? `${n.opened} of ${n.known} tracked` : '')}
     </div>
     ${mkMarkNote()}
-    <section class="card mk-card mk-part"><header><h3>Needs you first</h3><button type="button" class="mk-me" data-mk-go="needs">See all${inb ? ` (${mkInNeeds().length})` : ''}</button></header>
-      ${!inb ? (mk.inErr ? bad(mk.inErr) : wait) : first.length ? `<ul class="mk-in">${first.slice(0, 8).map(mkInRow).join('')}</ul>` : '<p class="mk-empty">Nothing needs your reply.</p>'}${theirs.length ? `<p class="mk-other"><button type="button" class="mk-me" data-mk-go="others">${theirs.length} more ${theirs.length === 1 ? 'mail waits' : 'mails wait'} for someone else, you are only copied or not the one asked</button></p>` : ''}</section>
+    <section class="card mk-card mk-part"><header><h3>Your turn</h3><button type="button" class="mk-me" data-mk-go="needs">See all${inb ? ` (${mkInNeeds().length})` : ''}</button></header>
+      ${!inb ? (mk.inErr ? bad(mk.inErr) : wait) : first.length ? `<ul class="mk-in">${first.slice(0, 8).map(mkInRow).join('')}</ul>` : '<p class="mk-empty">Nothing needs your reply.</p>'}</section>
+    ${theirs.length ? `<section class="card mk-card mk-part"><header><h3>Waiting for someone else</h3><button type="button" class="mk-me" data-mk-go="others">See all (${theirs.length})</button></header><ul class="mk-in">${theirs.slice(0, 4).map(mkInRow).join('')}</ul></section>` : ''}
     <div class="mk-two">
       <section class="card mk-card mk-part"><header><h3>Nobody replied to you yet</h3><button type="button" class="mk-me" data-mk-go="quiet">See all</button></header>
         ${!own ? (mk.gmailErr ? bad(mk.gmailErr) : wait) : silent.length ? `<ul class="mk-mails">${silent.slice(0, 6).map((l) => `<li><button type="button" data-mk-mail="${esc(l[0].m)}"><span><b>${esc(l[0].subject)}</b><small>${l.length > 1 ? `${l.length} people` : esc(l[0].name)}, sent ${mkGap(l[0].at, new Date()).split(' ').slice(0, 2).join(' ')} ago</small></span></button></li>`).join('')}</ul>` : '<p class="mk-empty">Every mail you wrote has a reply.</p>'}</section>
@@ -238,7 +236,7 @@ function mkHome() {
     </div>`;
 }
 function mkGo(to) {
-  if (['urgent', 'approval', 'important', 'needs', 'others', 'tutor'].includes(to)) Object.assign(mk, { tab: 'inbox', inQ: '', inFor: to === 'tutor' ? 'needs' : to, inWho: to === 'tutor' ? 'tutor' : '' });
+  if (['needs', 'others'].includes(to)) Object.assign(mk, { tab: 'inbox', inQ: '', inFor: to, inWho: '' });
   else Object.assign(mk, { tab: 'sent', q: '', who: '', person: '', kind: '', by: to === 'people' ? 'person' : 'mail', src: to === 'quiet' ? 'gmail' : 'hub', state: to === 'people' ? '' : to });
   mkShow();
   scrollTo(0, 0);
@@ -262,7 +260,6 @@ function mkDraw() {
     ${mkTabs()}
     <div class="mk-bar">
       <div class="mk-seg" role="group" aria-label="Period">${MK_SPANS.map(([k, t]) => `<button type="button" data-mk-span="${k}" aria-pressed="${mk.span === k}">${t}</button>`).join('')}</div>
-      <div class="mk-seg" role="group" aria-label="Sent to">${[['', 'Everyone'], ['tm', 'Team'], ['tutor', 'Tutors']].map(([k, t]) => `<button type="button" data-mk-who="${k}" aria-pressed="${mk.who === k}">${t}</button>`).join('')}</div>
       <div class="mk-seg" role="group" aria-label="Sent from">${[['', 'All mails'], ['hub', 'From the hub'], ['gmail', 'From your Gmail']].map(([k, t]) => `<button type="button" data-mk-src="${k}" aria-pressed="${mk.src === k}">${t}</button>`).join('')}</div>
     </div>
     ${mk.src !== 'hub' && (mk.gmailErr || !mk.gmail) ? `<p class="note" role="status">${mk.gmailErr ? 'Your Gmail mails could not be read: ' + esc(mk.gmailErr) : 'Your Gmail mails are still loading'}</p>` : mk.src !== 'hub' ? mkMarkNote() : ''}
@@ -274,6 +271,7 @@ function mkDraw() {
       <div class="mk-tools">
         <div class="mk-seg" role="group" aria-label="Show">${[['mail', 'By mail'], ['person', 'By person']].map(([k, t]) => `<button type="button" data-mk-by="${k}" aria-pressed="${mk.by === k}">${t}</button>`).join('')}</div>
         <input id="mkQ" type="search" placeholder="Search subject or name" aria-label="Search subject or name" value="${esc(mk.q)}">
+        <select class="sel" id="mkWho" aria-label="Sent to">${opt('', 'To everyone', mk.who)}${opt('tm', 'To the team', mk.who)}${opt('tutor', 'To tutors', mk.who)}</select>
         <select class="sel" id="mkPerson" aria-label="Person">${opt('', 'All people', mk.person)}${people.map((r) => opt(r.to, `${r.name} (${MK_WHO[r.who]})`, mk.person)).join('')}</select>
         <select class="sel" id="mkKind" aria-label="Type of mail">${opt('', 'All types', mk.kind)}${kinds.map((k) => opt(k, k, mk.kind)).join('')}</select>
       </div>
@@ -288,8 +286,9 @@ function mkDraw() {
       <li>Your own copy never counts. ${mk.data.sentSafe ? 'Your Sent folder does not count either; only the marked copy in Trash does.' : 'Opening someone’s copy from your Sent folder does count: click the mail and press “Opened it yourself? Undo”.'}</li>
       <li><b>History</b> lists every look. Mail-security checks and Apple Mail’s automatic loading are shown there but never counted, for links as well.</li>
       <li>When someone replies, their reply can contain the marked mail. Opening that reply may add a look to a mail they had already opened.</li>
-      <li>Mails you write in Gmail show <b>Replied</b> or <b>No reply yet</b> for people at @uprio.com and @upriotutor.com. Sent from Chrome on your laptop with the TM Hub extension, they also show <b>Opened</b>. The Gmail app on the phone cannot do that, so use “Write a mail” there. A mail that also goes to anyone outside, a parent for example, is never marked.</li></ul></details>`;
+      <li>Mails you write in Gmail show <b>Replied</b> or <b>No reply yet</b> for people at @uprio.com and @upriotutor.com. Sent from Chrome on your laptop with the TM Hub extension, they also show <b>Opened</b>. The Gmail app on the phone cannot do that. A mail that also goes to anyone outside, a parent for example, is never marked.</li></ul></details>`;
   $('#mkQ').oninput = (e) => { mk.q = e.target.value; mk.shown = 60; mkPaint(); };
+  $('#mkWho').onchange = (e) => { mk.who = e.target.value; mkDraw(); };
   $('#mkPerson').onchange = (e) => { mk.person = e.target.value; mkPaint(); };
   $('#mkKind').onchange = (e) => { mk.kind = e.target.value; mkPaint(); };
   mkPaint();
@@ -396,7 +395,7 @@ function mkFaces() {
   api('/api/mail-faces').then((j) => {
     mk.faces = j.faces;
     if (!mkOn()) return;
-    if (mk.tab !== 'write') mkShow();
+    mkShow();
     if (mk.panel) mkPanel();
   }).catch(() => { mk.faces = null; });
 }
@@ -514,14 +513,19 @@ function mkInDraw() {
     return;
   }
   view.innerHTML = `${mkTabs()}
-    <p class="note mk-since">Mails from @uprio.com and tutors in your inbox, last ${mk.inbox.days} days, that you have not replied to. “Your turn” and “Waiting for” go by the newest mail of the conversation: whom it names or asks, otherwise who is in To. Mails from admin, calendar invitations and automatic answers are left out. A mail with both lists comes to you every day at 7 PM.${mk.inbox.more ? ' Only the newest are shown.' : ''}</p>
     ${mk.inErr ? `<p class="note mk-since">The list could not be refreshed: ${esc(mk.inErr)}</p>` : ''}${mkMarkNote()}
     <div class="card mk-card"><div class="mk-tools">
-      <div class="mk-seg" role="group" aria-label="From">${[['', 'Everyone'], ['team', 'Team'], ['tutor', 'Tutors']].map(([k, t]) => `<button type="button" data-mk-from="${k}" aria-pressed="${mk.inWho === k}">${t}</button>`).join('')}</div>
-      <input id="mkInQ" type="search" placeholder="Search name or subject" aria-label="Search name or subject" value="${esc(mk.inQ)}"></div>
-      <div class="mk-chips" role="group" aria-label="Show" id="mkInFor"></div>
+      <div class="mk-seg" role="group" aria-label="Show" id="mkInFor"></div>
+      <input id="mkInQ" type="search" placeholder="Search name or subject" aria-label="Search name or subject" value="${esc(mk.inQ)}">
+      <select class="sel" id="mkInWho" aria-label="From">${[['', 'From everyone'], ['team', 'From the team'], ['tutor', 'From tutors']].map(([k, t]) => `<option value="${k}" ${mk.inWho === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
       <div id="mkInList"></div></div>
-    <p class="note mk-since">The marks and the one-line summaries are made by Gemini and can be wrong, so look through “For information” as well.</p>`;
+    <details class="card mk-help"><summary>How this list is made</summary><ul>
+      <li>Mails from @uprio.com and tutors in your inbox, last ${mk.inbox.days} days, that you have not replied to. Mails from admin, calendar invitations and automatic answers are left out.${mk.inbox.more ? ' Only the newest are shown.' : ''}</li>
+      <li><b>Your turn</b> and <b>Waiting for others</b> go by the newest mail of the conversation: whom it names or asks, otherwise who is in To.</li>
+      <li><b>Close</b> takes a mail out of the lists and the 7 PM mail. It comes back when a newer mail arrives in the same conversation.</li>
+      <li>The marks and one-line summaries are made by Gemini and can be wrong, so look through “For information” as well.</li>
+      <li>Both lists are mailed to you every day at 7 PM.</li></ul></details>`;
+  $('#mkInWho').onchange = (e) => { mk.inWho = e.target.value; mkInPaint(); };
   $('#mkInQ').oninput = (e) => { mk.inQ = e.target.value; mkInPaint(); };
   mkInPaint();
 }
@@ -531,11 +535,13 @@ function mkInPaint() {
   const all = mk.inbox.rows.filter(pass);
   const shut = mk.inbox.closed.filter(pass).sort((a, b) => b.at.localeCompare(a.at));
   if (mk.inFor === 'closed' && !shut.length) mk.inFor = 'needs';
-  const has = { '': () => true, needs: mkMyTurn, others: mkTheirs, info: (r) => r.mark === 'info' };
-  const f = (k) => has[k] || ((r) => r.mine && r.mark === k);
-  $('#mkInFor').innerHTML = [['needs', 'Your turn'], ...MK_RANK.filter((k) => k !== 'info').map((k) => [k, MK_MARKS[k][0]]), ['others', 'Waiting for someone else'], ['info', MK_MARKS.info[0]], ['', 'All'], ...(shut.length ? [['closed', 'Closed by you']] : [])].map(([k, t]) => `<button type="button" data-mk-for="${k}" aria-pressed="${mk.inFor === k}">${t} <i>${k === 'closed' ? shut.length : all.filter(f(k)).length}</i></button>`).join('');
-  const rows = mk.inFor === 'closed' ? shut : all.filter(f(mk.inFor));
-  $('#mkInList').innerHTML = !rows.length ? `<p class="mk-empty">${mk.inbox.rows.length ? 'No mail here.' : 'Nothing is waiting for your reply.'}</p>` : `<ul class="mk-in">${rows.map(mkInRow).join('')}</ul>`;
+  const has = { needs: mkMyTurn, others: mkTheirs, info: (r) => r.mark === 'info' };
+  $('#mkInFor').innerHTML = [['needs', 'Your turn'], ['others', 'Waiting for others'], ['info', 'For information'], ...(shut.length ? [['closed', 'Closed by you']] : [])].map(([k, t]) => `<button type="button" data-mk-for="${k}" aria-pressed="${mk.inFor === k}">${t} <i>${k === 'closed' ? shut.length : all.filter(has[k]).length}</i></button>`).join('');
+  const rows = mk.inFor === 'closed' ? shut : all.filter(has[mk.inFor]);
+  // his turn and others' turn stand under their importance; the other two lists are plain
+  const parts = ['needs', 'others'].includes(mk.inFor) ? [...MK_RANK.slice(0, 4), undefined].map((k) => [k ? MK_MARKS[k][0] : 'Not sorted yet', k, rows.filter((r) => r.mark === k)]).filter((p) => p[2].length) : [['', '', rows]];
+  const none = q ? 'No mail matches your search here.' : { needs: 'Nothing is waiting for your reply.', others: 'Nobody else has to reply.', info: 'No mails for information.' }[mk.inFor];
+  $('#mkInList').innerHTML = !rows.length ? `<p class="mk-empty">${none}</p>` : parts.map(([t, k, l]) => `${t ? `<h4 class="mk-group ${k || ''}">${t} <span>${l.length}</span></h4>` : ''}<ul class="mk-in${t ? ' grouped' : ''}${mk.inFor === 'closed' ? ' shut' : ''}">${l.map(mkInRow).join('')}</ul>`).join('');
 }
 // what is wanted, and from whom
 function mkAsks(r, ask) {
@@ -569,72 +575,9 @@ function mkPeople(rows) {
   }).join('')}</tbody></table></div>`;
 }
 
-/* ---- write a mail: everyone gets their own tracked copy, from the laptop or the phone ---- */
-const mkMail = { to: '', cc: '', bcc: '', subject: '', body: '', files: [], people: null, from: '', busy: false };
-function mkWrite() {
-  if ($('#mkWrite')) return void ($('.mk-tabs').outerHTML = mkTabs()); // what is being typed stays as it is
-  const w = mkMail;
-  const box = (k, label) => `<label for="mkW_${k}">${label}</label><input type="text" inputmode="email" id="mkW_${k}" data-w="${k}" autocomplete="off" placeholder="Type a name or a mail address" value="${esc(w[k])}">`;
-  view.innerHTML = `${mkTabs()}<form class="card form mk-write" id="mkWrite">
-    <div class="tmx-copy">${box('to', 'To')}${box('cc', 'CC')}${box('bcc', 'BCC')}</div>
-    <label>Subject<input type="text" data-w="subject" maxlength="200" value="${esc(w.subject)}"></label>
-    <label>Message<textarea data-w="body" rows="12" maxlength="10000">${esc(w.body)}</textarea></label>
-    <p class="note">Your name and title are added at the end. **Two stars** around words make them bold, and lines that start with - become a list.</p>
-    <div class="tmx-files"><button class="btn btn-ghost" type="button" id="mkWFile">Attach files</button> <span class="note">Up to 2.5 MB in all</span><input type="file" id="mkWPick" multiple hidden><ul id="mkWFiles"></ul></div>
-    <div class="mk-send"><button class="btn btn-primary" id="mkWSend">${w.busy ? 'Sending' : 'Check and send'}</button><p class="note">Each person gets their own copy, so you see who opened it. The others are named in the mail; people in BCC are not.</p></div></form>`;
-  $$('#mkWrite [data-w]').forEach((el) => (el.oninput = () => (w[el.dataset.w] = el.value)));
-  ['to', 'cc', 'bcc'].forEach((k) => tmSuggest($('#mkW_' + k), () => w.people || []));
-  if (!w.people) api('/api/mail-write').then((j) => Object.assign(w, j), (e) => toast('Names cannot be suggested: ' + e.message, 'err'));
-  $('#mkWFile').onclick = () => $('#mkWPick').click();
-  $('#mkWPick').onchange = async (e) => { await mkAttach([...e.target.files]); e.target.value = ''; };
-  $('#mkWrite').onsubmit = (e) => { e.preventDefault(); mkSend(); };
-  $('#mkWSend').disabled = w.busy;
-  mkFilesDraw();
-}
-function mkFilesDraw() {
-  if (!$('#mkWFiles')) return;
-  $('#mkWFiles').innerHTML = mkMail.files.map((f, i) => `<li><span>${esc(f.name)} <small>${tmSize(f.size)}</small></span><button type="button" data-rm="${i}">Remove</button></li>`).join('');
-  $$('#mkWFiles [data-rm]').forEach((b) => (b.onclick = () => { mkMail.files.splice(Number(b.dataset.rm), 1); mkFilesDraw(); }));
-}
-async function mkAttach(list) {
-  for (const f of list) {
-    if (mkMail.files.reduce((n, x) => n + x.size, 0) + f.size > TM_MAX) { toast(`${f.name} does not fit. All files together can be 2.5 MB.`, 'err'); continue; }
-    const data = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => ok(''); r.readAsDataURL(f); });
-    if (data) mkMail.files.push({ name: f.name, type: f.type, size: f.size, data });
-    else toast(`${f.name} could not be read.`, 'err');
-  }
-  mkFilesDraw();
-}
-async function mkSend() {
-  const w = mkMail;
-  const all = [w.to, w.cc, w.bcc].map((v) => v.split(/[\s,;]+/).map((x) => x.replace(/[<>]/g, '').toLowerCase()).filter((x) => x.includes('@')));
-  const people = [...new Set(all.flat())];
-  if (!people.length) return toast('Add at least one person.', 'err');
-  if (!w.subject.trim() || !w.body.trim()) return toast('Write a subject and a message.', 'err');
-  const name = (a) => ((w.people || []).find((p) => p.email === a) || {}).name || a;
-  const outside = people.filter((a) => !/@(uprio|upriotutor)\.com$/.test(a));
-  const line = (label, l) => (l.length ? `<p><b>${label}</b> ${esc(l.map(name).join(', '))}</p>` : '');
-  const text = `${line('To', all[0])}${line('CC', all[1])}${line('BCC', all[2])}<p><b>Subject</b> ${esc(w.subject)}</p>${w.files.length ? `<p><b>Attached</b> ${esc(w.files.map((f) => f.name).join(', '))}</p>` : ''}${outside.length ? `<p>Not tracked, because outside Uprio: ${esc(outside.join(', '))}</p>` : ''}${people.length > 21 ? '<p>Gmail allows about 21 copies a minute, so this takes a few minutes. Keep the page open.</p>' : ''}`;
-  if (!(await confirmBox(`Send to ${people.length} ${people.length === 1 ? 'person' : 'people'}?`, text, 'Send'))) return;
-  w.busy = true;
-  const b = $('#mkWSend');
-  if (b) (b.disabled = true), (b.textContent = 'Sending');
-  try {
-    const j = await api('/api/mail-write', { body: { to: w.to, cc: w.cc, bcc: w.bcc, subject: w.subject, body: w.body, files: w.files.map(({ name: n, type, data }) => ({ name: n, type, data })) } });
-    Object.assign(w, { to: '', cc: '', bcc: '', subject: '', body: '', files: [] });
-    toast(`Sent to ${j.sent}. ${j.tracked} tracked.`, 'ok');
-    Object.assign(mk, { tab: 'sent', src: 'hub', state: '', q: '', who: '', person: '', kind: '' });
-    await mkLoad().catch(() => {});
-  } catch (e) {
-    toast(e.message, 'err');
-  }
-  w.busy = false;
-  if (mk.tab !== 'write') return mkShow();
-  if ($('#mkWSend')) ($('#mkWSend').disabled = false), ($('#mkWSend').textContent = 'Check and send');
-}
 
 document.addEventListener('click', async (e) => {
-  const b = e.target.closest && e.target.closest('[data-mk-span],[data-mk-who],[data-mk-by],[data-mk-state],[data-mk-mail],[data-mk-person],[data-mk-next],[data-mk-me],[data-mk-tab],[data-mk-for],[data-mk-in],[data-mk-close],[data-mk-back],[data-mk-again],[data-mk-go],[data-mk-src],[data-mk-from],[data-mk-with],[data-mk-shut],[data-mk-sort]');
+  const b = e.target.closest && e.target.closest('[data-mk-span],[data-mk-by],[data-mk-state],[data-mk-mail],[data-mk-person],[data-mk-next],[data-mk-me],[data-mk-tab],[data-mk-for],[data-mk-in],[data-mk-close],[data-mk-back],[data-mk-again],[data-mk-go],[data-mk-src],[data-mk-from],[data-mk-with],[data-mk-shut],[data-mk-quick],[data-mk-sort]');
   if (!b) return;
   const d = b.dataset;
   if ('mkClose' in d) return mkClose();
@@ -642,9 +585,9 @@ document.addEventListener('click', async (e) => {
   if ('mkAgain' in d) { mk.texts.delete(d.mkAgain); return mkPanel(); }
   if ('mkGo' in d) return mkGo(d.mkGo);
   if ('mkSrc' in d) { mk.src = d.mkSrc; mk.state = ''; return mkDraw(); }
-  if ('mkFrom' in d) { mk.inWho = d.mkFrom; return mkInDraw(); }
   if ('mkSort' in d) return mkMarks().catch(() => {});
-  if ('mkShut' in d) return mkSetClosed(b, Boolean(d.mkShut));
+  if ('mkShut' in d) return mkSetClosed(b, mk.panel.inbox, Boolean(d.mkShut));
+  if ('mkQuick' in d) return mkSetClosed(b, d.mkQuick, !mk.inbox.closed.some((r) => r.id === d.mkQuick));
   if ('mkWith' in d) { mk.panel.with = d.mkWith; return mkPanel(); }
   if ('mkIn' in d) return mkOpen({ inbox: d.mkIn });
   if ('mkFor' in d) { mk.inFor = d.mkFor; return mkInPaint(); }
@@ -679,7 +622,6 @@ document.addEventListener('click', async (e) => {
     mkPanel();
     return mkShow();
   }
-  if ('mkWho' in d) { mk.who = d.mkWho; return mkDraw(); }
   if ('mkBy' in d) { mk.by = d.mkBy; return mkDraw(); }
   if ('mkState' in d) mk.state = mk.state === d.mkState ? '' : d.mkState;
   if ('mkNext' in d) mk.shown += 60;
