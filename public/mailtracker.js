@@ -179,7 +179,7 @@ function mkHome() {
   // his own mails that nobody has answered, oldest first
   const byMail = new Map();
   for (const r of own || []) byMail.set(r.m, [...(byMail.get(r.m) || []), r]);
-  const silent = [...byMail.values()].filter((l) => l.every((r) => !r.reply)).reverse();
+  const silent = [...byMail.values()].filter((l) => l.every((r) => !r.reply && !r.report)).reverse();
   const first = (inb || []).filter((r) => r.mark ? r.mark !== 'info' : r.direct);
   const people = new Map();
   for (const r of (mk.data || {}).rows || []) if (r.who === 'tm') people.set(r.to, [...(people.get(r.to) || []), r]);
@@ -190,7 +190,7 @@ function mkHome() {
       ${fig('approval', 'Approval pending', count((r) => r.mark === 'approval'), 'waiting for your yes or no')}
       ${fig('important', 'Important', count((r) => r.mark === 'important'), 'complaints, exits, salary matters')}
       ${fig('tutor', 'From tutors', count((r) => r.who === 'tutor'), 'not answered yet')}
-      ${fig('quiet', 'No reply to you', own ? silent.length : mk.gmailErr ? '?' : '…', 'mails you wrote in Gmail, 14 days')}
+      ${fig('quiet', 'No reply to you', own ? silent.length : mk.gmailErr ? '?' : '…', 'your Gmail mails, reports left out')}
       ${fig('opened', 'Hub mails opened', n ? (mkPct(n) === null ? '0%' : mkPct(n) + '%') : mk.sentErr ? '?' : '…', n ? `${n.opened} of ${n.known} tracked` : '')}
     </div>
     ${mkMarkNote()}

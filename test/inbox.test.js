@@ -120,3 +120,12 @@ test('an urgent mark is made again after two days, other marks stay', async () =
   const get = async (p) => (p.startsWith('threads?') ? { threads: [0, 1, 2, 3].map((i) => ({ id: 'c0000000000' + i, historyId: '7' })) } : assert.fail(p));
   assert.deepStrictEqual((await Inbox.waiting(get, ME)).rows.map((r) => [r.id.slice(-1), r.mark]).sort(), [['0', undefined], ['1', 'urgent'], ['2', 'reply'], ['3', undefined]]);
 });
+
+test('task notices of the hub and old mails are not his own mails, reports are marked', () => {
+  const one = (Subject, at = 5000) => Inbox.mine({ id: 'aaaaaaaaaaaa', messages: [msg('1', ME, at, { h: { To: 'asha@uprio.com', Subject } })] }, ME, () => null, () => false, 4000);
+  assert.deepStrictEqual(['New task: Call (due Fri)', 'Completed: Schedule PTM – A B', 'You now have access to Lighthouse V2'].map((s) => one(s).length), [0, 0, 0]);
+  assert.equal(one('Notes', 3000).length, 0);
+  assert.equal(one('Completed forms').length, 1);
+  assert.equal(one('PTM Discussion & Action Plan: A B')[0].report, true);
+  assert.equal(one('Notes')[0].report, undefined);
+});
