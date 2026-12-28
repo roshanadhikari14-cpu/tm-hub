@@ -1590,7 +1590,7 @@ async function ptmNotesAction(b, res) {
       if (!fix) return res.status(400).json({ error: 'Give the correction an id.' });
       const prev = (note.resent || []).find((x) => x.fix === fix);
       if (prev) return res.json({ ok: true, mail: prev.mail, again: true });
-      const remark = String(b.remark || '').trim().slice(0, 2000);
+      const remark = String(b.remark || '').trim().slice(0, 4000);
       const text = String(b.text || '').trim().slice(0, 12000);
       if (!remark || !text) return res.status(400).json({ error: 'The report is empty.' });
       const tm = tmOfHost(m.host);
@@ -1616,7 +1616,7 @@ async function ptmNotesAction(b, res) {
     }
     if (b.action === 'done') {
       if (note && note.status === 'done') return res.json({ ok: true, mail: note.mail || null }); // sent again after a lost reply
-      const remark = String(b.remark || '').trim().slice(0, 2000);
+      const remark = String(b.remark || '').trim().slice(0, 4000);
       const text = String(b.text || '').trim().slice(0, 12000);
       const subject = String(b.subject || '').trim().slice(0, 200) || `PTM Discussion & Action Plan: ${m.student}, ${m.date}`;
       if (!remark || !text) return res.status(400).json({ error: 'The report is empty.' });

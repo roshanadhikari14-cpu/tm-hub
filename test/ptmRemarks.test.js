@@ -9,7 +9,7 @@ test.after(() => fs.rmSync(dataDir(TEAM), { recursive: true, force: true }));
 
 test('the TM remark and the automatic one are both kept, whichever comes first', inTest(() => {
   R.set('a', 'by hand', 'Preety', { tm: 'Preety' });
-  R.setAuto('a', 'auto 1');
+  assert.equal(R.setAuto('a', 'x'.repeat(3500)).auto.text.length, 3500); // a full report's action plan is not cut off
   R.setAuto('a', 'auto 2');
   R.setAuto('b', 'auto b', { tm: 'Dhiraj' });
   assert.equal(R.own(R.load().b), null);
