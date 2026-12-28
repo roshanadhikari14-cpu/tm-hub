@@ -544,14 +544,35 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 .rm-clip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; max-width: 320px; }
 .rm-clip:hover { color: var(--ink, #1a2433); text-decoration: underline dotted; }
 .rm-clip.rm-open { display: block; -webkit-line-clamp: unset; overflow: visible; }
-.rm-by { color: var(--ink-3); display: block; margin-bottom: 4px; }
-.rm-cell.rm-panel { max-width: none; min-width: 0; font-size: inherit; }
-.rm-sec .dnote { white-space: pre-wrap; overflow-wrap: anywhere; }
-.rm-sec .rm-h { display: block; margin: 0 0 5px; color: var(--ink-3); }
-.rm-sec .rm-panel { margin-bottom: 16px; }
-.rm-sec .rm-by { margin: 4px 0 6px; }
-.rm-sec .rm-none { margin: 0 0 6px; }
-.rm-own + .rm-by + .rm-auto { border-top: 1px dashed var(--line, #cfd8e3); padding-top: 6px; margin-top: 2px; }
+/* a remark block: the TM's own has the blue edge, the one from the recording a grey one */
+.rm-b { border-left: 3px solid var(--line, #cfd8e3); padding: 1px 0 1px 10px; }
+.rm-tm { border-left-color: var(--teal); }
+.rm-cell > .rm-b + .rm-b, .rm-sec > .rm-panel + .rm-b { margin-top: 12px; }
+.rm-bh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin-bottom: 3px; }
+.rm-bh b { font-size: 12.5px; font-weight: 700; color: var(--ink); }
+.rm-bh small { font-size: 11.5px; color: var(--ink-3); }
+.rm-b .rm-btn { margin-top: 5px; }
+.rm-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.rm-empty .rm-bh, .rm-empty .rm-btn { margin: 0; }
+.ptm-row > td:not(.rm-cell) { vertical-align: top; }
+.rm-none { margin: 0; color: var(--ink-3); font-size: 12.5px; }
+.rm-auto { white-space: normal; cursor: pointer; color: var(--ink-2); }
+.rm-auto .rm-lists, .rm-auto.rm-open .rm-short, .rm-more span + span, .rm-open .rm-more span:first-child { display: none; }
+.rm-auto.rm-open .rm-lists { display: block; }
+.rm-open .rm-more span + span { display: inline; }
+.rm-more { border: 0; background: none; padding: 3px 0; font: inherit; font-weight: 600; color: var(--teal); cursor: pointer; }
+.rm-more:hover { text-decoration: underline; }
+.rm-lists h5 { margin: 8px 0 3px; font-size: 12.5px; font-weight: 700; color: var(--ink); }
+.rm-lists h5:first-child { margin-top: 2px; }
+.rm-lists ul { margin: 0; padding-left: 16px; }
+.rm-lists li { margin: 0 0 5px; overflow-wrap: anywhere; }
+.rm-lists b { color: var(--ink); }
+.rm-txt { white-space: pre-wrap; overflow-wrap: anywhere; }
+.rm-cell.rm-panel { max-width: none; min-width: 0; }
+.rm-sec { font-size: 13.5px; line-height: 1.5; color: var(--ink-2); }
+.rm-sec .rm-cell { font-size: inherit; line-height: inherit; }
+.rm-sec .rm-bh b { font-size: 13.5px; }
+.rm-sec .rm-bh small { font-size: 12px; }
 .rm-btn { border: 1px dashed var(--line, #cfd8e3); background: transparent; border-radius: 8px; padding: 4px 9px; font-size: 12px; cursor: pointer; color: var(--ink-2, #44546a); }
 .rm-btn:hover { background: var(--mint, #e8f8ef); }
 .rm-area { width: 100%; min-width: 220px; font: inherit; font-size: 12.5px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line, #cfd8e3); resize: vertical; }

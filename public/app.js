@@ -3732,28 +3732,54 @@ const rmBoth = (r) => {
   return { mine, auto: (r && (mine ? r.auto : r)) || null };
 };
 const rmWhen = (at) => (at ? new Date(at).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : '');
+// the automatic remark's text as lists: headings ("Discussed:", a child's name for siblings, "Actions:") with "• Topic: text"
+// lines below; null when it is not in that form
+function rmParts(text) {
+  const parts = [];
+  for (const raw of String(text || '').split('\n')) {
+    const line = raw.trim();
+    const t = /^• (?:([^:]{2,60}): )?(.+)$/.exec(line);
+    if (t && parts.length) parts[parts.length - 1].items.push({ topic: t[1] || '', text: t[2] });
+    else if (!t && /^[^•].{0,60}:$/.test(line)) parts.push(/^Actions\b/.test(line) ? { name: 'Action plan', plan: true, items: [] } : { name: line.slice(0, -1), items: [] });
+  }
+  const full = parts.filter((x) => x.items.length);
+  return full.some((x) => !x.plan) ? full : null;
+}
+const rmPlain = (text) => String(text || '').replace(/^Auto from the PTM recording( \(STM attended\))?\.\s*/, '');
+const rmLists = (parts) => parts.map((x) => `<h5>${esc(x.name)}</h5><ul>${x.items.map((i) => `<li>${i.topic ? `<b>${esc(i.topic)}:</b> ` : ''}${esc(i.text)}</li>`).join('')}</ul>`).join('');
+// one remark: who it is from and when, then the text
+const rmBlock = (cls, name, meta, body) => `<div class="rm-b ${cls}"><div class="rm-bh"><b>${name}</b>${meta ? `<small>${esc(meta)}</small>` : ''}</div>${body}</div>`;
+const rmMeta = (x) => [x.by === RM_AUTO ? '' : x.by, rmWhen(x.at)].filter(Boolean).join(' · ');
+const RM_NAME = { tm: 'TM’s remark', rec: 'From the recording' };
+const rmBtn = (m, mine) => (rmCan(m) && ptmState(m) !== 'upcoming' ? `<button class="rm-btn" type="button">${mine ? '✎ Edit' : '＋ Add remark'}</button>` : '');
 // the PTM side panel: both remarks in full, the TM's one can be written or changed there
 function rmOwnHtml(m) {
   const { mine } = rmBoth(m.remark);
-  const can = rmCan(m) && ptmState(m) !== 'upcoming';
-  return (mine ? `<div class="dnote rm-own">${esc(mine.text)}</div><small class="rm-by">${esc([mine.by, rmWhen(mine.at)].filter(Boolean).join(' · '))}</small>` : '<p class="note rm-none">Not written yet.</p>') + (can ? `<button class="rm-btn" type="button">${mine ? '✎ Edit' : '＋ Add remark'}</button>` : '');
+  return rmBlock('rm-tm', RM_NAME.tm, mine ? rmMeta(mine) : '', (mine ? `<div class="rm-txt rm-own">${esc(mine.text)}</div>` : '<p class="rm-none">Not written yet</p>') + rmBtn(m, mine));
 }
 function rmPanel(m) {
   if (ptmState(m) === 'upcoming' && !m.remark) return '';
   const { auto } = rmBoth(m.remark);
-  return `<div class="dsec rm-sec"><h4>Remarks</h4>
-    <small class="rm-h">TM's remark</small><div class="rm-cell rm-panel" data-rm="${esc(m.id)}">${rmOwnHtml(m)}</div>
-    <small class="rm-h">From the meeting recording (automatic)</small>${auto ? `<div class="dnote">${esc(auto.text.replace(/^Auto from the PTM recording( \(STM attended\))?\.\s*/, ''))}</div><small class="rm-by">${esc(rmWhen(auto.at))}</small>` : '<p class="note rm-none">Not made yet.</p>'}</div>`;
+  const d = auto && rmParts(auto.text);
+  const body = d ? `<div class="rm-lists">${rmLists(d)}</div>` : auto ? `<div class="rm-txt">${esc(rmPlain(auto.text))}</div>` : '<p class="rm-none">Not made yet</p>';
+  return `<div class="dsec rm-sec"><h4>Remarks</h4><div class="rm-cell rm-panel" data-rm="${esc(m.id)}">${rmOwnHtml(m)}</div>${rmBlock('rm-rec', RM_NAME.rec, auto ? rmMeta(auto) : '', body)}</div>`;
 }
+// in a table: the TM's remark, then the topics of the automatic one; a click opens either in full
 function remarkHtml(m) {
-  const r = m.remark;
-  const can = rmCan(m) && ptmState(m) !== 'upcoming';
-  const one = (x, by, cls) => `<div class="rm-text rm-clip ${cls}" title="Click to show the whole remark">${esc(x.text)}</div><small class="rm-by">${esc(by || '')}${x.at ? ' · ' + esc(new Date(x.at).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) : ''}</small>`;
-  // the TM's own remark first, then the automatic one from the recording
-  const { mine, auto } = rmBoth(r);
-  const txt = (mine ? one(mine, mine.by, 'rm-own') : '') + (auto ? one(auto, RM_AUTO, 'rm-auto') : '');
-  const btn = can ? `<button class="rm-btn" type="button">${mine ? '✎ Edit' : '＋ Add remark'}</button>` : r ? '' : '<small style="color:var(--ink-3)">—</small>';
-  return txt + btn;
+  const { mine, auto } = rmBoth(m.remark);
+  const btn = rmBtn(m, mine);
+  if (!mine && !auto) return btn || '<small style="color:var(--ink-3)">—</small>';
+  const own = mine
+    ? rmBlock('rm-tm', RM_NAME.tm, rmMeta(mine), `<div class="rm-text rm-clip rm-own" title="Click to show the whole remark">${esc(mine.text)}</div>${btn}`)
+    : rmBlock('rm-tm rm-empty', RM_NAME.tm, '', btn || '<p class="rm-none">Not written yet</p>');
+  if (!auto) return own;
+  const d = rmParts(auto.text);
+  const points = d ? d.filter((x) => !x.plan).flatMap((x) => x.items) : [];
+  const actions = d ? d.filter((x) => x.plan).flatMap((x) => x.items) : [];
+  const topics = points.map((x) => x.topic).filter(Boolean);
+  if (!topics.length) return own + rmBlock('rm-rec', RM_NAME.rec, rmMeta(auto), `<div class="rm-text rm-clip" title="Click to show the whole remark">${esc(rmPlain(auto.text))}</div>`);
+  const n = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+  return own + rmBlock('rm-rec', RM_NAME.rec, rmMeta(auto), `<div class="rm-text rm-auto" title="Click to show or hide the details"><div class="rm-short">${esc(topics.slice(0, 3).join(', '))}${topics.length > 3 ? ` and ${topics.length - 3} more` : ''}</div><div class="rm-lists">${rmLists(d)}</div><button class="rm-more" type="button"><span>Show ${n(points.length, 'point')}${actions.length ? ` and ${n(actions.length, 'action')}` : ''}</span><span>Show less</span></button></div>`);
 }
 // The student's saved PTM reports, newest first: open one instead of making it again
 const repWhen = (at) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }) + ' · ' + new Date(at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }).toUpperCase();
