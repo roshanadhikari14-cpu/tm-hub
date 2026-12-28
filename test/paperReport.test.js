@@ -103,6 +103,14 @@ test('the report names the student, shows the score and escapes text', () => {
   assert.match(R.html(analysis({ marksFrom: 'estimated' }), { student: 'S' }, {}, 'd'), /estimated/i);
 });
 
+test('numbered parts sit in the red margin too, sums do not', () => {
+  const h = R.solutionHtml(['# 1.', '3 × (+13) = +39; 2 × (-9) = -18', '2. 91 - 1 = 90', 'ANS: 3) Yes', '(4) Total', '(2) × 4 = 8', '1.5 + 2 = 3.5', '7 + 10 = 17 coins']);
+  assert.match(h, /<span class="mk">1\.<\/span>3 × \(\+13\)/);
+  assert.match(h, /<span class="mk">2\.<\/span>91 - 1 = 90/);
+  assert.match(h, /<span class="mk">3\)<\/span><span class="ans">Yes<\/span>/);
+  assert.match(h, /<span class="mk">\(4\)<\/span>Total/);
+  for (const sum of ['(2) × 4 = 8', '1.5 + 2 = 3.5', '7 + 10 = 17 coins']) assert.ok(h.includes(`<div class="l">${sum}</div>`), sum);
+});
 test('part and option labels sit in the red margin', () => {
   const h = R.solutionHtml(['# (i)', 'Pattern: 3, 5, 7', 'ANS: (b) -4 - (-2)', '(a) -4 - 2 = -6', '(-2) × 4 = -8', '(ii) n = 20']);
   assert.match(h, /<span class="mk">\(i\)<\/span>Pattern: 3, 5, 7/);
