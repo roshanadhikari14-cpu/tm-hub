@@ -65,3 +65,8 @@ test('a waiting request is shown whatever the period, approved ones from today o
 test('a nearly finished leave balance is flagged', () => {
   assert.match(sum(make([day('2026-12-02')], [], [], { leaveBalance: { casual: 0, earned: 0.75 } })).people[0].flags[0].text, /0.75 days of leave left/);
 });
+test('today and the newest answered requests come with every period', () => {
+  const s = sum(make([day('2026-11-02'), day('2026-12-27', { officeInTime: 'late', officeInTimeValue: '11:20 am' })], [req('old', '2026-12-30', { createdAt: '2026-12-01 09:00' }), req('new', '2026-12-05', { createdAt: '2026-12-05 09:00' })], [req('p', '2027-01-04', { status: undefined })]), '2026-11');
+  assert.deepStrictEqual([s.now.length, s.now[0].day.s, s.now[0].day.t], [1, 'late', '11:20']);
+  assert.deepStrictEqual(s.latest.map((r) => r.id), ['new', 'old']); // the waiting one is in "pending"
+});

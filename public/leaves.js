@@ -1,4 +1,5 @@
-/* TM leaves and check-ins (the owner's own page). Overview: requests waiting for him, what needs attention, one row per TM.
+/* TM leaves and check-ins (the owner's own page). Overview: today and the leave requests, then the chosen period: figures,
+   what needs attention, week by week, one row per TM.
    Day by day: every working day as a coloured cell. Requests: every leave and work-from-home request. A click on a TM opens
    their calendar in a side panel. Data: lib/tmLeaves.js. Uses the helpers of app.js ($, $$, api, esc, title, view, loader, fmtTime, photo). */
 const lv = { period: '3m', tab: 'home', sort: 'flags', dir: -1, who: '', type: '', data: null, err: '', busy: false, person: null };
@@ -68,39 +69,102 @@ function lvShow() {
   const tabs = [['home', 'Overview'], ['days', 'Day by day'], ['asks', 'Requests']];
   view.innerHTML = `
     <div class="mk-tabs" role="group" aria-label="View">${tabs.map(([k, t]) => `<button type="button" data-lv-tab="${k}" aria-pressed="${lv.tab === k}">${t}${k === 'asks' && d.pending.length ? ` (${d.pending.length} pending)` : ''}</button>`).join('')}</div>
-    <div class="mk-bar"><div class="mk-seg lv-seg" role="group" aria-label="Period">${spans.map(([k, t]) => `<button type="button" data-lv-period="${k}" aria-pressed="${lv.period === k}">${t}</button>`).join('')}</div>
-      <div class="mk-tools2"><span class="note">${lv.busy ? 'Reading Lighthouse…' : `Updated ${esc(fmtTime(d.at))}`}</span> <button type="button" class="btn btn-ghost" data-lv-fresh ${lv.busy ? 'disabled' : ''}>Update now</button></div></div>
     ${lv.err ? `<div class="callout red" style="margin-bottom:16px">${esc(lv.err)} The figures below are the last saved ones.</div>` : ''}
+    ${lv.tab === 'home' ? lvNow(d) : ''}
+    <div class="mk-bar lv-period"><div class="mk-seg lv-seg" role="group" aria-label="Period">${spans.map(([k, t]) => `<button type="button" data-lv-period="${k}" aria-pressed="${lv.period === k}">${t}</button>`).join('')}</div>
+      <div class="mk-tools2"><span class="note">${lv.busy ? 'Reading Lighthouse…' : `Updated ${esc(fmtTime(d.at))}`}</span> <button type="button" class="btn btn-ghost" data-lv-fresh ${lv.busy ? 'disabled' : ''}>Update now</button></div></div>
     <p class="note lv-span">${lvDate(d.from, { weekday: undefined, year: 'numeric' })} to ${lvDate(d.to, { weekday: undefined, year: 'numeric' })}${d.to === d.today ? ' (today)' : ''}</p>
     ${lv.tab === 'days' ? lvGrid(d) : lv.tab === 'asks' ? lvAsks(d) : lvHome(d)}`;
   if (lv.person) lvPanel();
 }
 
-// ---------- overview ----------
+// ---------- overview: today and the requests ----------
+const lvFirst = (n) => n.split(' ')[0];
+// today in two or three words, with the colour of the day
+function lvToday(x, d) {
+  if (d.holiday) return ['none', 'Holiday', d.holiday];
+  if (!x || (x.s === 'none' && !x.t)) return new Date(d.today + 'T00:00:00Z').getUTCDay() === 0 ? ['none', 'Weekly off', ''] : ['none', 'Not in yet', 'No check-in so far'];
+  const half = x.s === 'leave' && x.leave < 1 ? 'Half day' : '';
+  return [lvKind(x.s), LV_DAY[x.s].replace(', marked by the manager', ''), x.t ? `Came at ${lvClock(x.t)}` : half];
+}
+function lvNow(d) {
+  const st = d.now.map((p) => ({ ...p, t: lvToday(p.day, d) }));
+  const n = (f) => st.filter(f).length;
+  const line = [[n((p) => p.day && p.day.t), 'in'], [n((p) => p.t[0] === 'leave'), 'on leave'], [n((p) => p.t[0] === 'wfh'), 'working from home'], [n((p) => p.t[1] === 'Not in yet'), 'not in yet']].filter(([k]) => k).map(([k, t]) => `${k} ${t}`).join(', ');
+  const later = d.away.filter((r) => r.date > d.today);
+  return `<section class="card lv-now"><div class="lv-head"><h3>Today, ${lvDate(d.today)}</h3><span class="note">${esc(d.holiday || line)}</span></div>
+    <ul class="lv-people">${st.map((p) => `<li><button type="button" class="lv-${p.t[0]}" data-lv-person="${p.id}">${lvPhoto(p)}<span><b>${esc(p.name)}</b><em>${esc(p.t[1])}</em>${p.t[2] ? `<small>${esc(p.t[2])}</small>` : ''}</span></button></li>`).join('')}</ul></section>
+  <div class="lv-duo">${lvRequests(d)}
+    <section class="card lv-sec"><div class="lv-head"><h3>Coming up</h3></div>${later.length ? `<ul class="lv-next">${later.map((r) => `<li class="lv-${lvTone(r)}"><span class="lv-date"><b>${Number(r.date.slice(8))}</b>${lvDate(r.date, { day: undefined, weekday: undefined })}</span><div><b>${esc(r.name)}</b><small>${esc(lvType(r))}, ${lvDate(r.date, { weekday: 'long', day: undefined, month: undefined })}${r.cover ? `<br>Cover: ${esc(r.cover)}` : ''}</small></div></li>`).join('')}</ul>` : '<p class="note">No approved leave or work from home after today.</p>'}</section></div>`;
+}
+const lvTone = (r) => (r.type === 'wfh' ? 'wfh' : r.type === 'optional' ? 'rest' : 'leave');
+// waiting ones first and marked, then the newest answered ones
+function lvRequests(d) {
+  const row = (r) => {
+    const p = d.now.find((x) => x.id === r.userId) || r;
+    return `<li class="lv-${lvTone(r)}${r.status === 'pending' ? ' lv-pend' : ''}">${lvPhoto(p)}<div class="lv-req"><div><b>${esc(r.name)}</b><span class="lv-kind">${esc(lvType(r))}</span><span>${lvDate(r.date)}</span></div><p title="${lvReason(r)}">${lvReason(r).replace(/\n/g, ' ') || 'No reason given'}</p><small>${r.asked ? `Asked ${esc(lvWhen(r.asked))}` : ''}${lvShort(r) ? ' · <span class="mk-bad">not a day before</span>' : ''}${r.cover ? ` · cover: ${esc(lvFirst(r.cover))}` : ''}</small></div><div class="lv-st">${lvPill(r.status)}</div></li>`;
+  };
+  const n = d.pending.length;
+  const rows = [...d.pending, ...d.latest].slice(0, Math.max(5, n));
+  return `<section class="card lv-sec lv-wait ${n ? 'on' : ''}"><div class="lv-head"><h3>Leave requests <span class="pill ${n ? 'watch' : 'clear'}">${n ? `${n} waiting for you` : 'None waiting'}</span></h3><a class="btn ${n ? 'btn-primary' : 'btn-ghost'}" href="${LV_LINK}" target="_blank" rel="noopener">${n ? 'Approve in Lighthouse' : 'Open in Lighthouse'}</a></div>
+    ${rows.length ? `<ul class="lv-reqlist">${rows.map(row).join('')}</ul><button type="button" class="lv-all" data-lv-tab="asks">See all requests</button>` : '<p class="note">No requests yet.</p>'}</section>`;
+}
+
+// ---------- overview: the chosen period ----------
 function lvHome(d) {
   const t = d.team;
-  const top = (k) => { const m = Math.max(0, ...d.people.map((p) => p.total[k])); return m ? `Most: ${d.people.filter((p) => p.total[k] === m).map((p) => p.name.split(' ')[0]).join(', ')} (${lvNum(m)})` : 'Nobody'; };
   const figs = [
-    ['rate', 'On time', t.rate == null ? '–' : t.rate + '%', `${t.ontime} of ${t.ontime + t.late} check-ins`],
-    ['late', 'Late', lvNum(t.late), top('late')],
-    ['leave', 'Leave days', lvNum(t.leave), top('leave')],
-    ['wfh', 'Work from home days', lvNum(t.wfh), top('wfh')],
-    ['absent', 'Absent days', lvNum(t.absent), top('absent')],
+    ['ontime', 'On time', t.rate == null ? '–' : t.rate + '%', `${t.ontime} of ${t.ontime + t.late} check-ins`, (p) => p.total.rate, '%'],
+    ['late', 'Late', lvNum(t.late), 'check-ins', (p) => p.total.late, ''],
+    ['leave', 'Leave', lvNum(t.leave), t.leave === 1 ? 'day' : 'days', (p) => p.total.leave, ''],
+    ['wfh', 'Work from home', lvNum(t.wfh), t.wfh === 1 ? 'day' : 'days', (p) => p.total.wfh, ''],
+    ['absent', 'Absent', lvNum(t.absent), t.absent === 1 ? 'day' : 'days', (p) => p.total.absent, ''],
   ];
+  // one bar per TM, the highest first (for "on time" the lowest first: that is the one to look at)
+  const bars = (k, of, unit) => {
+    const max = unit ? 100 : Math.max(...d.people.map((p) => of(p) || 0), 1);
+    return [...d.people].sort((a, b) => ((of(b) || 0) - (of(a) || 0)) * (k === 'ontime' ? -1 : 1) || a.name.localeCompare(b.name)).map((p) => `<li><button type="button" data-lv-person="${p.id}" title="${esc(p.name)}"><span>${esc(lvFirst(p.name))}</span><i><u style="width:${((of(p) || 0) / max) * 100}%"></u></i><b>${of(p) == null ? '–' : lvNum(of(p)) + unit}</b></button></li>`).join('');
+  };
   const bad = d.people.filter((p) => p.flags.length).sort((a, b) => (b.level === 'red') - (a.level === 'red') || b.flags.length - a.flags.length);
-  return `${lvPending(d)}
-    <div class="mk-figs lv-figs">${figs.map(([k, n, v, s]) => `<button type="button" class="card mk-fig" data-lv-sort="${k}" aria-pressed="${lv.sort === k}" title="Sort the table by this"><span>${n}</span><b>${v}</b><small>${esc(s)}</small></button>`).join('')}</div>
-    <section class="card lv-sec"><h3>Needs attention</h3>
-      ${bad.length ? `<ul class="lv-bad">${bad.map((p) => `<li><button type="button" class="lv-who" data-lv-person="${p.id}">${lvPhoto(p)}<b>${esc(p.name)}</b></button><ul>${p.flags.map((f) => `<li class="${f.level}"><i aria-hidden="true">${f.level === 'red' ? '!' : '•'}</i>${esc(f.text)}</li>`).join('')}</ul></li>`).join('')}</ul>` : '<p class="note">Nothing concerning in these dates.</p>'}
+  const fine = d.people.filter((p) => !p.flags.length);
+  return `<div class="lv-figs2">${figs.map(([k, n, v, s, of, u]) => `<section class="card lv-fig lv-${k}"><h3>${n}</h3><p><b>${v}</b> <span>${esc(s)}</span></p><ul>${bars(k, of, u)}</ul></section>`).join('')}</div>
+    <section class="card lv-sec"><div class="lv-head"><h3>Needs attention</h3>${fine.length && bad.length ? `<span class="note">Nothing to note: ${esc(fine.map((p) => lvFirst(p.name)).join(', '))}</span>` : ''}</div>
+      ${bad.length ? `<ul class="lv-cards">${bad.map((p) => `<li class="${p.level}"><button type="button" class="lv-who" data-lv-person="${p.id}">${lvPhoto(p)}<b>${esc(p.name)}</b></button><ul class="lv-flags">${p.flags.map((f) => `<li class="${f.level}"><i aria-hidden="true">${f.level === 'red' ? '!' : '•'}</i>${esc(f.text)}</li>`).join('')}</ul></li>`).join('')}</ul>` : '<p class="note">Nothing concerning in these dates.</p>'}
       <details class="mk-help lv-rules"><summary>What is marked here</summary><ul>
         <li><b>Red:</b> late ${d.rules.lateRed} times or more in one month, absent with no leave request, or loss of pay.</li>
         <li><b>Amber:</b> late ${d.rules.lateAmber} or ${d.rules.lateRed - 1} times in one month, came after 12 noon, more than ${d.rules.leaveMonth} days of leave in one month, asked for leave on the same day or later ${d.rules.shortNotice} times or more, or less than ${d.rules.balance} day of leave left.</li>
         <li>Late or on time is what Lighthouse marked for that day. Lighthouse also counts leave and work from home as “on time”; here they are counted separately, so this share is lower than the one in Lighthouse.</li></ul></details></section>
-    ${lvTable(d)}${lvAway(d)}`;
+    <div class="lv-duo">${lvWeeks(d)}${lvLeft(d)}</div>
+    ${lvTable(d)}`;
 }
-const lvPending = (d) => `<section class="card lv-sec lv-wait ${d.pending.length ? 'on' : ''}"><div class="lv-head"><h3>${d.pending.length ? `${d.pending.length} ${d.pending.length === 1 ? 'request waits' : 'requests wait'} for your approval` : 'No request is waiting for you'}</h3><a class="btn ${d.pending.length ? 'btn-primary' : 'btn-ghost'}" href="${LV_LINK}" target="_blank" rel="noopener">Open in Lighthouse</a></div>
-  ${d.pending.length ? `<ul class="lv-list">${d.pending.map((r) => `<li><div><b>${esc(r.name)}</b><small>${esc(lvType(r))} on ${lvDate(r.date)}</small></div><p>${lvReason(r) || '<span class="note">No reason given</span>'}</p><small class="lv-asked">${r.asked ? `Asked ${esc(lvWhen(r.asked))}` : ''}${lvShort(r) ? '<br><b class="mk-bad">Not informed a day before</b>' : ''}</small></li>`).join('')}</ul>` : '<p class="note">Leave and work-from-home requests from your TMs show up here as soon as they are made.</p>'}</section>`;
-const lvAway = (d) => `<section class="card lv-sec"><h3>On leave or working from home, today and later</h3>${d.away.length ? `<ul class="lv-list lv-two">${d.away.map((r) => `<li><div><b>${esc(r.name)}</b><small>${r.date === d.today ? 'Today' : lvDate(r.date)}</small></div><p>${esc(lvType(r))}${r.cover ? `<small>Cover: ${esc(r.cover)}</small>` : ''}</p></li>`).join('')}</ul>` : '<p class="note">Nobody has an approved request from today on.</p>'}</section>`;
+// every TM's working day as one unit, stacked by week (Monday to Sunday)
+function lvWeeks(d) {
+  const weeks = new Map();
+  for (const p of d.people) for (const x of p.days) {
+    if (x.s === 'none') continue;
+    const t = new Date(x.d + 'T00:00:00Z');
+    const mon = new Date(t.getTime() - ((t.getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10);
+    const w = weeks.get(mon) || {};
+    w[lvKind(x.s)] = (w[lvKind(x.s)] || 0) + 1;
+    weeks.set(mon, w);
+  }
+  const list = [...weeks].sort(([a], [b]) => a.localeCompare(b)).map(([mon, w]) => ({ mon, w, all: Object.values(w).reduce((n, v) => n + v, 0) }));
+  const max = Math.max(...list.map((x) => x.all), 1);
+  const name = { ontime: 'on time', late: 'late', leave: 'on leave', wfh: 'from home', absent: 'absent', rest: 'other' };
+  const say = (x) => `Week of ${lvDate(x.mon, { weekday: undefined })}: ${LV_PARTS.filter((k) => x.w[k]).map((k) => `${x.w[k]} ${name[k]}`).join(', ')}`;
+  return `<section class="card lv-sec"><div class="lv-head"><h3>Week by week</h3>${lvLegend()}</div>
+    ${list.length ? `<div class="lv-weeks" role="img" aria-label="${esc(list.map(say).join('. '))}">${list.map((x) => `<div class="lv-week" title="${esc(say(x))}"><div class="lv-col" style="height:${(x.all / max) * 100}%">${LV_PARTS.filter((k) => x.w[k]).reverse().map((k) => `<i class="lv-${k}" style="flex:${x.w[k]}">${k === 'late' ? x.w[k] : ''}</i>`).join('')}</div><small>${Number(x.mon.slice(8))}<span>${lvDate(x.mon, { weekday: undefined, day: undefined })}</span></small></div>`).join('')}</div><p class="note">All TMs together, one unit for each TM’s day. The number is how many times someone came late that week.</p>` : '<p class="note">No working days in these dates.</p>'}</section>`;
+}
+// what each TM has left, casual and earned
+function lvLeft(d) {
+  const rows = d.people.filter((p) => p.balance).map((p) => ({ p, c: Number(p.balance.casual) || 0, e: Number(p.balance.earned) || 0 })).sort((a, b) => a.c + a.e - b.c - b.e);
+  if (!rows.length) return '';
+  const max = Math.max(...rows.map((r) => r.c + r.e), 1);
+  return `<section class="card lv-sec"><div class="lv-head"><h3>Leave left today</h3><div class="lv-legend"><span><i class="lv-cas"></i>Casual</span><span><i class="lv-ear"></i>Earned</span></div></div>
+    <ul class="lv-lefts">${rows.map(({ p, c, e }) => `<li title="${esc(`${p.name}: casual ${lvNum(c)}, earned ${lvNum(e)}`)}"><span>${esc(lvFirst(p.name))}</span><div>${c ? `<i class="lv-cas" style="width:${(c / max) * 100}%"></i>` : ''}${e ? `<i class="lv-ear" style="width:${(e / max) * 100}%"></i>` : ''}</div><b class="${c + e < d.rules.balance ? 'mk-bad' : ''}">${lvNum(c + e)}</b></li>`).join('')}</ul></section>`;
+}
+const lvPending = (d) => (d.pending.length ? `<section class="card lv-sec lv-wait on"><div class="lv-head"><h3>${d.pending.length} ${d.pending.length === 1 ? 'request waits' : 'requests wait'} for your approval</h3><a class="btn btn-primary" href="${LV_LINK}" target="_blank" rel="noopener">Approve in Lighthouse</a></div>
+  <ul class="lv-list">${d.pending.map((r) => `<li><div><b>${esc(r.name)}</b><small>${esc(lvType(r))} on ${lvDate(r.date)}</small></div><p>${lvReason(r) || '<span class="note">No reason given</span>'}</p><small class="lv-asked">${r.asked ? `Asked ${esc(lvWhen(r.asked))}` : ''}${lvShort(r) ? '<br><b class="mk-bad">Not informed a day before</b>' : ''}</small></li>`).join('')}</ul></section>` : '');
 const LV_PARTS = ['ontime', 'late', 'leave', 'wfh', 'absent', 'rest'];
 const lvShare = (t) => ({ ontime: t.ontime, late: t.late, leave: t.leave, wfh: t.wfh, absent: t.absent, rest: Math.max(0, t.working - t.ontime - t.late - t.leave - t.wfh - t.absent) });
 const lvLegend = (extra = '') => `<div class="lv-legend">${[['ontime', 'On time'], ['late', 'Late'], ['leave', 'Leave'], ['wfh', 'Work from home'], ['absent', 'Absent'], ['rest', 'Other']].map(([k, t]) => `<span><i class="lv-${k}"></i>${t}</span>`).join('')}${extra}</div>`;
