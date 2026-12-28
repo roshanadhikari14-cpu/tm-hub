@@ -1,5 +1,6 @@
-// Vercel build step: adds ?v=<content hash> to every script and stylesheet in public/index.html, so browsers can keep
-// those files for a year (vercel.json) and still fetch a new copy the moment one changes. The repo copy stays untouched
+// Vercel build step: adds ?v=<content hash> to every script and stylesheet in public/index.html, so browsers can use
+// their saved copy at once (vercel.json) and still fetch a new one the moment a file changes. Not "immutable": a page opened
+// while a deploy goes live can save the old file under the new name, and the check in the background puts that right. The repo copy stays untouched
 // locally; only the deployed copy is stamped.
 const fs = require('fs');
 const path = require('path');
