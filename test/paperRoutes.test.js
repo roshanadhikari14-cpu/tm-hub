@@ -91,8 +91,13 @@ test('upload, analyse and open a report; a TM never sees another TM’s student'
   assert.equal((await pc({ action: 'remail', id, parent: ['One', 'Two', 'Three', 'Four', 'Five'] })).status, 200);
   assert.deepStrictEqual(mails.slice(1), [[id, 'ready', fixed.toString()]]);
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(DATA, 'paper-jobs.json'), 'utf8')).find((j) => j.id === id).report.parent, ['One', 'Two', 'Three', 'Four']); // the old copy is removed
+  // a change of layout alone keeps the notes for the TM and the parent
+  assert.equal((await pc({ action: 'replace-part', id, i: 0, data: fixed.toString('base64') })).status, 200);
+  assert.equal((await pc(swap)).status, 200);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(DATA, 'paper-jobs.json'), 'utf8')).find((j) => j.id === id).report.parent, ['One', 'Two', 'Three', 'Four']);
+  assert.equal(mails.length, 2);
   assert.equal((await call('DELETE', `/api/papers/${id}`, null, tmA)).status, 200);
-  assert.equal(fs.existsSync(path.join(DATA, 'papers', id, 'r1-0')), false);
+  assert.equal(fs.existsSync(path.join(DATA, 'papers', id, 'r2-0')), false);
   assert.deepStrictEqual((await (await call('GET', '/api/papers')).json()).jobs, []);
 });
 
