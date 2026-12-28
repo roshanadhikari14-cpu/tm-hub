@@ -3726,15 +3726,32 @@ const ptmStudent = (m) => lhLink(m.studentId ? `${CRM}/students/view/${m.student
 const ptmView = { tm: '', status: '', preset: '', from: '', to: '', q: '' };
 // Remarks the TM writes after the PTM (saved on the hub, shown to the owner and the TM)
 const rmCan = (m) => !S.status || !S.status.role || S.status.role === 'owner' || (S.status.role === 'tm' && S.status.myTm === m.tm);
+const RM_AUTO = 'Auto (PTM recording)';
+const rmBoth = (r) => {
+  const mine = r && r.by !== RM_AUTO ? r : null;
+  return { mine, auto: (r && (mine ? r.auto : r)) || null };
+};
+const rmWhen = (at) => (at ? new Date(at).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : '');
+// the PTM side panel: both remarks in full, the TM's one can be written or changed there
+function rmOwnHtml(m) {
+  const { mine } = rmBoth(m.remark);
+  const can = rmCan(m) && ptmState(m) !== 'upcoming';
+  return (mine ? `<div class="dnote rm-own">${esc(mine.text)}</div><small class="rm-by">${esc([mine.by, rmWhen(mine.at)].filter(Boolean).join(' · '))}</small>` : '<p class="note rm-none">Not written yet.</p>') + (can ? `<button class="rm-btn" type="button">${mine ? '✎ Edit' : '＋ Add remark'}</button>` : '');
+}
+function rmPanel(m) {
+  if (ptmState(m) === 'upcoming' && !m.remark) return '';
+  const { auto } = rmBoth(m.remark);
+  return `<div class="dsec rm-sec"><h4>Remarks</h4>
+    <small class="rm-h">TM's remark</small><div class="rm-cell rm-panel" data-rm="${esc(m.id)}">${rmOwnHtml(m)}</div>
+    <small class="rm-h">From the meeting recording (automatic)</small>${auto ? `<div class="dnote">${esc(auto.text.replace(/^Auto from the PTM recording( \(STM attended\))?\.\s*/, ''))}</div><small class="rm-by">${esc(rmWhen(auto.at))}</small>` : '<p class="note rm-none">Not made yet.</p>'}</div>`;
+}
 function remarkHtml(m) {
   const r = m.remark;
   const can = rmCan(m) && ptmState(m) !== 'upcoming';
   const one = (x, by, cls) => `<div class="rm-text rm-clip ${cls}" title="Click to show the whole remark">${esc(x.text)}</div><small class="rm-by">${esc(by || '')}${x.at ? ' · ' + esc(new Date(x.at).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) : ''}</small>`;
   // the TM's own remark first, then the automatic one from the recording
-  const AUTO = 'Auto (PTM recording)';
-  const mine = r && r.by !== AUTO ? r : null;
-  const auto = r && (mine ? r.auto : r);
-  const txt = (mine ? one(mine, mine.by, 'rm-own') : '') + (auto ? one(auto, AUTO, 'rm-auto') : '');
+  const { mine, auto } = rmBoth(r);
+  const txt = (mine ? one(mine, mine.by, 'rm-own') : '') + (auto ? one(auto, RM_AUTO, 'rm-auto') : '');
   const btn = can ? `<button class="rm-btn" type="button">${mine ? '✎ Edit' : '＋ Add remark'}</button>` : r ? '' : '<small style="color:var(--ink-3)">—</small>';
   return txt + btn;
 }
@@ -4139,7 +4156,7 @@ async function openPtmPanel(meetingId) {
       ? `<div class="dlist">${j.parents.map((g) => `<div class="it"><div class="when">${esc(g.relation || 'Guardian')}${g.primary ? '<small>Primary contact</small>' : ''}</div><div class="what"><b>${esc(g.name || '—')}</b><br>${telLink(g.phone, m.studentId) || '<small style="color:var(--ink-3)">No number</small>'}${g.email ? `<br><small style="color:var(--ink-3)">${esc(g.email)}</small>` : ''}</div></div>`).join('')}</div>`
       : '<p class="note" style="margin:0">No parent details found in Lighthouse.</p>'
   }</div>`;
-  $('.drawer-body', dr).innerHTML = meeting + fam + profile + tasks + hist;
+  $('.drawer-body', dr).innerHTML = meeting + rmPanel(m) + fam + profile + tasks + hist;
 }
 const rmStore = new Map();
 function rmFind(id) {
@@ -4195,7 +4212,7 @@ document.addEventListener('click', async (e) => {
         const m = rmFind(id);
         if (m) m.remark = out.remark;
         else apiCache.delete('/api/ptm');
-        document.querySelectorAll('.rm-cell').forEach((c) => { if (c.dataset.rm === id) c.innerHTML = remarkHtml({ ...(m || {}), id, remark: out.remark, tm: (m && m.tm) || (S.status && S.status.myTm) || '', status: (m && m.status) || 'completed' }); });
+        document.querySelectorAll('.rm-cell').forEach((c) => { if (c.dataset.rm === id) c.innerHTML = (c.classList.contains('rm-panel') ? rmOwnHtml : remarkHtml)({ ...(m || {}), id, remark: out.remark, tm: (m && m.tm) || (S.status && S.status.myTm) || '', status: (m && m.status) || 'completed' }); });
         toast('Remark saved', 'ok');
       } catch (er) {
         b.disabled = false;

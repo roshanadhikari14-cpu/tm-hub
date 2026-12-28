@@ -545,6 +545,12 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 .rm-clip:hover { color: var(--ink, #1a2433); text-decoration: underline dotted; }
 .rm-clip.rm-open { display: block; -webkit-line-clamp: unset; overflow: visible; }
 .rm-by { color: var(--ink-3); display: block; margin-bottom: 4px; }
+.rm-cell.rm-panel { max-width: none; min-width: 0; font-size: inherit; }
+.rm-sec .dnote { white-space: pre-wrap; overflow-wrap: anywhere; }
+.rm-sec .rm-h { display: block; margin: 0 0 5px; color: var(--ink-3); }
+.rm-sec .rm-panel { margin-bottom: 16px; }
+.rm-sec .rm-by { margin: 4px 0 6px; }
+.rm-sec .rm-none { margin: 0 0 6px; }
 .rm-own + .rm-by + .rm-auto { border-top: 1px dashed var(--line, #cfd8e3); padding-top: 6px; margin-top: 2px; }
 .rm-btn { border: 1px dashed var(--line, #cfd8e3); background: transparent; border-radius: 8px; padding: 4px 9px; font-size: 12px; cursor: pointer; color: var(--ink-2, #44546a); }
 .rm-btn:hover { background: var(--mint, #e8f8ef); }
