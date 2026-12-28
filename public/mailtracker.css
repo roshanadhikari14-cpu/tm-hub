@@ -20,6 +20,8 @@
 .mk-tbl td small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--ink-mute, var(--ink-3)); }
 .mk-tbl td b { overflow-wrap: anywhere; }
 .mk-tbl .mk-time { white-space: nowrap; }
+.mk-pills .pill { white-space: nowrap; }
+.mk-pills .pill + .pill { margin-top: 5px; }
 .mk-tbl .mk-bad { color: var(--red); }
 .mk-tbl .mk-sub td { background: #fafbfd; }
 .pill.mk-none { background: #eef0f6; color: var(--ink-2); }

@@ -12,7 +12,10 @@ const MK_WHO = { tm: 'TM', tutor: 'Tutor', test: 'Test', team: 'Team' };
 
 // px: a Gmail mail that carries the marker of the Chrome extension
 const mkState = (r) => (r.gmail ? (r.reply ? 'replied' : r.first ? 'opened' : r.px ? 'waiting' : 'quiet') : r.untracked ? 'none' : r.reply ? 'opened' : !r.ok || (r.bounce && !r.first) ? 'failed' : r.first ? 'opened' : 'waiting');
-const mkPill = (r) => { const [t, c] = r.reply ? ['Replied', 'clear'] : r.maybe ? ['Maybe opened', 'ok'] : MK_STATES[mkState(r)]; return `<span class="pill ${c}">${t}</span>`; };
+const mkTimes = (n) => (n > 1 ? `Opened ${n} times` : 'Opened once');
+// one mail to several people (CC too): it was opened, but nobody can say by whom, so it never counts for one person
+const mkGroup = (r) => (r.shared ? `<span class="pill ${r.shared.first ? 'clear' : 'watch'}">${r.shared.first ? mkTimes(r.shared.n) : 'Not opened'}</span>` : '');
+const mkPill = (r) => { const [t, c] = r.reply ? ['Replied', 'clear'] : r.maybe ? ['Maybe opened', 'ok'] : mkState(r) === 'opened' && r.first ? [mkTimes(r.n), 'clear'] : MK_STATES[mkState(r)]; return `<span class="pill ${c}">${t}</span>`; };
 // the whole time, to the second
 const mkTime = (iso) => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', second: '2-digit' });
 const mkAgo = (min) => {
@@ -34,7 +37,7 @@ const mkCount = (rows) => {
   n.known = n.opened + n.waiting;
   return n;
 };
-const mkHas = (r, state) => !state || mkState(r) === state || (state === 'quiet' && r.gmail && !r.reply);
+const mkHas = (r, state) => !state || mkState(r) === state || (r.shared && state === (r.shared.first ? 'opened' : 'waiting')) || (state === 'quiet' && r.gmail && !r.reply);
 const mkPct = (n) => (n.known ? Math.round((n.opened / n.known) * 100) : null);
 
 async function mailTracker() {
@@ -298,16 +301,17 @@ function mkPaint() {
   const base = mkBase();
   const n = mkCount(base);
   const pct = mkPct(n);
+  const groups = new Set(base.filter((r) => r.shared && r.shared.first).map((r) => r.m)).size;
   const mid = mkMid(base.filter((r) => r.first).map(mkTook));
   const fig = (key, label, val, sub) => `<button type="button" class="card mk-fig" data-mk-state="${key}" aria-pressed="${mk.state === key}"><span>${label}</span><b>${val}</b><small>${sub}</small></button>`;
   $('#mkFigs').innerHTML =
     fig('', 'Sent', base.length, `${new Set(base.map((r) => r.m)).size} mails, counted per person`) +
     (n.replied + n.quiet ? fig('replied', 'Replied', n.replied, 'to mails from your Gmail') + fig('quiet', 'No reply yet', n.quiet, 'to mails from your Gmail') : '') +
-    (mk.src === 'gmail' && !n.known ? '' : fig('opened', 'Opened', n.opened, pct === null ? 'nothing tracked yet' : `${pct}% of tracked${base.some((r) => r.maybe) ? `, ${base.filter((r) => r.maybe).length} not sure` : ''}${n.hubReplied ? `, ${n.hubReplied} replied` : ''}${n.clicked ? `, ${n.clicked} clicked a link` : ''}`) +
+    (mk.src === 'gmail' && !n.known && !groups ? '' : fig('opened', 'Opened', n.opened, pct === null ? 'nothing tracked yet' : `${pct}% of tracked${base.some((r) => r.maybe) ? `, ${base.filter((r) => r.maybe).length} not sure` : ''}${n.hubReplied ? `, ${n.hubReplied} replied` : ''}${n.clicked ? `, ${n.clicked} clicked a link` : ''}${groups ? `, and ${groups} group ${groups > 1 ? 'mails' : 'mail'}` : ''}`) +
     fig('waiting', 'Not opened', n.waiting, mid === null ? 'waiting for a first look' : `usual time to open: ${mkAgo(mid)}`)) +
     (n.failed ? fig('failed', 'Not delivered', n.failed, 'refused, or came back') : '') +
     (n.none ? fig('none', 'Not tracked', n.none, 'sent before tracking') : '');
-  if (mk.state && !n[mk.state]) mk.state = '';
+  if (mk.state && !base.some((r) => mkHas(r, mk.state))) mk.state = '';
   $$('[data-mk-state]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mkState === mk.state));
   const rows = base.filter((r) => mkHas(r, mk.state));
   $('#mkList').innerHTML = !rows.length ? `<p class="mk-empty">${mkRows().length ? 'No mail matches these filters.' : 'No mails in this period.'}</p>` : mk.by === 'person' ? mkPeople(rows) : mkMails(rows, base);
@@ -323,8 +327,9 @@ function mkMails(rows, base) {
     const n = mkCount(list);
     const names = list.length === 1 ? `${esc(r.name)}<small>${MK_WHO[r.who]}</small>` : `${list.length} people<small>${esc(list.slice(0, 5).map((x) => x.name.split(' ')[0]).join(', '))}${list.length > 5 ? ` and ${list.length - 5} more` : ''}</small>`;
     const pill = r.gmail && list.length > 1 ? `<span class="pill ${n.replied === list.length ? 'clear' : n.replied ? 'ok' : 'watch'}">${n.replied} of ${list.length} replied</span>` : list.length === 1 || !n.known ? mkPill(r) : `<span class="pill ${n.opened === n.known ? 'clear' : n.opened ? 'ok' : 'watch'}">${n.opened} of ${n.known} opened</span>`;
-    const when = list.length === 1 ? mkWhen(r) : `${n.hubReplied ? `<small class="mk-back">${n.hubReplied} replied</small>` : ''}${r.shared ? `<small>${mkShared(r.shared)}</small>` : ''}${n.waiting && n.opened ? `<small>Waiting: ${esc(list.filter((x) => mkState(x) === 'waiting').map((x) => x.name.split(' ')[0]).join(', '))}</small>` : ''}`;
-    return `<tr class="mk-row" data-mk-mail="${esc(m)}"><td class="mk-time">${esc(mkTime(r.at))}</td><td><button type="button" class="mk-name">${esc(r.subject)}</button><small>${esc(r.kind)}</small></td><td>${names}</td><td>${pill}</td><td>${when}</td></tr>`;
+    const total = list.reduce((a, x) => a + (x.first ? x.n || 1 : 0), 0); // looks of everybody together
+    const when = list.length === 1 ? mkWhen(r) : `${n.hubReplied ? `<small class="mk-back">${n.hubReplied} replied</small>` : ''}${r.shared ? `<small>${mkShared(r.shared)}</small>` : ''}${total > 1 ? `<small>Seen ${total} times in all</small>` : ''}${n.waiting && n.opened ? `<small>Waiting: ${esc(list.filter((x) => mkState(x) === 'waiting').map((x) => x.name.split(' ')[0]).join(', '))}</small>` : ''}`;
+    return `<tr class="mk-row" data-mk-mail="${esc(m)}"><td class="mk-time">${esc(mkTime(r.at))}</td><td><button type="button" class="mk-name">${esc(r.subject)}</button><small>${esc(r.kind)}</small></td><td>${names}</td><td class="mk-pills">${r.shared ? mkGroup(r) + (r.reply || list.length > 1 ? pill : '') : pill}</td><td>${when}</td></tr>`;
   }).join('');
   return `<div class="table-wrap"><table class="tbl mk-tbl"><thead><tr><th>Sent</th><th>Mail</th><th>To</th><th>Status</th><th>First opened or replied</th></tr></thead><tbody>${body}</tbody></table></div>${mails.length > mk.shown ? `<div class="mk-next"><button type="button" class="btn btn-ghost" data-mk-next>Show more (${mails.length - mk.shown} left)</button></div>` : ''}`;
 }
@@ -332,7 +337,8 @@ function mkMails(rows, base) {
 const mkShared = (s) => (s.first ? `Opened by at least one of them, first ${esc(mkTime(s.first))}${s.n > 1 ? `, seen ${s.n} times in all` : ''}` : 'Not opened by anyone yet');
 function mkWhen(r) {
   const look = r.first ? `${esc(mkTime(r.first))}<small>opened after ${mkAgo(mkTook(r))}${r.n > 1 ? `, seen ${r.n} times` : ''}</small>` : '';
-  if (r.gmail) return r.reply ? `<small class="mk-back">Replied ${esc(mkTime(r.reply))}</small><small>after ${mkGap(r.at, r.reply)}</small>${look}` : look || `<small>Sent ${mkGap(r.at, new Date())} ago</small>`;
+  if (r.gmail && r.shared && !r.reply) return `<small>${mkShared(r.shared)}</small>`;
+  if (r.gmail) return r.reply ? `<small class="mk-back">Replied ${esc(mkTime(r.reply))}</small><small>after ${mkGap(r.at, r.reply)}</small>${look}${r.shared ? `<small>${mkShared(r.shared)}</small>` : ''}` : look || `<small>Sent ${mkGap(r.at, new Date())} ago</small>`;
   if (r.untracked) return '';
   if (!r.ok) return `<small class="mk-bad">${esc(r.error || '')}</small>`;
   const back = r.reply ? `<small class="mk-back">Replied ${esc(mkTime(r.reply))}</small>` : '';
@@ -456,7 +462,7 @@ function mkPath(x) {
   const stop = (cls, label, time, sub) => `<li class="${cls}"><i aria-hidden="true"></i><b>${label}</b>${time ? `<time datetime="${esc(time)}">${esc(mkTime(time))}</time>` : ''}${sub ? `<small>${sub}</small>` : ''}</li>`;
   if (!x.ok) return `<ol class="mk-path">${stop('bad', 'Could not be sent', x.at, esc(x.error || ''))}</ol>`;
   const looks = Object.entries(x.looks || {}).sort((a, b) => a[0].localeCompare(b[0]));
-  const seen = x.maybe ? ['maybe', 'Maybe opened', x.first, 'loaded together with another mail'] : x.first ? ['open', 'Opened', x.first, `after ${mkAgo(mkTook(x))}${x.n > 1 ? `, seen ${x.n} times` : ''}`] : x.shared ? [x.shared.first ? 'open' : '', x.shared.first ? 'Opened by someone' : 'Not opened yet', x.shared.first, x.shared.first ? 'one mail to several people' : ''] : x.gmail && !x.px ? ['', 'Opened?', '', 'cannot be seen for this mail'] : x.reply ? ['', 'Opened', '', 'pictures were not loaded'] : ['', 'Not opened yet', '', `${mkGap(x.at, new Date())} since sending`];
+  const seen = x.maybe ? ['maybe', 'Maybe opened', x.first, 'loaded together with another mail'] : x.first ? ['open', 'Opened', x.first, `after ${mkAgo(mkTook(x))}${x.n > 1 ? `, seen ${x.n} times` : ''}`] : x.shared ? [x.shared.first ? 'open' : '', x.shared.first ? 'Opened by someone' : 'Not opened yet', x.shared.first, x.shared.first ? `one mail to several people${x.shared.n > 1 ? `, seen ${x.shared.n} times in all` : ''}` : ''] : x.gmail && !x.px ? ['', 'Opened?', '', 'cannot be seen for this mail'] : x.reply ? ['', 'Opened', '', 'pictures were not loaded'] : ['', 'Not opened yet', '', `${mkGap(x.at, new Date())} since sending`];
   const back = x.bounce && !x.reply ? stop('bad', 'Came back undelivered', x.bounce) : x.reply ? stop('done', 'Replied', x.reply, `after ${mkGap(x.at, x.reply)}`) : stop('', 'No reply yet', '');
   const own = !x.gmail && x.first && !x.reply && !(mk.data.safeFrom && x.at > mk.data.safeFrom);
   return `<ol class="mk-path">${stop('sent', 'Sent', x.at)}${stop(...seen)}${back}</ol>
@@ -475,7 +481,7 @@ function mkOneMail(p) {
   const status = many
     ? `<section class="dsec mk-one"><header><div><b>${list.length} people</b><small>${r.shared ? mkShared(r.shared) : 'One mail to all of them'}</small></div><span class="pill ${list.some((y) => y.reply) ? 'clear' : 'watch'}">${list.filter((y) => y.reply).length} of ${list.length} replied</span></header>
         ${list.some((y) => y.reply) ? `<ul class="mk-steps">${list.filter((y) => y.reply).map((y) => `<li><span>${esc(mkTime(y.reply))}</span><b>${esc(y.name)} replied, after ${mkGap(y.at, y.reply)}</b></li>`).join('')}</ul>` : ''}${mkQuiet(list)}</section>`
-    : `<section class="dsec mk-one"><header>${mkFace(x.to, x.name)}<div><b>${esc(x.name)}</b><small>${MK_WHO[x.who]}, ${esc(x.to)}</small></div>${mkPill(x)}</header>${mkPath(x)}</section>`;
+    : `<section class="dsec mk-one"><header>${mkFace(x.to, x.name)}<div><b>${esc(x.name)}</b><small>${MK_WHO[x.who]}, ${esc(x.to)}</small></div>${x.shared && !x.reply ? mkGroup(x) : mkPill(x)}</header>${mkPath(x)}</section>`;
   return [head, pick + status + (x.untracked || !x.ok ? '' : mkTalk(x.thread, x.gmail ? '' : x.id))];
 }
 // everyone who has not answered a mail to many

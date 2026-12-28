@@ -139,6 +139,7 @@ async function gmail(m) {
     return mail;
   }
   if (m.gmail === 'mine') return hub({ mine: m.ids });
+  if (m.gmail === 'skip') return chrome.storage.local.set({ gmail: { at: new Date().toISOString(), skip: m.why } });
   let error = '';
   for (const wait of [0, 4000, 15000]) {
     await sleep(wait);
@@ -154,9 +155,19 @@ async function gmail(m) {
   await chrome.storage.local.set({ gmail: { at: new Date().toISOString(), error } });
 }
 
-chrome.runtime.onInstalled.addListener(() => { chrome.alarms.create('tick', { periodInMinutes: 5 }); tick(); });
-chrome.runtime.onStartup.addListener(() => { chrome.alarms.create('tick', { periodInMinutes: 5 }); tick(); });
-chrome.alarms.onAlarm.addListener((a) => a.name === 'tick' && tick());
+// Chrome puts gmail.js only into pages opened after the extension was loaded or updated. A Gmail tab from before that has no
+// script, or a cut-off one, and its mails went out unmarked. So every open Gmail tab is asked, and gets it when silent.
+async function gmailTabs() {
+  for (const t of await chrome.tabs.query({ url: 'https://mail.google.com/*' }).catch(() => [])) {
+    if (t.discarded || t.status !== 'complete') continue;
+    const alive = await chrome.tabs.sendMessage(t.id, 'gmail?').catch(() => false);
+    if (!alive) await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['gmail.js'] }).catch(() => {});
+  }
+}
+const begin = () => { chrome.alarms.create('tick', { periodInMinutes: 5 }); gmailTabs(); tick(); };
+chrome.runtime.onInstalled.addListener(begin);
+chrome.runtime.onStartup.addListener(begin);
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'tick') { gmailTabs(); tick(); } });
 chrome.runtime.onMessage.addListener((m, _s, reply) => {
   if (m === 'run') runAll('run now').then(reply);
   else if (m && m.gmail) gmail(m).then(reply, () => reply(null));

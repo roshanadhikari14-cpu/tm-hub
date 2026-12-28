@@ -9,7 +9,10 @@
   const known = new WeakSet(); // pictures already told to the hub, or put in by this script
   const tell = (m) => { try { return chrome.runtime.sendMessage(m); } catch { return Promise.resolve(); } }; // after an update the old script is cut off until Gmail is reloaded
   let owner = ''; // the mailbox the hub is connected to; nothing is marked in any other
-  Promise.resolve(tell({ gmail: 'who' })).then((a) => { owner = String(a || '').toLowerCase(); }).catch(() => {});
+  // asked again until the hub answers: one failed question at the start left every mail of that tab unmarked
+  const ask = () => Promise.resolve(tell({ gmail: 'who' })).then((a) => { owner = String(a || '').toLowerCase(); }, () => {}).then(() => { if (!owner) setTimeout(ask, 20000); });
+  ask();
+  try { chrome.runtime.onMessage.addListener((m, _s, reply) => { if (m === 'gmail?') reply(true); }); } catch {}
 
   const account = () => {
     for (const a of document.querySelectorAll('a[aria-label*="@"]')) {
@@ -30,16 +33,22 @@
     const fields = [...box.querySelectorAll('input[peoplekit-id]')];
     if (fields.some((f) => f.value.trim())) return null; // an address still being typed
     const said = fields.reduce((n, f) => n + Number((/\d+/.exec(f.getAttribute('aria-description') || '') || [0])[0]), 0);
-    if (!chips.length || chips.length !== said) return null;
-    return [...new Set(chips.map((c) => c.getAttribute('data-hovercard-id').trim().toLowerCase()))];
+    const line = [...box.querySelectorAll('span[email]')].filter((c) => !body.contains(c)); // the one-line list of a reply that is not opened up
+    const all = chips.length && chips.length === said ? chips.map((c) => c.getAttribute('data-hovercard-id')) : line.length && line.length === said ? line.map((c) => c.getAttribute('email')) : null;
+    return all && [...new Set(all.map((a) => a.trim().toLowerCase()))];
   }
   function mark(box, now = new Date()) {
     const body = box.querySelector('div[contenteditable=true][g_editable=true]');
     body.querySelectorAll(MARK).forEach((i) => i.remove()); // from an undone sending, or a mail being forwarded
     const from = account();
-    if (!owner || from !== owner) return null;
+    // the hub itself refuses a mark from any mailbox but its own, so an owner not known yet does not stop his mail
+    if (owner ? from !== owner : !from.endsWith('@uprio.com')) return null;
     const to = peopleOf(box, body);
-    if (!to || to.some((a) => !OURS.test(a)) || to.every((a) => a === from)) return null;
+    if (to && to.every((a) => a === from)) return null;
+    if (!to || to.some((a) => !OURS.test(a))) {
+      tell({ gmail: 'skip', why: to ? 'it also goes to an address outside UPRIO.' : 'the addresses could not be read.' });
+      return null;
+    }
     const day = new Date(now.getTime() + 5.5 * 3600000).toISOString().slice(0, 10).replace(/-/g, '');
     const id = day + [...crypto.getRandomValues(new Uint8Array(10))].map((b) => b.toString(16).padStart(2, '0')).join('');
     const img = document.createElement('img');
