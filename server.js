@@ -1595,15 +1595,15 @@ async function ptmNotesAction(b, res) {
       if (!remark || !text) return res.status(400).json({ error: 'The report is empty.' });
       const tm = tmOfHost(m.host);
       const cur = Remarks.load()[m.id];
-      const auto = !cur || cur.by === 'Auto (PTM recording)';
-      if (auto) Remarks.set(m.id, remark, 'Auto (PTM recording)', { student: m.student, tm: tm.name });
+      const mine = Remarks.own(cur);
+      Remarks.setAuto(m.id, remark, { student: m.student, tm: tm.name });
       PtmNotes.update(m.id, (n) => Object.assign(n, { resent: [...(n.resent || []), { fix, at: new Date().toISOString(), mail: { sent: false, error: 'sending' } }] }));
       await persist.push(); // recorded before sending, so a repeated call can never send it twice
       let mail;
       try {
         const check = (Array.isArray(b.check) ? b.check : []).map((c) => String(c).slice(0, 200)).slice(0, 3);
         const stm = String(ownerEmail() || senderAddr() || '').trim().toLowerCase();
-        const msg = PtmNotes.mail({ tm, student: m.student, studentId: m.studentId, date: m.date, subject: String(b.subject || '').slice(0, 200), text, check, sender: sender(), corrected: true });
+        const msg = PtmNotes.mail({ tm, student: m.student, studentId: m.studentId, date: m.date, subject: String(b.subject || '').slice(0, 200), text, check, sender: sender(), corrected: true, remark: mine });
         if (!msg.to) throw new Error('The TM has no mail address in the team list.');
         if (stm && stm !== msg.to) msg.to = [msg.to, stm]; // the owner is in To as well (owner's ask, 18 Dec)
         await sendCc(msg);
@@ -1612,7 +1612,7 @@ async function ptmNotesAction(b, res) {
         mail = { sent: false, error: String(e.message || e).slice(0, 200) };
       }
       PtmNotes.update(m.id, (n) => Object.assign(n, { resent: (n.resent || []).map((x) => (x.fix === fix ? { ...x, mail } : x)) }));
-      return res.json({ ok: true, mail, remarkReplaced: auto });
+      return res.json({ ok: true, mail, remarkReplaced: !mine });
     }
     if (b.action === 'done') {
       if (note && note.status === 'done') return res.json({ ok: true, mail: note.mail || null }); // sent again after a lost reply
@@ -1621,15 +1621,15 @@ async function ptmNotesAction(b, res) {
       const subject = String(b.subject || '').trim().slice(0, 200) || `PTM Discussion & Action Plan: ${m.student}, ${m.date}`;
       if (!remark || !text) return res.status(400).json({ error: 'The report is empty.' });
       const tm = tmOfHost(m.host);
-      // a remark the TM wrote by hand is kept; the automatic one only fills an empty slot
-      const had = Remarks.load()[m.id];
-      if (!had) Remarks.set(m.id, remark, 'Auto (PTM recording)', { student: m.student, tm: tm.name });
+      // a remark the TM wrote by hand is kept, with the automatic one beside it
+      const had = Remarks.own(Remarks.load()[m.id]);
+      Remarks.setAuto(m.id, remark, { student: m.student, tm: tm.name });
       PtmNotes.update(m.id, (n) => Object.assign(n, { status: 'done', at: new Date().toISOString(), student: m.student, tm: tm.name }));
       await persist.push(); // saved as done before sending, so a repeated call can never send it twice
       let mail;
       try {
         const check = (Array.isArray(b.check) ? b.check : []).map((c) => String(c).slice(0, 200)).slice(0, 3);
-        const msg = PtmNotes.mail({ tm, student: m.student, studentId: m.studentId, date: m.date, subject, text, check, sender: sender() });
+        const msg = PtmNotes.mail({ tm, student: m.student, studentId: m.studentId, date: m.date, subject, text, check, sender: sender(), remark: had });
         if (!msg.to) throw new Error('The TM has no mail address in the team list.');
         // the owner (STM) is in To with the TM
         const stm = String(ownerEmail() || senderAddr() || '').trim().toLowerCase();

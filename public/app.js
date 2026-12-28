@@ -3729,8 +3729,13 @@ const rmCan = (m) => !S.status || !S.status.role || S.status.role === 'owner' ||
 function remarkHtml(m) {
   const r = m.remark;
   const can = rmCan(m) && ptmState(m) !== 'upcoming';
-  const txt = r ? `<div class="rm-text rm-clip" title="Click to show the whole remark">${esc(r.text)}</div><small class="rm-by">${esc(r.by || '')}${r.at ? ' · ' + esc(new Date(r.at).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) : ''}</small>` : '';
-  const btn = can ? `<button class="rm-btn" type="button">${r ? '✎ Edit' : '＋ Add remark'}</button>` : r ? '' : '<small style="color:var(--ink-3)">—</small>';
+  const one = (x, by, cls) => `<div class="rm-text rm-clip ${cls}" title="Click to show the whole remark">${esc(x.text)}</div><small class="rm-by">${esc(by || '')}${x.at ? ' · ' + esc(new Date(x.at).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) : ''}</small>`;
+  // the TM's own remark first, then the automatic one from the recording
+  const AUTO = 'Auto (PTM recording)';
+  const mine = r && r.by !== AUTO ? r : null;
+  const auto = r && (mine ? r.auto : r);
+  const txt = (mine ? one(mine, mine.by, 'rm-own') : '') + (auto ? one(auto, AUTO, 'rm-auto') : '');
+  const btn = can ? `<button class="rm-btn" type="button">${mine ? '✎ Edit' : '＋ Add remark'}</button>` : r ? '' : '<small style="color:var(--ink-3)">—</small>';
   return txt + btn;
 }
 // The student's saved PTM reports, newest first: open one instead of making it again
@@ -4152,7 +4157,7 @@ document.addEventListener('click', async (e) => {
       return;
     }
     if (e.target.closest('.rm-btn')) {
-      const cur = (cell.querySelector('.rm-text') || {}).textContent || '';
+      const cur = (cell.querySelector('.rm-own') || {}).textContent || '';
       rmStore.set(id, cell.innerHTML);
       cell.innerHTML = `<textarea class="rm-area" rows="3" maxlength="2000" placeholder="How did the PTM go? Parent's concerns, what was agreed, follow-ups…">${esc(cur)}</textarea><div class="rm-act"><button class="btn btn-ghost rm-ai" type="button" title="Gemini turns your rough notes, Hindi or English, into clean English. You check it and then save.">Clean up English</button><button class="btn btn-primary rm-save" type="button">Save</button><button class="btn btn-ghost rm-cancel" type="button">Cancel</button></div>`;
       cell.querySelector('textarea').focus();

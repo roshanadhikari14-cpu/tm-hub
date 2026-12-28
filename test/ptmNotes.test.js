@@ -18,6 +18,13 @@ test('mail goes to the TM and escapes the report', () => {
   assert.ok(m.html.includes('&lt;b&gt;x&lt;/b&gt;') && m.html.includes('marks'));
 });
 
+test('the mail carries the remark the TM wrote beside the automatic report', () => {
+  const base = { tm: { name: 'Renuka Naik', email: 'r@x.com' }, student: 'A B', date: '2026-12-12', subject: 's', text: 'REPORT', sender: { name: 'Roshan' } };
+  const h = N.mail({ ...base, remark: { text: 'Parent is <happy>', by: 'Renuka Naik' } }).html;
+  assert.ok(h.includes('Remark written by Renuka Naik') && h.includes('Parent is &lt;happy&gt;') && h.indexOf('happy') < h.indexOf('REPORT'));
+  assert.ok(N.mail(base).html.includes('Not written yet.'));
+});
+
 test('compose builds the report, remark and keeps at most 3 actions', () => {
   const r = W.compose({ student: 'Arnav Chauhan', date: '2026-12-11', slot: '19:35', tm: 'Renuka Naik', with: [] }, { points: ['p1', 'p2'], actions: [1, 2, 3, 4].map((i) => ({ action: 'a' + i, due: '15 Dec' })), check: [] });
   assert.ok(r.text.includes("Arnav's PTM held on 11 Dec (7:35 PM)"));
