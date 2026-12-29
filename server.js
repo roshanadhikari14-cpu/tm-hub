@@ -1218,6 +1218,11 @@ const studentAllowed = (req, studentId) => {
   const m = team().find((x) => x.name === req.myTm);
   return Boolean(m && ((A.students && A.students[M.lhName(m)]) || []).some((s) => Number(s.id) === Number(studentId)));
 };
+// the skill counts of a report, for the bar in the list of saved reports
+const reportStats = (plan) => {
+  const t = (plan && plan.skillsReport && plan.totals) || null;
+  return t ? { chapters: Number(t.chapters) || 0, taught: Number(t.taught) || 0, learnt: Number(t.learnt) || 0, gaps: Number(t.gaps) || 0, untested: Number(t.untested) || 0 } : undefined;
+};
 app.post('/api/ptm-report/publish', async (req, res) => {
   try {
     const b = req.body || {};
@@ -1231,7 +1236,7 @@ app.post('/api/ptm-report/publish', async (req, res) => {
       const idx = repIndex();
       const id = `${sid}-${Date.now()}`;
       fs.writeFileSync(path.join(REPORTS_DIR(), id + '.pdf'), Buffer.from(out.pdf, 'base64'));
-      const list = [{ id, name: out.name, month: b.month, window: (b.ctx && b.ctx.window) || '30', at: new Date().toISOString(), by: req.user || 'this PC', bytes: out.bytes }, ...(idx[sid] || [])];
+      const list = [{ id, name: out.name, month: b.month, window: (b.ctx && b.ctx.window) || '30', at: new Date().toISOString(), by: req.user || 'this PC', bytes: out.bytes, stats: reportStats(b.plan) }, ...(idx[sid] || [])];
       for (const old of list.slice(5)) await persist.forget('reports/' + old.id + '.pdf').catch(() => {});
       idx[sid] = list.slice(0, 5);
       writeJson(path.join(REPORTS_DIR(), 'index.json'), idx);
@@ -2360,7 +2365,7 @@ app.get('/api/students-all', async (req, res) => {
         lastContact: s.lastContact, lastCall: callOf(s), attPct: a.regHeld ? Math.round((100 * a.regAttended) / a.regHeld) : null, streak: a.streak || 0,
         tm: m.name,
         ptms: (byStudent.get(Number(s.id)) || []).sort((x, y) => String(y.date).localeCompare(String(x.date))),
-        reports: (idx[String(s.id)] || []).map((r) => ({ id: r.id, month: r.month, at: r.at, window: r.window })),
+        reports: (idx[String(s.id)] || []).map((r) => ({ id: r.id, month: r.month, at: r.at, window: r.window, stats: r.stats })),
       });
     }
   }

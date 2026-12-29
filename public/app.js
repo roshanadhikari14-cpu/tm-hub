@@ -4445,7 +4445,7 @@ function reportCard() {
   return `<div class="card rise report-card"><h3>📄 Create PTM report</h3>
     <div class="rc-r"><input id="rpId" role="combobox" aria-expanded="false" data-list="rpList" autocomplete="off" placeholder="Student name or ID, e.g. 33682"><datalist id="rpList"></datalist><select id="rpMonth">${m.list.map((x) => `<option ${x === m.pick ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select><select id="rpWin" title="How far back to read">${RP_WINS.map(([v, l]) => `<option value="${v}" ${v === rpWin ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <button class="btn btn-primary" id="rpGo">Create report</button></div>
-    <div class="sub rc-note">A PDF plan of up to 4 pages for the one-to-one PTM, from the student’s Lighthouse reports. Takes 1 to 3 minutes.</div><div class="rp-list" id="rpSaved" hidden></div></div>`;
+    <div class="sub rc-note">Chapters taught, skills learnt and left, mistakes and next steps, from the student’s Lighthouse reports. Takes about 10 to 30 seconds.</div><div class="rp-list" id="rpSaved" hidden></div></div>`;
 }
 // the period stays as chosen: the page redraws after each report and used to fall back to 30 days without a word
 const RP_WINS = [['30', 'Last 30 days'], ['60', 'Last 60 days'], ['all', 'Since joining, month by month']];
@@ -4455,6 +4455,21 @@ document.addEventListener('change', (e) => {
 });
 // Saved reports under the box. Empty box: the latest ones. Typing a name or ID: that student's.
 let rpRows = [];
+const rpSpan = (x) => (x.window === 'all' ? 'Since joining' : `Last ${x.window || 30} days`);
+// one line a student: how much is learnt, the newest report, and the older ones folded away
+function rpRow(r, open) {
+  const [x, ...old] = [...r.reports].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const s = x.stats;
+  const w = (n) => ((100 * n) / s.taught).toFixed(1) + '%';
+  const bar = s && s.taught
+    ? `<b>${s.learnt} of ${s.taught}</b><span class="rp-skill" role="img" aria-label="${s.learnt} learnt, ${s.gaps} need work, ${s.untested} not tested"><i class="g" style="width:${w(s.learnt)}"></i><i class="a" style="width:${w(s.gaps)}"></i></span><small>${[s.gaps ? `${s.gaps} need work` : '', s.untested ? `${s.untested} not tested` : ''].filter(Boolean).join(' · ') || 'Nothing left'}</small>`
+    : '<small>Old format. Create it again to see the skills.</small>';
+  const link = (v) => `href="/api/reports/file/${esc(v.id)}" target="_blank" rel="noopener"`;
+  return `<div class="rp-row"><div class="rp-who"><b data-rn="${esc(r.id)}">${esc(r.name)}</b><small>${[r.grade ? 'Grade ' + r.grade : '', r.school].filter(Boolean).map(esc).join(' · ')}</small></div>
+    <div class="rp-prog">${bar}</div>
+    <div class="rp-new"><a class="btn btn-ghost" ${link(x)} title="${esc(r.name)} · ${esc(x.month || '')}">Open</a><small>${esc(repWhen(x.at))}<br>${rpSpan(x)}</small></div>
+    <div class="rp-old">${old.length ? `<details data-id="${esc(r.id)}"${open.has(String(r.id)) ? ' open' : ''}><summary>${old.length} older</summary>${old.map((v) => `<a ${link(v)}>${esc(repWhen(v.at))}<small>${rpSpan(v)}</small></a>`).join('')}</details>` : '<small>None</small>'}</div></div>`;
+}
 let rpAll = false;
 function rpPaint() {
   const box = $('#rpSaved');
@@ -4468,8 +4483,11 @@ function rpPaint() {
   box.hidden = !hits.length && !raw;
   if (box.hidden) return;
   const shown = rpAll ? hits : hits.slice(0, 5);
-  box.innerHTML = `<div class="rp-list-head">Saved reports · open one, no need to make it again</div>${
-    shown.map((r) => `<div class="rp-item"><span class="rp-name"><b data-rn="${esc(r.id)}">${esc(r.name)}</b> <small>${esc(r.school || '')}</small></span><span class="rp-saved">${repChips(r.name, r.reports)}</span></div>`).join('') || '<div class="rp-item"><small>No saved report for this student yet.</small></div>'
+  // the page redraws while someone reads the older versions of a report: those stay open
+  const open = new Set([...box.querySelectorAll('details[open]')].map((d) => d.dataset.id));
+  const total = hits.reduce((n, r) => n + r.reports.length, 0);
+  box.innerHTML = `<div class="rp-list-head"><b>Saved reports</b><span>${hits.length} student${hits.length === 1 ? '' : 's'} · ${total} report${total === 1 ? '' : 's'}</span></div>${
+    shown.length ? `<div class="rp-table"><div class="rp-row rp-cols"><span>Student</span><span>Skills learnt</span><span>Latest report</span><span>Older</span></div>${shown.map((r) => rpRow(r, open)).join('')}</div>` : '<div class="rp-none">No saved report for this student yet.</div>'
   }${hits.length > shown.length ? `<button type="button" class="rm-btn" id="rpMore">Show all ${hits.length}</button>` : ''}`;
 }
 async function rpSaved() {
