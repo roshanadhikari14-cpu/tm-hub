@@ -2514,9 +2514,8 @@ function studentRows(students) {
   let list = students.filter((s) => {
     const hay = `${s.name} ${s.id} ${s.school} ${s.batch} ${s.grade}`.toLowerCase();
     if (f.q && !hay.includes(f.q.toLowerCase())) return false;
-    const d = daysAgo(s.lastContact);
     if (f.filter === 'low') return typeof s.greenPct === 'number' && s.greenPct < 60;
-    if (f.filter === 'nc15') return d === null || d > 15;
+    if (f.filter === 'nc15') return s.nc15;
     if (f.filter === 'lapsed') return s.lapsed;
     if (f.filter === 'one') return s.oneOnOne;
     if (f.filter === 'absent') return s.att && s.att.streak >= 3;
@@ -2531,7 +2530,7 @@ function studentRows(students) {
     html: list
       .map((s, i) => {
         const d = daysAgo(s.lastContact);
-        const nc = d === null || d > 15;
+        const nc = s.nc15;
         const a = s.att;
         const shortDay = (x) => new Date(x).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
         const attCell = !a
@@ -2553,7 +2552,7 @@ function studentRows(students) {
           <td style="white-space:nowrap">${attCell}</td><td style="white-space:nowrap">${absCell}</td>
           <td style="white-space:nowrap">${bar(s.greenPct)}</td><td style="white-space:nowrap">${bar(s.improvementPct)}</td>
           <td class="num">${s.liftLoad ?? '—'}</td>
-          <td>${d === null ? '<span class="tag red">Never</span>' : nc ? `<span class="tag red">${d}d ago</span>` : `${d}d ago`}</td>
+          <td style="white-space:nowrap">${d === null ? 'None found' : d <= 0 ? 'Today' : `${d}d ago`}${nc ? '<br><span class="tag red">NC-15</span>' : ''}</td>
           <td>${renewalCell(s)}</td></tr>`;
       })
       .join(''),
@@ -2623,7 +2622,7 @@ async function tm([name, focus]) {
           <div class="go" data-sf="all|name" title="Show all students"><b><span data-count="${P.students}">0</span></b><span>active students</span></div>
           <div class="go" data-sf="low|green" title="Show students by green %, lowest first"><b>${P.avgGreen ?? '—'}${P.avgGreen !== null ? '%' : ''}</b><span>avg green (mastery)</span></div>
           <div class="go" data-sf="all|imp" title="Show students by improvement, lowest first"><b>${P.avgImprovement ?? '—'}${P.avgImprovement !== null ? '%' : ''}</b><span>avg improvement</span></div>
-          <div class="go" data-sf="nc15|contact" style="${P.noContact15 ? 'background:var(--red-bg)' : ''}" title="Show students not contacted in 15+ days"><b><span data-count="${P.noContact15}">0</span></b><span>not contacted in 15+ days</span></div>
+          <div class="go" data-sf="nc15|contact" style="${P.noContact15 ? 'background:var(--red-bg)' : ''}" title="The same list as TM Performance in Lighthouse. A short call does not take a student off it. Click to see the students"><b><span data-count="${P.noContact15}">0</span></b><span>NC-15 students</span></div>
           <div class="go" data-sf="absent|name" style="grid-column:1/-1;${absent3 ? 'background:var(--red-bg)' : ''}" title="Show students absent 3+ class days"><b><span data-count="${absent3}">0</span></b><span>students absent for 3+ class days in a row</span></div>
         </div>${sparkline(j.history)}</div>
     </div>
@@ -2633,7 +2632,7 @@ async function tm([name, focus]) {
     <div id="ptab-students" hidden>
       <div class="card">
         <div class="toolbar"><div class="search"><input id="stuQ" placeholder="Search ${j.students.length} students by name, student ID, school or batch"></div>
-          <select class="sel" id="stuF"><option value="all">All students</option><option value="low">Green below 60%</option><option value="nc15">Not contacted 15+ days</option><option value="absent">Absent 3+ class days</option><option value="lowatt">Regular attendance below 70%</option><option value="one">1:1 students</option><option value="lapsed">Subscription lapsed</option></select>
+          <select class="sel" id="stuF"><option value="all">All students</option><option value="low">Green below 60%</option><option value="nc15">NC-15 (TM Performance)</option><option value="absent">Absent 3+ class days</option><option value="lowatt">Regular attendance below 70%</option><option value="one">1:1 students</option><option value="lapsed">Subscription lapsed</option></select>
           <span class="note" id="stuN"></span>
           ${rnIsOwner() ? `<a class="btn btn-ghost" href="/api/students.csv?tm=${encodeURIComponent(r.name)}" download>⬇ Download CSV</a>` : ''}</div>
         <div class="table-wrap" style="max-height:70vh;overflow:auto"><table class="tbl"><thead><tr><th class="num">#</th><th class="sort asc" data-s="name">Student</th>${isOwnerUI() ? '<th>Parent / phone</th>' : ''}<th>Student passcode</th><th class="sort num" data-s="grade">Class</th><th>School / batch</th><th class="sort" data-s="att">Regular attendance<br><small style="font-weight:500">${esc(monthLabel)}</small></th><th class="sort" data-s="streak">Absent for</th><th class="sort" data-s="green">Green %</th><th class="sort" data-s="imp">Improvement</th><th class="sort num" data-s="lift">IC2 load</th><th class="sort" data-s="contact">Last contact</th><th class="sort" data-s="renewal">Next renewal</th></tr></thead><tbody id="stuBody"></tbody></table></div>

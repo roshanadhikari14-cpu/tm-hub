@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { noAnswer } = require('../lib/noAnswer');
-const { buildMap } = require('../lib/lastCalls');
+const { buildMap, trueContact } = require('../lib/lastCalls');
 
 // made-up people only
 const no = (summary, seconds = 28) => noAnswer({ summary, seconds });
@@ -26,4 +26,13 @@ test('the last answered call is shown, and null when there was only voicemail', 
   assert.equal(map[1].at, '2026-12-01T10:00:00Z');
   assert.strictEqual(map[2], null);
   assert.strictEqual(map[3], undefined);
+});
+test('the last contact of Lighthouse is put right only when nobody answered it', () => {
+  const call = { at: '2026-12-01T10:00:00Z' };
+  const vm = ['2026-12-05T10:00:00.000Z'];
+  assert.deepStrictEqual(trueContact({ lastContact: '2026-12-05T10:00:00Z', contacts30: 3 }, call, vm), { lastContact: call.at, contacts30: 2 });
+  assert.equal(trueContact({ lastContact: '2026-12-05T10:00:00Z' }, null, vm).lastContact, null);
+  assert.equal(trueContact({ lastContact: '2026-12-06T10:00:00Z' }, call, vm).lastContact, '2026-12-06T10:00:00Z'); // a PTM after it
+  assert.equal(trueContact({ lastContact: '2026-11-20T10:00:00Z' }, call).lastContact, call.at); // a call since the last refresh
+  assert.equal(trueContact({ lastContact: null }, undefined).lastContact, null);
 });

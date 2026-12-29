@@ -1144,7 +1144,7 @@ app.get('/api/ptm/student/:id', async (req, res) => {
   } catch (e) {
     error = error || e.message;
   }
-  res.json({ id, tm: tmName, student, tasks, ptms, parents, error, crm: link });
+  res.json({ id, tm: tmName, student: student && LastCalls.withContact(student), tasks, ptms, parents, error, crm: link });
 });
 
 // A student's passcode, only when asked for that one student (the All students page has a Show button).
@@ -2409,13 +2409,14 @@ app.get('/api/tm/:name', (req, res) => {
   if (!row) return res.status(404).json({ error: 'Unknown TM' });
   const A = loadLatest();
   const hist = M.loadHistory();
+  const nc15 = new Set(row.tasks.nc15.items.map((x) => x.id)); // TM Performance's list
   // Days saved before a name correction are under the old spelling.
   const old = (team().find((m) => m.name === row.name) || {}).oldName;
   const history = Object.keys(hist)
     .sort()
     .map((d) => ({ date: d, ...(hist[d][row.name] || hist[d][old] || {}) }))
     .filter((h) => h.score !== undefined);
-  res.json({ tasks: M.TASKS, row, slot: b.slot, monthStart: A.monthStart || null, dataDate: A.date, students: (A.students && A.students[row.lighthouseName]) || [], history, team: b.rows.map((r) => ({ name: req.role === 'owner' || r.name === req.myTm ? r.name : 'Team member', score: r.perf.score })) });
+  res.json({ tasks: M.TASKS, row, slot: b.slot, monthStart: A.monthStart || null, dataDate: A.date, students: ((A.students && A.students[row.lighthouseName]) || []).map((s) => ({ ...LastCalls.withContact(s), nc15: nc15.has(String(s.id)) })), history, team: b.rows.map((r) => ({ name: req.role === 'owner' || r.name === req.myTm ? r.name : 'Team member', score: r.perf.score })) });
 });
 
 // Voice pack: short clips of the owner's own voice (names, numbers, phrases) that the hover read-out stitches together.
@@ -2516,9 +2517,10 @@ app.get('/api/students.csv', async (req, res) => {
   for (const m of team()) {
     if (req.query.tm && req.query.tm !== m.name) continue;
     for (const s of (A.students && A.students[M.lhName(m)]) || []) {
+      const k = LastCalls.withContact(s);
       const a = s.att || {};
       lines.push(
-        [m.name, s.id, s.name, Renew.label(marks[String(s.id)]), ...par(s, 0), ...(showParents ? par(s, 1) : []), s.grade, s.school, s.batch, s.oneOnOne ? 'Yes' : 'No', s.lapsed ? 'Yes' : 'No', day(s.joinedAt), a.regHeld ?? '', a.regAttended ?? '', a.regHeld ? pct(a.regAttended, a.regHeld) : '', a.allHeld ?? '', a.allAttended ?? '', a.streak ?? '', day(a.lastAttended), a.onHoliday ? 'Yes' : 'No', s.greenPct ?? '', s.improvementPct ?? '', s.liftLoad ?? '', day(s.lastContact), ...longCall(s.id), s.contacts30 ?? '', day(s.renewal)]
+        [m.name, s.id, s.name, Renew.label(marks[String(s.id)]), ...par(s, 0), ...(showParents ? par(s, 1) : []), s.grade, s.school, s.batch, s.oneOnOne ? 'Yes' : 'No', s.lapsed ? 'Yes' : 'No', day(s.joinedAt), a.regHeld ?? '', a.regAttended ?? '', a.regHeld ? pct(a.regAttended, a.regHeld) : '', a.allHeld ?? '', a.allAttended ?? '', a.streak ?? '', day(a.lastAttended), a.onHoliday ? 'Yes' : 'No', s.greenPct ?? '', s.improvementPct ?? '', s.liftLoad ?? '', day(k.lastContact), ...longCall(s.id), k.contacts30 ?? '', day(s.renewal)]
           .map(q)
           .join(',')
       );
