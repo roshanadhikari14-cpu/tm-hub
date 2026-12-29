@@ -4585,12 +4585,23 @@ async function createPtmReport(studentId, month, win) {
     });
     step(1, 'done', `${candidates.length} answer photos with mistakes`);
     step(2, 'run');
-    creepTo(84, 10);
+    creepTo(84, 40);
     // the AI looks at the photos; past 3 MB in all the rest go without one (the site takes 4.5 MB at a time)
     let room = 3e6;
     const send = candidates.map((c) => ((room -= c.photo.length + (c.figure || '').length) >= 0 ? c : { ...c, photo: '', figure: '' }));
-    const w = await post('/api/ptm-report/write', { ctx, monthlyText, candidates: send, month, chapters });
-    step(2, 'done', `${w.plan.mistakes.length} mistakes picked${w.usage && w.usage.auto ? ' · free AI is used up for now, so written straight from the Lighthouse reports' : ''}`);
+    // Google's free AI is overloaded at times: after 20 seconds the person may go on without it
+    let skip;
+    const now = new Promise((go) => (skip = go));
+    const wait = setTimeout(() => {
+      q('#rpOut').innerHTML = `<div class="note" style="margin-top:12px">Google’s free AI is slow right now. The report waits for it for about 2 minutes at most, then it is written straight from the Lighthouse reports.</div><div class="actions" style="margin-top:8px"><button type="button" class="btn btn-ghost" id="rpSkip">Don’t wait, make it now</button></div>`;
+      q('#rpSkip').onclick = () => {
+        q('#rpOut').innerHTML = '';
+        skip(post('/api/ptm-report/write', { ctx, monthlyText, candidates: send, month, chapters, direct: true }));
+      };
+    }, 20000);
+    const w = await Promise.race([post('/api/ptm-report/write', { ctx, monthlyText, candidates: send, month, chapters }), now]).finally(() => clearTimeout(wait));
+    q('#rpOut').innerHTML = '';
+    step(2, 'done', `${w.plan.mistakes.length} mistakes picked${w.usage && w.usage.auto ? (w.usage.asked ? ' · ' : ' · the free AI did not answer, so ') + 'written straight from the Lighthouse reports' : ''}`);
     setPct(85);
     step(3, 'run');
     creepTo(99, 15);

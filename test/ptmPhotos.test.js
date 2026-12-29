@@ -38,3 +38,23 @@ test('the overall limit ends the wait when every model hangs', async () => {
   await assert.rejects(GM.askJson({ system: '', parts: ['x'], models: ['a', 'b'], rounds: 3, wait: 1, hedge: 20, total: 120, timeout: 60000, apiKey: 'k', fetchImpl }), /No free Gemini model/);
   assert.ok(Date.now() - at < 2000);
 });
+test('a busy model is asked again while a slow one thinks, one with no free limit left is not', async () => {
+  const good = { ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"a":1}' }] } }] }) };
+  const no = (status) => ({ ok: false, status, json: async () => ({ error: { message: 'no' } }) });
+  const asked = [];
+  const fetchImpl = async (u, { signal }) => {
+    const m = /models\/(\w+)/.exec(u)[1];
+    asked.push(m);
+    if (m === 'slow') return new Promise((_, stop) => signal.addEventListener('abort', () => stop(signal.reason)));
+    if (m === 'used') return no(429);
+    return asked.filter((x) => x === 'busy').length > 1 ? good : no(503);
+  };
+  const out = await GM.askJson({ system: '', parts: ['x'], models: ['used', 'busy', 'slow'], hedge: 10, again: 30, timeout: 3000, apiKey: 'k', fetchImpl });
+  assert.equal(out.model, 'busy');
+  assert.deepStrictEqual(asked, ['used', 'busy', 'slow', 'busy']);
+});
+test('no model has a free limit left: it says so at once', async () => {
+  const at = Date.now();
+  await assert.rejects(GM.askJson({ system: '', parts: ['x'], models: ['a', 'b'], rounds: 3, wait: 5000, apiKey: 'k', fetchImpl: async () => ({ ok: false, status: 429, json: async () => ({}) }) }), /429/);
+  assert.ok(Date.now() - at < 1000);
+});
