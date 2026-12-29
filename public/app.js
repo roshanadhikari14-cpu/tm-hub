@@ -760,7 +760,7 @@ async function renewals() {
   }
   // the list is drawn at once; live call details join in a moment later
   api('/api/last-calls').then((c) => {
-    for (const r of rows) if (c.map[r.id]) r.lastCall = { ...c.map[r.id], src: 'call' };
+    for (const r of rows) if (r.id in c.map) r.lastCall = c.map[r.id] && { ...c.map[r.id], src: 'call' }; // null: only voicemail
     const b = document.getElementById('rnBody');
     if (location.hash.startsWith('#/renewals') && b) b.dispatchEvent(new Event('repaint'));
   }).catch(() => {});
@@ -2118,7 +2118,7 @@ async function students() {
   stRows = j.rows;
   // the page is already drawn; live call details join in a moment later
   api('/api/last-calls').then((c) => {
-    for (const r of stRows) if (c.map[r.id]) r.lastCall = c.map[r.id];
+    for (const r of stRows) if (r.id in c.map) r.lastCall = c.map[r.id]; // null: only voicemail
     if (location.hash.startsWith('#/students') && document.getElementById('stBody')) document.getElementById('stBody').dispatchEvent(new Event('repaint'));
   }).catch(() => {});
   const owner = j.role === 'owner';

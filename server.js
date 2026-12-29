@@ -1759,6 +1759,7 @@ app.get('/api/renewals', async (req, res) => {
   const callOf = (id) => {
     const c = calls && calls[id];
     if (c) return { at: c.at, seconds: c.seconds, incoming: c.incoming, src: 'call' };
+    if (c === null) return null; // only voicemail
     return contact[String(id)] ? { at: contact[String(id)], seconds: null, incoming: null, src: 'contact' } : null;
   };
   let rows = d.rows.map((r) => ({ ...r, tm: tmOf(r.tm), renew: marks[String(r.id)] || '', lastCall: callOf(r.id), ptm: ptm ? (ptm.map.get(String(r.id)) || null) : undefined }));
@@ -2297,7 +2298,7 @@ app.get('/api/last-calls', async (req, res) => {
       for (const k of Object.keys(all)) if (mine.has(k)) out[k] = all[k];
     }
     const map = {};
-    for (const k of Object.keys(out)) map[k] = { at: out[k].at, seconds: out[k].seconds, incoming: out[k].incoming, long: out[k].long };
+    for (const k of Object.keys(out)) map[k] = out[k] && { at: out[k].at, seconds: out[k].seconds, incoming: out[k].incoming, long: out[k].long };
     res.json({ map });
   } catch (e) {
     res.status(502).json({ error: e.message });
@@ -2344,6 +2345,7 @@ app.get('/api/students-all', async (req, res) => {
   const callOf = (s) => {
     const c = calls && calls[s.id];
     if (c) return { at: c.at, seconds: c.seconds, incoming: c.incoming, long: c.long };
+    if (c === null) return null; // only voicemail
     return s.lastContact ? { at: s.lastContact, seconds: null, incoming: null } : null;
   };
   const idx = repIndex();
