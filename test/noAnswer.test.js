@@ -10,6 +10,7 @@ test('voicemail and other machines are not an answered call', () => {
   assert.ok(no('The call was forwarded to voicemail as the intended recipient was unavailable. The system prompted the caller to leave a message.', 146));
   assert.ok(no('The call begins with an automated message stating that the intended recipient is unavailable. The representative, TM One, acknowledges this message.'));
   assert.ok(no('The call is interrupted by an automated message stating that the person called is currently on another call. The conversation does not progress beyond this.', 20));
+  assert.ok(no('TM One repeatedly asks if they are audible. The customer does not respond during the provided transcript segment.', 31));
   assert.ok(no(null, 12)); // too short, and nothing was said
 });
 test('a real talk stays, however short', () => {
