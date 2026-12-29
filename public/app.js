@@ -4513,7 +4513,7 @@ document.addEventListener('focusin', async (e) => {
   const dl = document.getElementById('rpList');
   if (dl && !dl.children.length) dl.innerHTML = (window.__rpStudents || []).map((s) => '<option value="' + esc(s.name + ' · ' + s.id) + '">' + esc(s.school || '') + '</option>').join('');
 });
-const RSTEPS = ['Gathering Lighthouse data', 'Reading the reports', 'Writing the plan', 'Making the PDF'];
+const RSTEPS = ['Gathering Lighthouse data', 'Reading the reports', 'Counting skills and mistakes', 'Making the PDF'];
 let reportBusy = false;
 async function createPtmReport(studentId, month, win) {
   win = win || '30';
@@ -4585,26 +4585,16 @@ async function createPtmReport(studentId, month, win) {
     });
     step(1, 'done', `${candidates.length} answer photos with mistakes`);
     step(2, 'run');
-    creepTo(84, 40);
-    // the AI looks at the photos; past 3 MB in all the rest go without one (the site takes 4.5 MB at a time)
-    let room = 3e6;
-    const send = candidates.map((c) => ((room -= c.photo.length + (c.figure || '').length) >= 0 ? c : { ...c, photo: '', figure: '' }));
-    // Google's free AI is overloaded at times: after 20 seconds the person may go on without it
-    let skip;
-    const now = new Promise((go) => (skip = go));
-    const wait = setTimeout(() => {
-      q('#rpOut').innerHTML = `<div class="note" style="margin-top:12px">Google’s free AI is slow right now. The report waits for it for about 2 minutes at most, then it is written straight from the Lighthouse reports.</div><div class="actions" style="margin-top:8px"><button type="button" class="btn btn-ghost" id="rpSkip">Don’t wait, make it now</button></div>`;
-      q('#rpSkip').onclick = () => {
-        q('#rpOut').innerHTML = '';
-        skip(post('/api/ptm-report/write', { ctx, monthlyText, candidates: send, month, chapters, direct: true }));
-      };
-    }, 20000);
-    const w = await Promise.race([post('/api/ptm-report/write', { ctx, monthlyText, candidates: send, month, chapters }), now]).finally(() => clearTimeout(wait));
-    q('#rpOut').innerHTML = '';
-    step(2, 'done', `${w.plan.mistakes.length} mistakes picked${w.usage && w.usage.auto ? (w.usage.asked ? ' · ' : ' · the free AI did not answer, so ') + 'written straight from the Lighthouse reports' : ''}`);
+    creepTo(84, 4);
+    // the photos stay here; only the ones the report shows go along when the PDF is made
+    const send = candidates.map((c) => ({ ...c, photo: c.photo ? 'here' : '', figure: '' }));
+    ctx.evalSkills = got.map((g) => g.evalSkills).filter(Boolean);
+    const w = await post('/api/ptm-report/write', { ctx, monthlyText, candidates: send, month, chapters });
+    const T = w.plan.totals;
+    step(2, 'done', `${T.chapters} chapter${T.chapters === 1 ? '' : 's'}, ${T.learnt} of ${T.taught} skills learnt`);
     setPct(85);
     step(3, 'run');
-    creepTo(99, 15);
+    creepTo(99, 5);
     const photos = Object.fromEntries(candidates.filter((c) => w.plan.mistakes.some((x) => x.photo === c.id)).map((c) => [c.id, c.photo]));
     const out = await post('/api/ptm-report/publish', { ctx, plan: w.plan, photos, month, drive: !!(S.status && S.status.owner && S.status.reportFolder) });
     clearInterval(creep);
