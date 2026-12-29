@@ -86,3 +86,15 @@ test('the website report asks no AI', () => {
     GM.askJson = askJson;
   }
 });
+
+test('the standard plan keeps its cards, and lists the silly mistakes by kind', () => {
+  const cand = { id: 'M9', type: 'Word Problems on Simple Equations - Legs and Heads', subject: 'Maths', chapters: 'Shapes', date: '2026-12-11', status: 'UNDERSTANDS CONCEPT, MISTAKE IN STEPS', text: 'Q1 · Legs AI-Powered The student added 12 and 9 wrongly. Primary Gap: Arithmetic error in the last addition. Apply' };
+  const concept = { ...cand, id: 'M8', type: 'Problems on Drawing Nets', status: 'CONCEPT NOT CLEAR' };
+  const R = build([cand, concept]);
+  assert.equal(R.silly.n, 1); // an unclear concept is not a silly mistake
+  assert.equal(R.silly.rows[0].kind, 'Calculation slip');
+  assert.equal(R.stats.length, 4);
+  const html = Page.html(ctx, R);
+  for (const x of ['Personal Learning Plan', 'Attendance', 'Focus in class', 'Participation', 'Practice sheets', 'Silly mistakes', 'Calculation slip', 'Support we need from home']) assert.ok(html.includes(x), x);
+  assert.ok(!/undefined|NaN|\[object/.test(html));
+});
