@@ -98,3 +98,16 @@ test('the standard plan keeps its cards, and lists the silly mistakes by kind', 
   for (const x of ['Personal Learning Plan', 'Attendance', 'Focus in class', 'Participation', 'Practice sheets', 'Silly mistakes', 'Calculation slip', 'Support we need from home']) assert.ok(html.includes(x), x);
   assert.ok(!/undefined|NaN|\[object/.test(html));
 });
+
+test('formula code, remarks and lost numbers do not reach the page', () => {
+  assert.equal(Page.tidy('area of 4950text{ m}⁽²⁾ here'), 'area of 4950 m² here');
+  assert.equal(Page.stepOnly('Simplify to find the Required Area incorrectly added 1350 inside'), 'Simplify to find the Required Area');
+  assert.equal(Page.whole('The diameter is approximately km and'), '');
+  assert.equal(Page.whole('The radius is 21 m. Find the area.'), 'The radius is 21 m. Find the area.');
+});
+
+test('every shorter level shows no more than the one before', () => {
+  const n = (k) => Page.LEVELS.map((l) => l[k]);
+  for (const k of ['chapters', 'left', 'photos', 'also', 'mcqs']) assert.deepEqual(n(k), [...n(k)].sort((a, b) => b - a), k);
+  assert.equal(Page.MAX_PAGES, 4);
+});
